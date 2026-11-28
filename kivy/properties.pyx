@@ -268,13 +268,14 @@ __all__ = ('Property',
            'ObjectProperty', 'BooleanProperty', 'BoundedNumericProperty',
            'OptionProperty', 'ReferenceListProperty', 'AliasProperty',
            'DictProperty', 'VariableListProperty', 'ConfigParserProperty',
-           'ColorProperty')
+           'ColorProperty', 'PathProperty')
 
 include "include/config.pxi"
 
 
 from weakref import ref
 from os import fspath, PathLike
+from pathlib import Path
 from kivy.config import ConfigParser
 from functools import partial
 from kivy.clock import Clock
@@ -790,7 +791,9 @@ cdef class StringProperty(Property):
         :class:`os.PathLike` values (such as :class:`pathlib.Path`) are now
         accepted and coerced to their string representation via
         :func:`os.fspath`. Any other value type is left unchanged, so a
-        non-string, non-path value still raises ``ValueError``.
+        non-string, non-path value still raises ``ValueError``. The stored
+        value is always a ``str``; use :class:`PathProperty` to keep a
+        :class:`pathlib.Path`.
 
     '''
 
@@ -809,6 +812,87 @@ cdef class StringProperty(Property):
             raise ValueError('%s.%s accept only str' % (
                 obj.__class__.__name__,
                 self.name))
+
+
+cdef object _to_path(object x):
+    '''Return `x` as a :class:`pathlib.Path`, or None if `x` does not name a
+    path. A :class:`pathlib.Path` that names a path is returned unchanged.
+    '''
+    spelled = fspath(x) if isinstance(x, PathLike) else x
+    if not isinstance(spelled, str) or not spelled or '\x00' in spelled:
+        return None
+    return x if isinstance(x, Path) else Path(spelled)
+
+
+cdef class PathProperty(Property):
+    '''Property that represents a filesystem path as a :class:`pathlib.Path`.
+
+    :Parameters:
+        `defaultvalue`: :class:`pathlib.Path`, str or None, defaults to None
+            Specifies the default value of the property.
+
+    A ``str`` or any other :class:`os.PathLike` value is converted to a
+    :class:`pathlib.Path` when it is set, so the value read back always
+    supports path operations such as :meth:`~pathlib.Path.iterdir`::
+
+        class FolderView(EventDispatcher):
+            folder = PathProperty(Path('folder-name'))
+
+        view = FolderView()
+        view.folder = 'other-folder'
+        files = list(view.folder.iterdir())
+
+    Assigning the same path again as a different type, such as
+    ``'other-folder'`` after ``Path('other-folder')``, does not dispatch.
+
+    Only values that can name a path are accepted: a non-empty ``str``, or an
+    :class:`os.PathLike` whose :func:`os.fspath` is a ``str``, with no null
+    characters. Anything else raises ``ValueError``. An empty string is
+    rejected because ``Path('')`` is the current directory; use None with
+    ``allownone=True`` to represent no path. The filesystem is never accessed
+    on assignment: the path does not have to exist, and relative paths are not
+    resolved.
+
+    Kivy resource strings such as ``atlas://`` or ``http://`` URLs are not
+    filesystem paths; use a :class:`StringProperty` for them.
+
+    kv rules that read attributes of the path, such as
+    ``text: root.folder.name``, are re-evaluated when the path changes.
+
+    .. note::
+
+        `errorvalue` and the result of `errorhandler` are checked but not
+        converted, so they must be a :class:`pathlib.Path`.
+
+    .. versionadded:: 3.0.0
+    '''
+
+    def __init__(self, defaultvalue=None, **kw):
+        if defaultvalue is not None and _to_path(defaultvalue) is None:
+            raise ValueError(
+                'PathProperty default must be a non-empty str or '
+                'os.PathLike without null characters (got %r)' % (
+                    defaultvalue, ))
+        super(PathProperty, self).__init__(defaultvalue, **kw)
+
+    @property
+    def rebind(self):
+        # kv binds an intermediate attr such as `path` in `self.path.name`
+        # only when its property rebinds; a Path has no properties to bind.
+        return True
+
+    cdef convert(self, EventDispatcher obj, x, PropertyStorage property_storage):
+        path = _to_path(x)
+        return x if path is None else path
+
+    cdef check(self, EventDispatcher obj, value, PropertyStorage property_storage):
+        if Property.check(self, obj, value, property_storage):
+            return True
+        if not isinstance(value, Path) or _to_path(value) is None:
+            raise ValueError(
+                '%s.%s accept only a non-empty str or os.PathLike without '
+                'null characters (got %r)' % (
+                    obj.__class__.__name__, self.name, value))
 
 
 cdef inline void observable_list_dispatch(object self) except *:
