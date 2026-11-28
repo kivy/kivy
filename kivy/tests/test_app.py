@@ -1,4 +1,3 @@
-from os import name
 import os.path
 from math import isclose
 from textwrap import dedent
@@ -219,3 +218,13 @@ def kv_app_default_ref_app():
 async def test_leak_app_default_kv_property(kivy_app):
     # just tests whether the app is gc'd after the test is complete
     pass
+
+
+def test_user_data_dir():
+    from kivy.app import App
+    assert type(App().user_data_dir) is str
+
+
+def test_user_cache_dir():
+    from kivy.app import App
+    assert type(App().user_cache_dir) is str

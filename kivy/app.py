@@ -466,6 +466,7 @@ See ``examples/desktop_path_id/`` for a complete example.
 __all__ = ('App', 'runTouchApp', 'async_runTouchApp', 'stopTouchApp')
 
 import os
+from functools import cached_property
 from inspect import getfile
 from os.path import dirname, join, exists, sep, expanduser, isfile
 from kivy.config import ConfigParser
@@ -618,10 +619,6 @@ class App(EventDispatcher):
 
     __events__ = ('on_start', 'on_ready', 'on_stop', 'on_pause', 'on_resume',
                   'on_config_change', )
-
-    # Stored so that we only need to determine this once
-    _user_data_dir = ""
-    _user_cache_dir = ""
 
     def __init__(self, **kwargs):
         App._running_app = self
@@ -915,59 +912,7 @@ class App(EventDispatcher):
                 self._app_directory = '.'
         return self._app_directory
 
-    def _get_user_data_dir(self):
-        # Determine and return the user_data_dir.
-        # Check for KIVY_DESKTOP_PATH_ID on desktop platforms
-        desktop_path_id = os.environ.get('KIVY_DESKTOP_PATH_ID')
-        if platform in {'win', 'macosx', 'linux'} and desktop_path_id:
-            app_id = normalize_path_id(desktop_path_id)
-        else:
-            app_id = self.name
-
-        if platform == 'ios':
-            data_dir = join('~/Documents', self.name)
-        elif platform == 'android':
-            from kivy.mobile._platform.android import get_files_dir
-            data_dir = get_files_dir()
-        elif platform == 'win':
-            data_dir = join(os.environ['APPDATA'], app_id)
-        elif platform == 'macosx':
-            data_dir = f'~/Library/Application Support/{app_id}'
-        else:  # _platform == 'linux' or anything else...:
-            data_dir = join(os.environ.get('XDG_DATA_HOME', '~/.local/share'),
-                           app_id)
-
-        data_dir = expanduser(data_dir)
-        os.makedirs(data_dir, exist_ok=True)
-        return data_dir
-
-    def _get_user_cache_dir(self):
-        # Determine and return the user_cache_dir.
-        # Check for KIVY_DESKTOP_PATH_ID on desktop platforms
-        desktop_path_id = os.environ.get('KIVY_DESKTOP_PATH_ID')
-        if platform in {'win', 'macosx', 'linux'} and desktop_path_id:
-            app_id = normalize_path_id(desktop_path_id)
-        else:
-            app_id = self.name
-
-        if platform == 'ios':
-            cache_dir = join('~/Library/Caches', self.name)
-        elif platform == 'android':
-            from kivy.mobile._platform.android import get_cache_dir
-            cache_dir = get_cache_dir()
-        elif platform == 'win':
-            cache_dir = join(os.environ['LOCALAPPDATA'], app_id, 'Cache')
-        elif platform == 'macosx':
-            cache_dir = f'~/Library/Caches/{app_id}'
-        else:  # _platform == 'linux' or anything else...:
-            cache_dir = join(os.environ.get('XDG_CACHE_HOME', '~/.cache'),
-                            app_id)
-
-        cache_dir = expanduser(cache_dir)
-        os.makedirs(cache_dir, exist_ok=True)
-        return cache_dir
-
-    @property
+    @cached_property
     def user_data_dir(self):
         '''
         .. versionadded:: 1.7.0
@@ -1002,11 +947,32 @@ Context.html#getFilesDir()>`_ is returned.
             to a writeable location.
 
         '''
-        if self._user_data_dir == "":
-            self._user_data_dir = self._get_user_data_dir()
-        return self._user_data_dir
+        # Determine and return the user_data_dir.
+        # Check for KIVY_DESKTOP_PATH_ID on desktop platforms
+        desktop_path_id = os.environ.get('KIVY_DESKTOP_PATH_ID')
+        if platform in {'win', 'macosx', 'linux'} and desktop_path_id:
+            app_id = normalize_path_id(desktop_path_id)
+        else:
+            app_id = self.name
 
-    @property
+        if platform == 'ios':
+            data_dir = join('~/Documents', self.name)
+        elif platform == 'android':
+            from kivy.mobile._platform.android import get_files_dir
+            data_dir = get_files_dir()
+        elif platform == 'win':
+            data_dir = join(os.environ['APPDATA'], app_id)
+        elif platform == 'macosx':
+            data_dir = f'~/Library/Application Support/{app_id}'
+        else:  # _platform == 'linux' or anything else...:
+            data_dir = join(os.environ.get('XDG_DATA_HOME', '~/.local/share'),
+                           app_id)
+
+        data_dir = expanduser(data_dir)
+        os.makedirs(data_dir, exist_ok=True)
+        return data_dir
+
+    @cached_property
     def user_cache_dir(self):
         '''
         .. versionadded:: 3.0.0
@@ -1035,9 +1001,30 @@ Context.html#getFilesDir()>`_ is returned.
         On Android, `Context.getCacheDir()` is returned.
 
         '''
-        if self._user_cache_dir == "":
-            self._user_cache_dir = self._get_user_cache_dir()
-        return self._user_cache_dir
+        # Determine and return the user_cache_dir.
+        # Check for KIVY_DESKTOP_PATH_ID on desktop platforms
+        desktop_path_id = os.environ.get('KIVY_DESKTOP_PATH_ID')
+        if platform in {'win', 'macosx', 'linux'} and desktop_path_id:
+            app_id = normalize_path_id(desktop_path_id)
+        else:
+            app_id = self.name
+
+        if platform == 'ios':
+            cache_dir = join('~/Library/Caches', self.name)
+        elif platform == 'android':
+            from kivy.mobile._platform.android import get_cache_dir
+            cache_dir = get_cache_dir()
+        elif platform == 'win':
+            cache_dir = join(os.environ['LOCALAPPDATA'], app_id, 'Cache')
+        elif platform == 'macosx':
+            cache_dir = f'~/Library/Caches/{app_id}'
+        else:  # _platform == 'linux' or anything else...:
+            cache_dir = join(os.environ.get('XDG_CACHE_HOME', '~/.cache'),
+                            app_id)
+
+        cache_dir = expanduser(cache_dir)
+        os.makedirs(cache_dir, exist_ok=True)
+        return cache_dir
 
     @property
     def name(self):
