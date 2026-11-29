@@ -949,8 +949,9 @@ class LabelBase(object):
                     center = l
                 elif r != -1:
                     center = r
-            # if a newline split text, render from center down and up til uh
-            if center != -1 and h > uh:
+            # if the full text overflows, lay out from the newline nearest
+            # the middle
+            if center != -1 and (h > uh or clipped):
                 del lines[:]
                 # layout from center down until half uh
                 w, h, clipped = layout_text(text[center + 1:], lines, (0, 0),
