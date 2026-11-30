@@ -39,8 +39,8 @@ class SoundAndroidPlayer(Sound):
         extensions = ("mp3", "mp4", "aac", "3gp", "flac", "mkv", "wav",
                       "ogg", "m4a", "gsm", "mid", "xmf", "mxmf", "rtttl",
                       "rtx", "ota", "imy")
-        if api_version >= 29:
-            # Ogg Opus needs Android 10+
+        if api_version >= 21:
+            # Ogg Opus needs Android 5+
             extensions += ("opus",)
         return extensions
 
