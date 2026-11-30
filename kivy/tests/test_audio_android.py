@@ -192,3 +192,20 @@ class TestSoundAndroidPlayerDataSource:
             with pytest.raises(RuntimeError, match="content://"):
                 module.SoundAndroidPlayer(source=self.URI)
             assert _FakeMediaPlayer.created == 0
+
+
+class TestSoundAndroidPlayerExtensions:
+    BASE_EXTENSIONS = (
+        "mp3", "mp4", "aac", "3gp", "flac", "mkv", "wav", "ogg", "m4a",
+        "gsm", "mid", "xmf", "mxmf", "rtttl", "rtx", "ota", "imy",
+    )
+
+    @pytest.mark.parametrize("api_version", [20, 21, 22])
+    def test_opus_gated_on_api_21(self, api_version, monkeypatch):
+        with _fake_environment(lambda: object()) as module:
+            monkeypatch.setattr(module, "api_version", api_version)
+            extensions = module.SoundAndroidPlayer.extensions()
+
+        assert ("opus" in extensions) == (api_version >= 21)
+        assert tuple(e for e in extensions if e != "opus") == \
+            self.BASE_EXTENSIONS
