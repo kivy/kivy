@@ -200,12 +200,12 @@ class TestSoundAndroidPlayerExtensions:
         "gsm", "mid", "xmf", "mxmf", "rtttl", "rtx", "ota", "imy",
     )
 
-    @pytest.mark.parametrize("api_version", [28, 29, 33])
-    def test_opus_gated_on_api_29(self, api_version, monkeypatch):
+    @pytest.mark.parametrize("api_version", [20, 21, 22])
+    def test_opus_gated_on_api_21(self, api_version, monkeypatch):
         with _fake_environment(lambda: object()) as module:
             monkeypatch.setattr(module, "api_version", api_version)
             extensions = module.SoundAndroidPlayer.extensions()
 
-        assert ("opus" in extensions) == (api_version >= 29)
+        assert ("opus" in extensions) == (api_version >= 21)
         assert tuple(e for e in extensions if e != "opus") == \
             self.BASE_EXTENSIONS
