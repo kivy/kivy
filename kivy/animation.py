@@ -100,7 +100,7 @@ class Animation(EventDispatcher):
             Transition function for animate properties. It can be the name of a
             method from :class:`AnimationTransition`.
         `step` or `s`: float
-            Step in milliseconds of the animation. Defaults to 0, which means
+            Step in seconds of the animation. Defaults to 0, which means
             the animation is updated for every frame.
 
             To update the animation less often, set the step value to a float.
