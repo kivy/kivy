@@ -834,6 +834,8 @@ if platform in ('macosx', 'ios'):
     audio_libs.append(make_provider_tuple('avplayer', all_providers))
 elif platform == 'android':
     audio_libs.append(make_provider_tuple('android', all_providers))
+elif platform == 'win':
+    audio_libs.append(make_provider_tuple('mediafoundation', all_providers))
 
 try:
     from kivy.lib.gstplayer import GstPlayer  # NOQA

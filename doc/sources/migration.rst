@@ -1687,8 +1687,9 @@ Audio
 In Kivy 2.x.x the default audio order was ``gstplayer``, ``ffpyplayer``,
 ``sdl2``, ``avplayer``, and the ``android`` provider was only used if the app
 selected it. Kivy 3.x.x tries ``sdl3`` first on every platform, then the
-platform's own provider (``avplayer`` on macOS and iOS, ``android`` on
-Android), then ``gstplayer``, then ``ffpyplayer``. A file goes to the first
+platform's own provider (``avplayer`` on macOS and iOS, ``mediafoundation``
+on Windows, ``android`` on Android), then ``gstplayer``, then
+``ffpyplayer``. A file goes to the first
 of these that claims its extension.
 
 **Behavior Changes**
@@ -1899,3 +1900,40 @@ What changes, depending on the provider a Kivy 2.3.1 app used:
 Apps that relied on ``on_stop`` from ``unload()`` or from a ``source`` change
 on a stopped sound, or that reset their UI on ``on_stop`` when swapping
 sources, should check ``state`` or bind ``on_eos`` instead.
+
+*New audio provider on Windows: Media Foundation*
+
+Kivy 3.x.x adds a ``mediafoundation`` audio provider, built on Windows' own
+Media Foundation framework. In Kivy 2.x.x, m4a and aac files played on Windows
+only with GStreamer (``kivy_deps.gstreamer``) or ffpyplayer installed.
+
+**Behavior Changes**
+
+- m4a and aac play on Windows without GStreamer, with a plain
+  ``pip install kivy``. So do wma files and the audio of mp4, 3gp and 3g2
+  files.
+- ``sdl3`` still plays the formats it supports. ``mediafoundation`` is tried
+  after it and before ``gstplayer`` and ffpyplayer.
+- :attr:`~kivy.core.audio_output.Sound.pitch` changes the speed and keeps the
+  pitch, except for flac files. Changing it while a sound plays pauses the
+  sound for about 60 ms.
+- With :attr:`~kivy.core.audio_output.Sound.loop` on, compressed files pause
+  briefly at each restart (about 45 ms for AAC, 32 ms for mp3); wav and flac
+  loop without a gap.
+- Windows "N" and "KN" editions ship without Media Foundation unless the
+  Media Feature Pack is installed. There, Kivy skips this provider.
+
+**Migration Impact**
+
+Most apps need no changes. Apps that installed GStreamer or ffpyplayer only to
+play m4a or aac files on Windows can remove them. To keep using the previous
+provider, pass ``audio_output_provider='gstplayer'`` to
+:meth:`~kivy.core.audio_output.SoundLoader.load`, or select it before
+importing Kivy:
+
+.. code-block:: python
+
+    import os
+
+    os.environ['KIVY_AUDIO_OUTPUT'] = 'gstplayer'  # or 'ffpyplayer'
+    import kivy
