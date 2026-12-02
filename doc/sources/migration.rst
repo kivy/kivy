@@ -1034,7 +1034,7 @@ different instances could overwrite each other.
 This is primarily a **bug fix** and a set of **new features**. It should not
 require code changes for most applications. However, if your codebase
 intentionally relied on the legacy shared throttling behavior across different
-instances, you can restore this behavior by using the **``@classmethod``** 
+instances, you can restore this behavior by using the ``@classmethod`` 
 decorator above ``@triggered``. 
 
 This ensures the trigger is bound to the class object rather than individual 
@@ -1357,9 +1357,7 @@ location. You may need to migrate existing data (see Linux migration example abo
 
 For complete documentation, see :ref:`environment` and ``examples/desktop_path_id/``.
 
-========
 Gestures
-========
 
 *Gesture matching is now rotation-invariant by default*
 
@@ -1375,9 +1373,7 @@ match at the default ``minscore`` of 0.9 where they previously did not.
 Apps that relied on the old, uncompensated behavior should pass
 ``rotation_invariant=False`` to keep it.
 
-=================
 Software Keyboard
-=================
 
 *New: iPad floating keyboard support*
 
@@ -1402,9 +1398,7 @@ This is **not a breaking change**, and no code changes are needed: apps that
 use ``softinput_mode`` handle the floating keyboard automatically. A floating
 keyboard can cover the focused widget; the user can drag it out of the way.
 
-========
 Graphics
-========
 
 *Chained Matrix transformations apply in call order*
 
