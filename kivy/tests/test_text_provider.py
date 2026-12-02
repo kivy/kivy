@@ -27,6 +27,47 @@ def kivy_window():
 class TestVerticalCentering:
     """Constrained-height layout should split at the nearest newline."""
 
+    @pytest.fixture
+    def fixed_metrics_label(self):
+        from kivy.core.text import LabelBase
+
+        class FixedMetricsLabel(LabelBase):
+            def get_extents(self, text):
+                return len(text), 10
+
+            def get_cached_extents(self):
+                return self.get_extents
+
+        return FixedMetricsLabel
+
+    @pytest.mark.parametrize("valign", ["middle", "center"])
+    @pytest.mark.parametrize(
+        "height, expected_lines", [(30, 3), (40, 3), (20, 2)],
+        ids=["exact-fit", "fits", "overflows"])
+    def test_constrained_height_wrapped(
+            self, fixed_metrics_label, valign, height, expected_lines):
+        label = fixed_metrics_label(
+            text="Title\n" + "word " * 40,
+            text_size=(100, height), valign=valign)
+        assert label.render() == (100, height)
+        lines = ["".join(word.text for word in line.words)
+                 for line in label._cached_lines]
+        assert len(lines) == expected_lines
+        expected = ["Title", ("word " * 20).rstrip(), "word " * 20]
+        assert lines == expected[:expected_lines]
+        assert label._internal_size[1] <= height
+
+    @pytest.mark.parametrize("valign", ["middle", "center"])
+    def test_constrained_height_max_lines(self, fixed_metrics_label, valign):
+        label = fixed_metrics_label(
+            text="a\nb\nc\nd\ne", text_size=(100, 100),
+            valign=valign)
+        label.options['max_lines'] = 2
+        assert label.render() == (100, 100)
+        lines = ["".join(word.text for word in line.words)
+                 for line in label._cached_lines]
+        assert lines == ["c", "d"]
+
     @pytest.mark.parametrize("valign", ["middle", "center"])
     @pytest.mark.parametrize(
         "text, height, expected",
@@ -44,19 +85,11 @@ class TestVerticalCentering:
         ids=["fits", "overflows", "left-closer", "tie",
              "left-only", "right-only", "no-newline"],
     )
-    def test_constrained_height(self, valign, text, height, expected):
-        from kivy.core.text import LabelBase
-
-        class FixedMetricsLabel(LabelBase):
-            def get_extents(self, text):
-                return len(text), 10
-
-            def get_cached_extents(self):
-                return self.get_extents
-
+    def test_constrained_height(
+            self, fixed_metrics_label, valign, text, height, expected):
         # Use the real layout routine with fixed metrics, without a texture or
         # provider-specific font sizes. Every line fits the available width.
-        label = FixedMetricsLabel(
+        label = fixed_metrics_label(
             text=text, text_size=(100, height), valign=valign)
         assert label.render() == (100, height)
         lines = ["".join(word.text for word in line.words)

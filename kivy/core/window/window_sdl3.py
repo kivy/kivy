@@ -153,6 +153,10 @@ class WindowSDL(WindowBase):
 
     managed_textinput = True
 
+    # show_keyboard() gives SDL the text input area, and Android pans the
+    # window (adjustPan) to keep it above the keyboard
+    _system_pans_softinput = platform == 'android'
+
     def __init__(self, **kwargs):
         self._pause_loop = False
         self._cursor_entered = False
@@ -275,7 +279,12 @@ class WindowSDL(WindowBase):
             self._size = largs
             self._win.resize_window(*self._size)
             # Force kivy to render the frame now, so that the canvas is drawn.
-            EventLoop.idle()
+            # SDL can send resize events while the window is still being
+            # created inside setup_window() (seen on Wayland and Xwayland),
+            # before the GL symbols are loaded. Running the event loop then
+            # would let Clock callbacks make GL calls through null pointers.
+            if self.initialized:
+                EventLoop.idle()
 
         return 0
 

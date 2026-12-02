@@ -14,7 +14,7 @@ Kivy |kivy_version| officially supports Python versions |python_versions_bold|.
 |w_logo|    Windows             :ref:`pip<install-pip>`                             :ref:`PyInstaller<packaging-win>`
 |m_logo|    macOS               :ref:`pip<install-pip>`, :ref:`Kivy.app<osx-app>`   :ref:`Kivy.app<packaging-osx-sdk>`, :ref:`PyInstaller<osx_pyinstaller>`
 |l_logo|    Linux               :ref:`pip<install-pip>`, :ref:`PPA<linux-ppa>`      ---
-|b_logo|    *BSD (FreeBSD,..)   :ref:`pip<install-pip>`                             ---
+|b_logo|    \*BSD (FreeBSD,..)  :ref:`pip<install-pip>`                             ---
 |r_logo|    RPi                 :ref:`pip<install-pip>`                             ---
 |a_logo|    Android             :ref:`python-for-android<packaging_android>`        :ref:`python-for-android<packaging_android>`
 |i_logo|    iOS                 :ref:`kivy-ios<packaging_ios>`                      :ref:`kivy-ios<packaging_ios>`
@@ -49,7 +49,7 @@ The easiest way to install Kivy is with ``pip``, which installs Kivy using eithe
 Kivy provides :ref:`pre-compiled wheels<kivy-wheel-install>` for the supported Python
 versions on Windows, macOS, Linux, and RPi.
 
-If no wheels are available ``pip`` will build the package from sources (i.e. on *BSD).
+If no wheels are available ``pip`` will build the package from sources (i.e. on \*BSD).
 
 Alternatively, installing :ref:`from source<kivy-source-install>` is required for newer Python versions not listed
 above or if the wheels do not work or fail to run properly.
@@ -246,7 +246,7 @@ current stable version, add the ``--pre`` flag to pip::
 
 This will only install a development version of Kivy if one was released to
 `PyPi <https://pypi.org/project/Kivy/#history>`_. Instead, one can also install the
-latest **cutting-edge** :ref:`Nightly wheels <nightly-win-wheels>` from the Kivy server with::
+latest **cutting-edge** :ref:`Nightly wheels <nightly-wheels>` from the Kivy server with::
 
     python -m pip install kivy --pre --no-deps --index-url  https://kivy.org/downloads/simple/
     python -m pip install "kivy[base]" --pre --extra-index-url https://kivy.org/downloads/simple/
@@ -268,7 +268,7 @@ The typical process is to clone Kivy locally with::
     git clone https://github.com/kivy/kivy.git
 
 This creates a kivy named folder in your current path. Next, follow the same steps of the
-:ref:`Installing from source <_kivy-source-install>` above, but instead of installing Kivy via a
+:ref:`Installing from source <kivy-source-install>` above, but instead of installing Kivy via a
 distribution package or zip file, install it as an
 `editable install <https://pip.pypa.io/en/stable/cli/pip_install/#editable-installs>`_.
 
@@ -297,7 +297,7 @@ or in bash or Linux::
 
     make test
 
-On *BSD Unix remember to use ``gmake`` (GNU) in place of ``make`` (BSD).
+On \*BSD Unix remember to use ``gmake`` (GNU) in place of ``make`` (BSD).
 
 Checking the demo
 ^^^^^^^^^^^^^^^^^
@@ -313,7 +313,7 @@ in bash, Linux and macOS::
 
     python kivy_venv/share/kivy-examples/demo/showcase/main.py
 
-on *BSD Unix:
+on \*BSD Unix:
 
     python3 kivy_venv/share/kivy-examples/demo/showcase/main.py
 
@@ -346,7 +346,7 @@ audio, etc.), at least one backend must be installed to be able to use the categ
 To facilitate easy installation, we provide ``extras_require``
 `groups <https://setuptools.readthedocs.io/en/latest/userguide/dependency_management.html#optional-dependencies>`_
 that will install selected backends to ensure a working Kivy installation. So one can install
-Kivy more simply with e.g.``pip install "kivy[base,media,tuio]"``. The full list of selectors and
+Kivy more simply with e.g. ``pip install "kivy[base,media,tuio]"``. The full list of selectors and
 the packages they install is listed in
 `pyproject.toml <https://github.com/kivy/kivy/blob/master/pyproject.toml>`_. The exact packages in each selector
 may change in the future, but the overall goal of each selector will remain as described below.
@@ -358,7 +358,9 @@ We offer the following selectors:
     `media`: Only the video/audio dependencies required for Kivy to
         be able to play media.
     `full`: All the typical dependencies required for Kivy to run, including video/audio and
-        most optional dependencies.
+        most optional dependencies. On Windows that includes the official GStreamer wheels
+        (the ``gstreamer`` selector below), but not ``gstreamer-restricted``; to get
+        everything, use ``pip install "kivy[full,gstreamer-restricted]"``.
     `dev`: All the additional dependencies required to run Kivy in development mode
         (i.e. it doesn't include the base/media/full dependencies). E.g. any headers required for
         compilation, and all dependencies required to run the tests and creating the docs.
@@ -370,24 +372,33 @@ to facilitate installation (i.e. instead of having to do ``pip install kivy kivy
 you can now do ``pip install "kivy[sdl3]"`` to automatically install the correct sdl3 for the Kivy
 version).
 
-    `gstreamer`: The gstreamer video/audio backend, if it's available
-        (currently only on Windows)
+    `gstreamer`: GStreamer's official wheels (``gstreamer-libs``, ``gstreamer-plugins``,
+        ``gstreamer-plugins-libs``, ``gstreamer-ext-runtime``), all at one pinned version, for
+        the ``gstplayer`` video and audio providers. Windows only: on Linux GStreamer
+        comes from the system.
+    `gstreamer-restricted`: ``gstreamer`` plus upstream's ``gstreamer-plugins-restricted``
+        wheel, the plugins GStreamer considers patent-encumbered. Among them are the
+        MPEG-TS demuxer that most HLS streams need and the MPEG-PS demuxer for ``.mpg``
+        files. Never installed by another selector.
+        Windows only.
     `angle`: A alternate OpenGL backend, if it's available
         (currently only on Windows)
     `sdl3`: The window/image/audio backend, if it's available (currently only on Windows,
-        on macOS, Linux and *BSD Unix is already included in the main Kivy wheel).
+        on macOS, Linux and \*BSD Unix is already included in the main Kivy wheel).
     `glew`: A alternate OpenGL backend, if it's available (currently only on Windows)
 
-Following are the ``kivy_deps`` dependency wheels:
+Following are the ``kivy_deps`` dependency wheels and GStreamer:
 
-* `gstreamer <https://gstreamer.freedesktop.org>`_ (optional)
+* `GStreamer <https://gstreamer.freedesktop.org>`_ (optional)
 
-  ``kivy_deps.gstreamer`` is an optional dependency which is only needed for audio/video support.
-  We only provide it on Windows, for other platforms it must be installed independently.
-  Alternatively, use `ffpyplayer <https://pypi.org/project/ffpyplayer/>`_  instead.
-  Since Kivy 3.0.0, Windows plays video through its own Media Foundation by default, so
-  GStreamer is only needed there to play formats Windows has no decoder for (selected with
-  ``KIVY_VIDEO=gstplayer``), or for audio.
+  Since Kivy 3.0.0 the ``gstplayer`` providers are part of every Linux and Windows
+  wheel and load GStreamer when Kivy runs, so no GStreamer is needed to install Kivy.
+  On Linux, including the Raspberry Pi, they use the system's GStreamer (see the
+  installation page for your distribution). On Windows, Media Foundation plays video
+  by default; GStreamer is an alternative there, from the ``gstreamer`` selector or
+  GStreamer's official installer, selected with ``KIVY_VIDEO=gstplayer``. The old
+  ``kivy_deps.gstreamer`` wheels are no longer used. GStreamer 1.22 or newer is needed
+  on Linux and 1.24 or newer on Windows.
 
 * `glew <https://glew.sourceforge.net/>`_ and/or
   `angle <https://github.com/Microsoft/angle>`_
@@ -436,7 +447,7 @@ Python is available by typing ``python --version``.
 How to use the command line
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-To execute any of the ``pip`` or ``wheel`` commands given here, you need a *command line* (here also called *console*, *terminal*, `shell <https://en.wikipedia.org/wiki/Unix_shell>`_ or `bash <https://en.wikipedia.org/wiki/Bash_(Unix_shell)>`_, where the last two refer to Linux / *BSD Unix style command lines) and Python must be on the `PATH <https://en.wikipedia.org/wiki/PATH_(variable)>`_.
+To execute any of the ``pip`` or ``wheel`` commands given here, you need a *command line* (here also called *console*, *terminal*, `shell <https://en.wikipedia.org/wiki/Unix_shell>`_ or `bash <https://en.wikipedia.org/wiki/Bash_(Unix_shell)>`_, where the last two refer to Linux / \*BSD Unix style command lines) and Python must be on the `PATH <https://en.wikipedia.org/wiki/PATH_(variable)>`_.
 
 The default command line on Windows is the
 `command prompt <https://www.computerhope.com/issues/chusedos.htm>`_, short *cmd*. The

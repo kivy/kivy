@@ -51,6 +51,37 @@ ThorVG vector graphics library. Both are available on PyPI::
 
 Now that the compiler and build tools are installed, continue to :ref:`install Kivy<kivy-source-install>`.
 
+.. _install-gstreamer-win:
+
+Video with GStreamer (optional)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Windows plays video through Media Foundation by default; nothing needs to be
+installed. GStreamer is an alternative, for formats or streams Media Foundation
+doesn't handle, selected with ``KIVY_VIDEO=gstplayer``. Install it with::
+
+    python -m pip install "kivy[gstreamer]"
+
+which installs GStreamer's official wheels at one pinned version. HLS streams
+packaged as MPEG-TS (most of them) and MPEG-1 or MPEG-2 program streams
+(``.mpg`` files) also need upstream's restricted plugins::
+
+    python -m pip install "kivy[gstreamer-restricted]"
+
+Alternatively, install GStreamer with its official installer (1.24 or newer):
+Kivy finds it through the installer's ``GSTREAMER_1_0_ROOT_*`` variable, or
+``KIVY_GSTREAMER_ROOT`` points at any GStreamer build. The first video played
+after installing makes GStreamer scan its plugins, which can take several
+seconds; it happens in the background and only once.
+
+.. note::
+
+    Avoid GStreamer 1.28.7 (wheels or installer): it can abort the process
+    when an HLS or DASH stream stops, and always does after an HLS stream
+    fails for want of the MPEG-TS demuxer (``gstreamer-restricted`` not
+    installed). Kivy's extras install 1.28.9, which has the fix, and Kivy
+    logs a warning when it loads 1.28.7.
+
 Making Python available anywhere
 --------------------------------
 

@@ -41,7 +41,7 @@ def _try_import_provider():
 
 def _example_video_path():
     from kivy import kivy_examples_dir
-    return abspath(join(kivy_examples_dir, 'widgets', 'cityCC0.mpg'))
+    return abspath(join(kivy_examples_dir, 'widgets', 'cityCC0.mp4'))
 
 
 class VideoAVFoundationImportTestCase(unittest.TestCase):
@@ -108,6 +108,19 @@ class VideoAVFoundationOptionsTestCase(unittest.TestCase):
         try:
             self.assertEqual(
                 v.options.get('this_key_does_not_exist'), 'whatever')
+        finally:
+            v.unload()
+
+    def test_eos_in_options_is_not_unknown(self):
+        '''The Video widget copies ``eos`` into ``options`` when an app
+        sets it, so it must not be reported as an unknown option.
+        '''
+        from unittest import mock
+        from kivy.core.video import video_avfoundation
+        with mock.patch.object(video_avfoundation, 'Logger') as logger:
+            v = self.provider(filename=None, options={'eos': 'loop'})
+        try:
+            logger.warning.assert_not_called()
         finally:
             v.unload()
 

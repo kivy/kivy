@@ -80,13 +80,6 @@ class DampedScrollEffect(ScrollEffect):
     defaults to .5.
     '''
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self._spring_time = 0
-        self._spring_start_position = 0
-        self._spring_target = 0
-        self._spring_velocity = 0
-
     def _rubber_band_clamp(self, overscroll, dimension):
         # Calculate rubber band resistance using logarithmic function.
         # This is the key to iOS-style feel: resistance increases
@@ -173,12 +166,6 @@ class DampedScrollEffect(ScrollEffect):
 
         # Update position
         distance = self.velocity * dt
-
-        # Determine target (min or max)
-        if self.overscroll > 0:
-            target = self.max
-        else:
-            target = self.min
 
         # Apply distance
         self.apply_distance(distance)

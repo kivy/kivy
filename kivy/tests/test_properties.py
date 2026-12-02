@@ -113,6 +113,123 @@ def test_stringcheck(self, set_name):
         pass
 
 
+class _BytesPath:
+    def __fspath__(self):
+        return b'folder'
+
+
+@pytest.mark.parametrize('set_name', [True, False])
+def test_pathcheck(set_name):
+    from pathlib import Path, PurePosixPath
+    from kivy.properties import PathProperty
+
+    a = PathProperty(Path('start'))
+    if set_name:
+        a.set_name(wid, 'a')
+        a.link_eagerly(wid)
+    else:
+        a.link(wid, 'a')
+        a.link_deps(wid, 'a')
+    assert a.get(wid) == Path('start')
+
+    fired = []
+    a.bind(wid, lambda obj, value: fired.append(value))
+
+    a.set(wid, 'folder')
+    assert type(a.get(wid)) is type(Path())
+    assert a.get(wid) == Path('folder')
+    assert fired == [Path('folder')]
+
+    a.set(wid, Path('folder'))
+    assert fired == [Path('folder')]
+
+    other = Path('other')
+    a.set(wid, other)
+    assert a.get(wid) is other
+
+    a.set(wid, PurePosixPath('pure/path'))
+    assert type(a.get(wid)) is type(Path())
+    assert a.get(wid) == Path('pure/path')
+
+    for value in (88, b'folder', _BytesPath(), '', 'a\x00b',
+                  Path('a\x00b'), None):
+        with pytest.raises(ValueError):
+            a.set(wid, value)
+    assert a.get(wid) == Path('pure/path')
+
+
+def test_path_property_allownone():
+    from pathlib import Path
+    from kivy.properties import PathProperty
+
+    class Event(EventDispatcher):
+        path = PathProperty(None, allownone=True)
+
+    event = Event()
+    assert event.path is None
+    event.path = 'folder'
+    assert event.path == Path('folder')
+    event.path = None
+    assert event.path is None
+
+
+@pytest.mark.parametrize('default', ['', 88, b'folder', 'a\x00b'])
+def test_path_property_rejects_default(default):
+    from kivy.properties import PathProperty
+
+    with pytest.raises(ValueError):
+        PathProperty(default)
+
+
+def test_path_property_str_default():
+    from pathlib import Path
+    from kivy.properties import PathProperty
+
+    class Event(EventDispatcher):
+        path = PathProperty('folder')
+
+    assert Event().path == Path('folder')
+
+
+def test_path_property_error_value():
+    from pathlib import Path
+    from kivy.properties import PathProperty
+
+    class Event(EventDispatcher):
+        path = PathProperty('folder', errorvalue=Path('fallback'))
+
+    event = Event()
+    event.path = ''
+    assert event.path == Path('fallback')
+
+
+def test_path_property_kv():
+    from pathlib import Path
+    from kivy.lang import Builder
+    from kivy.properties import PathProperty, StringProperty
+    from kivy.uix.widget import Widget
+
+    class PathWidget(Widget):
+        path = PathProperty()
+        text = StringProperty()
+
+    Builder.load_string('''
+<PathWidget>:
+    path: 'kv/folder'
+    text: self.path.name
+''', filename='test_path_property_kv.kv')
+    try:
+        widget = PathWidget()
+        assert widget.path == Path('kv/folder')
+        assert widget.text == 'folder'
+        widget.path = Path('other')
+        assert widget.text == 'other'
+        widget.path = 'kv/third'
+        assert widget.text == 'third'
+    finally:
+        Builder.unload_file('test_path_property_kv.kv')
+
+
 @pytest.mark.parametrize('set_name', [True, False])
 def test_numericcheck(self, set_name):
     from kivy.properties import NumericProperty
