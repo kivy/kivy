@@ -453,9 +453,6 @@ class ImageLoaderBase(object):
     # This must be set by provider implementations. Use
     # Image.available_providers() to query available provider names.
 
-    __slots__ = ('_texture', '_data', 'filename', 'keep_data',
-                 '_mipmap', '_nocache', '_ext', '_inline')
-
     def __init__(self, filename, **kwargs):
         self._mipmap = kwargs.get('mipmap', False)
         self.keep_data = kwargs.get('keep_data', False)
