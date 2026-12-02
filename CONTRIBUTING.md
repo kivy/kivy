@@ -157,12 +157,28 @@ To raise the issue:
 [python-for-android](https://github.com/kivy/python-for-android/issues/),
 [kivy-ios](https://github.com/kivy/kivy-ios/issues/),
 etc.
-2. Set the title of your issue - use it to describe the problem succintly.
+2. Set the title of your issue - use it to describe the problem succinctly.
 3. Explain exactly what to do to reproduce the issue and paste the link of the
    output posted on [GitHub's gist](http://gist.github.com/).
 4. Use the Preview tab to check how it looks - if you've pasted logs straight in
 at can cause formatting chaos.
 5. Submit it and you're done!
+
+## Policy on External Tutorials and Links
+
+We welcome links to high-quality, external educational resources that help
+users learn Python and Kivy. However, to maintain the integrity of our
+documentation, we strictly enforce the following rules:
+
+1. **No Paywalled or Gated Content:** We do not accept links to interactive
+   learning applications, platforms, or articles that require a paid
+   subscription, account registration, or use artificial "energy limits" to
+   restrict learning.
+2. **Preference for Open Source:** Priority is given to community-driven,
+   100% free, and open-source documentation.
+3. **No Commercial Backlink Placement:** Pull requests submitted solely to
+   generate search engine optimization (SEO) backlinks for companies or
+   bootcamps will be closed.
 
 ## Code Contributions
 
@@ -194,7 +210,7 @@ code history (you can opt out if you don't want that).
   The checker used is [pre-commit](https://pre-commit.com/). If you need to
   skip a particular check see its
   [documentation](https://pre-commit.com/#temporarily-disabling-hooks),
-  but, in summmary, on Linux, putting `SKIP=hookname` in front of `git commit`
+  but, in summary, on Linux, putting `SKIP=hookname` in front of `git commit`
   will skip that hook. The name of the offending hook is shown when it fails.
 
 ### Performance

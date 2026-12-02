@@ -153,6 +153,10 @@ class WindowSDL(WindowBase):
 
     managed_textinput = True
 
+    # show_keyboard() gives SDL the text input area, and Android pans the
+    # window (adjustPan) to keep it above the keyboard
+    _system_pans_softinput = platform == 'android'
+
     def __init__(self, **kwargs):
         self._pause_loop = False
         self._cursor_entered = False
@@ -275,7 +279,12 @@ class WindowSDL(WindowBase):
             self._size = largs
             self._win.resize_window(*self._size)
             # Force kivy to render the frame now, so that the canvas is drawn.
-            EventLoop.idle()
+            # SDL can send resize events while the window is still being
+            # created inside setup_window() (seen on Wayland and Xwayland),
+            # before the GL symbols are loaded. Running the event loop then
+            # would let Clock callbacks make GL calls through null pointers.
+            if self.initialized:
+                EventLoop.idle()
 
         return 0
 
@@ -424,9 +433,13 @@ class WindowSDL(WindowBase):
         if filename is None:
             return
 
-        from kivy.graphics.opengl import glReadPixels, GL_RGB, GL_UNSIGNED_BYTE
+        from kivy.graphics.opengl import glReadPixels, GL_RGBA, GL_UNSIGNED_BYTE
         width, height = self.size
-        data = glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE)
+        # The back buffer is undefined after a buffer swap on some backends
+        # (e.g. ANGLE/Metal), so redraw the current frame before reading it.
+        # GL_RGBA is the only read format that OpenGL ES guarantees.
+        self.on_draw()
+        data = glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE)
         self._win.save_bytes_in_png(filename, data, width, height)
         Logger.debug('Window: Screenshot saved at <%s>' % filename)
         return filename

@@ -53,6 +53,9 @@ cdef class NumericProperty(Property):
 cdef class StringProperty(Property):
     pass
 
+cdef class PathProperty(Property):
+    pass
+
 cdef class ListProperty(Property):
     pass
 

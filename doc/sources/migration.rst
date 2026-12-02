@@ -983,6 +983,21 @@ You no longer need to manually clean up groups:
 +---------------------------+---------------------------+----------------------------------------+
 
 
+=========
+Clipboard
+=========
+
+*The macOS nspaste clipboard provider is removed*
+
+The ``nspaste`` provider, which needed pyobjus, is removed. The ``sdl3``
+clipboard uses the same macOS pasteboard and is used instead. It handles
+text the same way, including Unicode, large text and copying to and from
+other apps.
+
+**Migration Impact**
+
+Replace ``KIVY_CLIPBOARD=nspaste`` with ``KIVY_CLIPBOARD=sdl3``.
+
 =====
 Clock
 =====
@@ -1224,6 +1239,7 @@ removed. ``SvgWidget`` and ``AsyncSvgWidget`` are registered in the Factory
 under their own names and can be used directly from KV.
 
 
+================================
 Application Storage Directories
 ================================
 
@@ -1340,3 +1356,376 @@ If you set ``KIVY_DESKTOP_PATH_ID`` in an existing app, your data will move to a
 location. You may need to migrate existing data (see Linux migration example above).
 
 For complete documentation, see :ref:`environment` and ``examples/desktop_path_id/``.
+
+Gestures
+
+*Gesture matching is now rotation-invariant by default*
+
+**Behavior Changes**
+
+``GestureDatabase.find()`` and gesture equality (``==``) default to
+``rotation_invariant=True``, and that flag now works as documented. Gestures
+that differ only by rotation, such as a swipe right and a swipe left, now
+match at the default ``minscore`` of 0.9 where they previously did not.
+
+**Migration Impact**
+
+Apps that relied on the old, uncompensated behavior should pass
+``rotation_invariant=False`` to keep it.
+
+Software Keyboard
+
+*New: iPad floating keyboard support*
+
+Kivy 3.x.x supports the iPad's floating and undocked keyboard. On iOS,
+:attr:`Window.keyboard_height <kivy.core.window.WindowBase.keyboard_height>`
+is how far the software keyboard covers the window from its bottom edge:
+
+- A docked keyboard reports its height, as before.
+- A floating or undocked keyboard covers none of the bottom edge, so
+  ``keyboard_height`` is 0 and
+  :attr:`~kivy.core.window.WindowBase.softinput_mode` leaves the window in
+  place. Moving the floating keyboard around the screen does not move the
+  window.
+
+This matches the default behavior of UIKit's ``UIKeyboardLayoutGuide``, which
+follows the keyboard only while it is docked (``followsUndockedKeyboard`` is
+``NO``).
+
+**Migration Impact**
+
+This is **not a breaking change**, and no code changes are needed: apps that
+use ``softinput_mode`` handle the floating keyboard automatically. A floating
+keyboard can cover the focused widget; the user can drag it out of the way.
+
+Graphics
+
+*Chained Matrix transformations apply in call order*
+
+**Behavior Changes**
+
+:meth:`Matrix.rotate() <kivy.graphics.transformation.Matrix.rotate>` now also
+rotates the translation of the matrix, and
+:meth:`Matrix.scale() <kivy.graphics.transformation.Matrix.scale>` scales the
+whole matrix instead of only its diagonal. Like
+:meth:`Matrix.translate() <kivy.graphics.transformation.Matrix.translate>`,
+each call is applied after the transformation already in the matrix, so
+``Matrix().translate(x, y, 0).rotate(angle, 0, 0, 1)`` now translates, then
+rotates. Results for a new :class:`~kivy.graphics.transformation.Matrix` are
+the same as before.
+
+**Migration Impact**
+
+Code that calls ``rotate()`` on a matrix with a translation, or ``scale()`` on
+a matrix that is not diagonal, now gets a different result. To get the old
+result, build each transformation from a new
+:class:`~kivy.graphics.transformation.Matrix` and combine them with
+:meth:`~kivy.graphics.transformation.Matrix.multiply`. For example, the old
+result of ``Matrix().translate(x, y, 0).rotate(angle, 0, 0, 1)`` is
+``Matrix().translate(x, y, 0).multiply(Matrix().rotate(angle, 0, 0, 1))``.
+
+=====
+Video
+=====
+
+*New default video provider on macOS and iOS: AVFoundation*
+
+Kivy 3.x.x adds an ``avfoundation`` video provider, built on Apple's own
+AVFoundation framework, and makes it the first choice on macOS and iOS. In
+Kivy 2.x.x, playing video on macOS needed ffpyplayer (installed by the
+``media`` or ``full`` selector) or GStreamer.
+
+**Behavior Changes**
+
+- Video plays with a plain ``pip install kivy``. No extra package is needed.
+- Decoded frames are shared with OpenGL through ANGLE, with no copy through
+  the CPU. ANGLE is the only GL backend on macOS and iOS in Kivy 3.x.x, so
+  this needs no setup.
+- Which formats play depends on AVFoundation, not on Kivy. MP4 and MOV files
+  with H.264 or HEVC video play. Formats that ffpyplayer or GStreamer decoded
+  with their own codecs and that AVFoundation can't open no longer play by
+  default.
+- If a video can't be shown without a CPU copy, typically because macOS
+  decoded it in software, playback stops with a single log message and the
+  ``on_error`` event (see *New on_error event for videos that can't play*
+  below), rather than showing a black picture.
+- The provider has one option, ``automatically_waits_to_minimize_stalling``,
+  passed through :attr:`~kivy.uix.video.Video.options`. See that property
+  for details.
+
+**Migration Impact**
+
+Most apps need no changes. Apps that installed ffpyplayer or GStreamer only
+to play video on macOS can remove them. Keep them if the app also uses them
+for audio.
+
+To keep the Kivy 2.x.x behavior, for example to play a format AVFoundation
+can't open, select the previous provider before importing Kivy:
+
+.. code-block:: python
+
+    import os
+
+    os.environ['KIVY_VIDEO'] = 'ffpyplayer'  # or 'gstplayer'
+    import kivy
+
+
+*New default video provider on Windows: Media Foundation*
+
+Kivy 3.x.x adds a ``mediafoundation`` video provider, built on Windows' own
+Media Foundation framework, and makes it the first choice on Windows. In
+Kivy 2.x.x, playing video on Windows needed GStreamer (``kivy_deps.gstreamer``,
+installed by the ``media`` or ``full`` selector) or ffpyplayer.
+
+**Behavior Changes**
+
+- Video plays with a plain ``pip install kivy``. No extra package is needed.
+- Decoded frames go straight from the GPU decoder into an OpenGL texture,
+  with no copy through the CPU, on every Windows GL backend (``glew``,
+  ``sdl3`` and ``angle_sdl3``). If the graphics driver can't share textures
+  that way, the provider copies each frame through the CPU instead, and
+  playback still works.
+- Which formats play depends on the decoders installed in Windows, not on
+  Kivy. Standard MP4 files (H.264 video with AAC audio) play on any Windows
+  PC. HEVC (H.265), AV1, VP9 and MPEG-2 play once Microsoft's matching video
+  extension is installed from the Microsoft Store. The HEVC extension is not
+  free on every PC. Formats that GStreamer or ffpyplayer decoded with their
+  own codecs, and that Windows has no decoder for, no longer play by default.
+- Windows "N" and "KN" editions ship without Media Foundation. There, Kivy
+  skips this provider and uses the next one installed (``gstplayer`` or
+  ``ffpyplayer``), or plays no video if neither is. Installing the Media
+  Feature Pack (Settings > Apps > Optional features) makes Media Foundation
+  available.
+
+**Migration Impact**
+
+Most apps need no changes. Apps that installed ``kivy_deps.gstreamer`` or
+ffpyplayer only to play video on Windows can remove them. ``kivy_deps.gstreamer``
+is no longer used at all: apps that still want GStreamer install
+``kivy[gstreamer]`` instead (see *GStreamer provider rewritten* below).
+Kivy no longer imports it either; if it is still installed, Kivy logs a
+warning at startup. Remove it with
+``python -m pip uninstall kivy_deps.gstreamer kivy_deps.gstreamer_dev``.
+PyInstaller builds no longer need
+``gstreamer.dep_bins`` for video either: Media Foundation is part of Windows,
+and :func:`~kivy.tools.packaging.pyinstaller_hooks.get_deps_minimal` and
+:func:`~kivy.tools.packaging.pyinstaller_hooks.get_deps_all` include the
+``mediafoundation`` provider like any other.
+
+To keep the Kivy 2.x.x behavior, for example to play a format Windows can't
+decode, select the previous provider before importing Kivy:
+
+.. code-block:: python
+
+    import os
+
+    os.environ['KIVY_VIDEO'] = 'gstplayer'  # or 'ffpyplayer'
+    import kivy
+
+See :ref:`environment` for the full list of ``KIVY_VIDEO`` values.
+
+
+*GStreamer provider rewritten (Linux, Raspberry Pi, Windows)*
+
+Kivy 3.x.x rewrites the ``gstplayer`` video and audio providers. GStreamer is
+now loaded when Kivy runs instead of being linked when Kivy is built, so the
+provider is part of every Linux, Raspberry Pi and Windows wheel. In Kivy 2.x.x
+the Linux and Raspberry Pi wheels were built without it, and Windows needed
+``kivy_deps.gstreamer``. ``gstplayer`` is the video provider on Linux and the
+Raspberry Pi, and an optional one on Windows, after ``mediafoundation``. It is
+no longer built for macOS.
+
+**Behavior Changes**
+
+- On Linux and the Raspberry Pi, video plays with ``pip install kivy`` plus
+  the distribution's GStreamer runtime packages (see
+  :ref:`install-gstreamer-linux`). No ``-dev`` packages are needed to build
+  Kivy from source either.
+- GStreamer 1.22 or newer is needed on Linux and 1.24 or newer on Windows.
+  With an older one the provider is unavailable, and the log says why.
+- On Windows, ``kivy_deps.gstreamer`` (GStreamer 1.18) is replaced by
+  GStreamer's official wheels. The ``gstreamer``, ``media`` and ``full``
+  selectors install them; the new ``gstreamer-restricted`` selector adds the
+  restricted plugins, which include the MPEG-TS demuxer most HLS streams need
+  and the MPEG-PS demuxer for ``.mpg`` files. ``kivy_deps.gstreamer`` had
+  both, so an app that plays either with ``gstplayer`` on Windows needs
+  ``kivy[gstreamer-restricted]``.
+  GStreamer's official installer, or any build through
+  ``KIVY_GSTREAMER_ROOT``, works too.
+- Playback uses ``playbin3``: local files, HTTP, HLS and DASH.
+- Frames are drawn from GStreamer's own GL texture when Kivy's GL context can
+  share it (desktop GL on Windows; EGL or GLX on Linux). With EGL, Kivy's
+  default on Linux, hardware decoders' frames are not copied at all: on the
+  Raspberry Pi 5, 4K HEVC plays at full rate. Otherwise frames are uploaded as
+  two NV12 planes and converted to RGB by a shader, instead of converted on
+  the CPU. The ``render`` option (see :attr:`~kivy.uix.video.Video.options`)
+  chooses.
+- The first frame is shown when the video is loaded, before ``play()``, and
+  appears again after a seek while paused. Video at more than 30 fps is no
+  longer capped by the provider's polling.
+- A video that can't play fires ``on_error`` with GStreamer's reason, or
+  ``missing GStreamer plugin: <name>`` when a decoder or demuxer isn't
+  installed.
+- For audio, ``gstplayer`` is now tried after ``sdl3``, so on a machine with
+  GStreamer installed sounds keep playing through SDL3 as before.
+- ``kivy.lib.gstplayer`` is internal and has changed completely;
+  ``glib_iteration`` and the callback-based ``GstPlayer`` are gone.
+
+**Migration Impact**
+
+On Linux, install GStreamer's runtime packages if video doesn't play: the log
+names the missing plugin. On Windows, replace ``kivy_deps.gstreamer`` with
+``kivy[gstreamer]``. To keep using GStreamer for audio:
+
+.. code-block:: python
+
+    import os
+
+    os.environ['KIVY_AUDIO_OUTPUT'] = 'gstplayer'
+    import kivy
+
+
+*Android video provider rebuilt on Media3 ExoPlayer*
+
+Kivy 3.x.x replaces the ``android`` video provider, which was built on
+``android.media.MediaPlayer``, with one built on androidx.media3 ExoPlayer, and
+makes it the video provider on Android.
+
+**Behavior Changes**
+
+- The app has to add ExoPlayer to its Android build as a Maven dependency,
+  ``androidx.media3:media3-exoplayer``, and compile against API 36, which
+  Media3 1.11 requires. Without the dependency, every video fires ``on_error``
+  with a message that names it. See :ref:`packaging_android_video`.
+- Frames are drawn from the decoder into an OpenGL texture without a copy
+  through the CPU, as before. The crop and rotation the decoder reports are now
+  applied, so portrait videos recorded on a phone play upright.
+- HLS (``.m3u8``) and DASH (``.mpd``) streams play when the app also adds
+  ``androidx.media3:media3-exoplayer-hls`` or ``media3-exoplayer-dash``.
+- ``content://`` URIs (MediaStore, the Storage Access Framework, a share intent)
+  play, in addition to paths and ``http(s)://`` URLs.
+- A video that can't be played fires ``on_error`` (see *New on_error event for
+  videos that can't play* below).
+- Playback pauses when the app is paused and resumes with it. The player
+  requests audio focus, so it pauses for a phone call.
+- :meth:`~kivy.core.video.VideoBase.generate_thumbnail` is supported.
+
+**Migration Impact**
+
+Add the dependency, and raise the compile SDK, in the app's build. With
+Buildozer, in ``buildozer.spec``:
+
+.. code-block:: ini
+
+    android.api = 36
+    android.gradle_dependencies = androidx.media3:media3-exoplayer:1.11.1
+
+With kivyforge, in ``pyproject.toml``:
+
+.. code-block:: toml
+
+    [tool.kivy.android]
+    compile_sdk = 36
+
+    [tool.kivy.android.gradle]
+    dependencies = ["androidx.media3:media3-exoplayer:1.11.1"]
+
+Apps that play network sources also need the ``INTERNET`` permission. Apps whose
+release builds run R8 need a keep rule for Media3; see
+:ref:`packaging_android_video`.
+
+
+*New on_error event for videos that can't play*
+
+Kivy 3.x.x adds an ``on_error`` event to :class:`~kivy.core.video.VideoBase`,
+:class:`~kivy.uix.video.Video` and :class:`~kivy.uix.videoplayer.VideoPlayer`.
+It fires when a video can't be loaded or played: a missing file, a format with
+no installed decoder, a corrupt file, an invalid URL, or a stream that fails
+during playback. In Kivy 2.x.x such a video logged an error at most, and
+:attr:`~kivy.uix.video.Video.loaded` stayed ``False`` with no event, so an app
+couldn't tell a failed video from one that was still loading.
+
+**Behavior Changes**
+
+- When a video fails, playback stops: :attr:`~kivy.uix.video.Video.state`
+  becomes ``'stop'``, :attr:`~kivy.uix.video.Video.buffering` becomes
+  ``False``, and then ``on_error`` fires once, with a message describing the
+  failure. :attr:`~kivy.uix.video.Video.loaded` stays ``False``.
+- Nothing is raised. An app that doesn't bind ``on_error`` keeps running; the
+  only visible difference is that ``state`` changes to ``'stop'``.
+- A missing local file is now reported too. In Kivy 2.x.x
+  :class:`~kivy.uix.video.Video` passed no filename to the provider when the
+  file couldn't be found, and nothing reported it.
+- The Media Foundation (Windows), AVFoundation (macOS, iOS), Android and
+  GStreamer providers fire ``on_error``. The ``ffpyplayer`` provider doesn't
+  yet: with it, only a missing local file is reported.
+
+**Migration Impact**
+
+Apps that waited for :attr:`~kivy.uix.video.Video.loaded` with a timeout to
+detect a failed video can bind ``on_error`` instead. Code that sets ``state``
+back to ``'play'`` whenever it changes to ``'stop'``, for example to replay a
+video, should check for an error first, so it doesn't keep restarting a video
+that can't play.
+
+.. code-block:: python
+
+    from kivy.uix.video import Video
+
+    def on_video_error(video, error):
+        print('Video failed:', error)  # for example, show a message instead
+
+    video = Video(source='movie.mp4', state='play')
+    video.bind(on_error=on_video_error)
+
+=====
+Audio
+=====
+
+*Looping and events with the sdl3 audio provider*
+
+**Behavior Changes**
+
+- Looping sounds (``loop = True``) are looped by SDL_mixer itself, with no
+  gap between passes. In Kivy 2.x.x, Kivy restarted the sound after it
+  ended, which left a gap of up to about 100 ms and dispatched ``on_stop``
+  and ``on_play`` on every pass. Now ``on_play`` is dispatched once, and
+  ``on_stop`` only when the sound is stopped or ``loop`` is turned off and
+  the sound reaches its end.
+- :meth:`~kivy.core.audio_output.Sound.play` and
+  :meth:`~kivy.core.audio_output.Sound.stop` dispatch ``on_stop`` only if
+  the sound was playing, as in Kivy 2.x.x.
+- :meth:`~kivy.core.audio_output.Sound.seek` and
+  :meth:`~kivy.core.audio_output.Sound.get_pos` work. Kivy 2.x.x's ``sdl2``
+  provider didn't implement them.
+- MIDI and tracker formats (``.mid``, ``.mod``, ``.xm``, ``.s3m``, ``.it``
+  and others), which Kivy 2.x.x could play through SDL2_mixer's music API
+  depending on how SDL2_mixer was built, are not supported.
+
+**Migration Impact**
+
+Code that counted ``on_stop`` or ``on_play`` events to track loop passes
+needs another approach, such as checking
+:meth:`~kivy.core.audio_output.Sound.get_pos`. Apps that play MIDI or
+tracker files need to convert them, for example to Ogg or MP3.
+
+*Choosing the iOS audio session category*
+
+On iOS, the ``sdl3`` provider sets the app's audio session category when it
+opens the audio device. As in Kivy 2.x.x, SDL's default plays sound even
+when the silent switch is on, and lowers other apps' audio while Kivy plays.
+The new ``KIVY_AUDIO_CATEGORY`` environment variable selects another
+category, for example ``ambient`` for games and UI sounds that should
+respect the silent switch and mix with music from other apps:
+
+.. code-block:: python
+
+    import os
+
+    os.environ['KIVY_AUDIO_CATEGORY'] = 'ambient'
+    import kivy
+
+The device now opens when the first ``sdl3`` sound is created, rather than
+when Kivy checks which formats ``sdl3`` supports, so an app that only plays
+files handled by ``avplayer`` keeps iOS's default category. See
+:ref:`environment` for all values.

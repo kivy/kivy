@@ -27,6 +27,8 @@ jobs:
       - name: Create wheel
         run: |
           python3 -m build --wheel --outdir dist packaging/kivy_examples
+      - name: Check distributions
+        run: python -m twine check --strict dist/*
       - name: Upload kivy-examples wheel as artifact
         uses: actions/upload-artifact@v7
         with:
@@ -35,7 +37,7 @@ jobs:
 
   manylinux_wheel_create:
     env:
-      CIBW_ENVIRONMENT_LINUX: "KIVY_SPLIT_EXAMPLES=1 USE_X11=1 USE_SDL3=1 USE_PANGOFT2=0 USE_GSTREAMER=0 KIVY_DEPS_ROOT=$(pwd)/kivy-dependencies LD_LIBRARY_PATH=$(pwd)/kivy-dependencies/dist/lib:$(pwd)/kivy-dependencies/dist/lib64"
+      CIBW_ENVIRONMENT_LINUX: "KIVY_SPLIT_EXAMPLES=1 USE_X11=1 USE_SDL3=1 USE_PANGOFT2=0 KIVY_DEPS_ROOT=$(pwd)/kivy-dependencies LD_LIBRARY_PATH=$(pwd)/kivy-dependencies/dist/lib:$(pwd)/kivy-dependencies/dist/lib64"
       CIBW_BUILD_VERBOSITY_LINUX: 3
       CIBW_BUILD:  ${{ matrix.cibw_build }}
       CIBW_ARCHS: ${{ matrix.cibw_archs }}
@@ -83,6 +85,8 @@ jobs:
     - name: Make wheels
       run: |
         python -m cibuildwheel --output-dir wheelhouse
+    - name: Check distributions
+      run: python -m twine check --strict wheelhouse/*.whl
     - name: Upload wheels as artifact
       uses: actions/upload-artifact@v7
       with:
@@ -107,6 +111,8 @@ jobs:
         pattern: manylinux_wheels-*
         merge-multiple: true
         path: dist
+    - name: Check distributions
+      run: python -m twine check --strict dist/*
     - name: Rename wheels
       if: github.event.ref_type != 'tag'
       run: |
@@ -166,7 +172,7 @@ jobs:
     - name: Install kivy-examples wheel
       run: |
         source .ci/ubuntu_ci.sh
-        install_kivy_examples_wheel dev
+        install_kivy_examples_wheel
     - name: Test Kivy
       run: |
         source .ci/ubuntu_ci.sh

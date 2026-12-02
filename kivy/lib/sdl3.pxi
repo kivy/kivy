@@ -490,6 +490,8 @@ cdef extern from "SDL.h":
 
     cdef char *SDL_HINT_ORIENTATIONS
     cdef char *SDL_HINT_VIDEO_WIN_D3DCOMPILER
+    cdef char *SDL_HINT_VIDEO_FORCE_EGL
+    cdef char *SDL_HINT_OPENGL_ES_DRIVER
     cdef char *SDL_HINT_ANDROID_TRAP_BACK_BUTTON
     cdef char *SDL_HINT_WINDOWS_DPI_AWARENESS
 
@@ -540,7 +542,9 @@ cdef extern from "SDL.h":
     cdef const char* SDL_GetPixelFormatName(Uint32 format)
     cdef int SDL_GetSurfaceColorKey(SDL_Surface *surface, Uint32 *key)
     cdef SDL_Palette * SDL_GetSurfacePalette(SDL_Surface *surface)
-    cdef int SDL_Init(Uint32 flags)
+    cdef bint SDL_Init(Uint32 flags)
+    cdef bint SDL_InitSubSystem(Uint32 flags)
+    cdef void SDL_QuitSubSystem(Uint32 flags)
     cdef void SDL_Quit()
     cdef int SDL_EnableUNICODE(int enable)
     cdef Uint32 SDL_GetTicks()
@@ -560,6 +564,7 @@ cdef extern from "SDL.h":
     cdef char * SDL_GetError()
     cdef bint SDL_SetHint(char *name, char *value)
     cdef bint SDL_SetHintWithPriority(char *name, char *value, SDL_HintPriority priority)
+    cdef bint SDL_GetHintBoolean(const char *name, bint default_value)
     cdef Uint32 SDL_GetMouseState(int* x,int* y)
     cdef SDL_MouseButtonFlags SDL_GetGlobalMouseState(float *x, float *y)
     cdef SDL_GLContext SDL_GL_CreateContext(SDL_Window* window)
@@ -978,6 +983,7 @@ cdef extern from "SDL_mixer.h":
     cdef void MIX_DestroyAudio(MIX_Audio *audio)
     cdef bint MIX_SetTrackAudio(MIX_Track *track, MIX_Audio *audio)
     cdef bint MIX_PlayTrack(MIX_Track *track, SDL_PropertiesID options)
+    cdef bint MIX_SetTrackLoops(MIX_Track *track, int num_loops)
     cdef bint MIX_SetTrackGain(MIX_Track *track, float gain)
     cdef bint MIX_SetTrackFrequencyRatio(MIX_Track *track, float ratio)
     cdef bint MIX_StopTrack(MIX_Track *track, Sint64 fade_out_frames)

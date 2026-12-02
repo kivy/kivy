@@ -4,11 +4,40 @@ Video
 
 The :class:`Video` widget is used to display video files and streams.
 Depending on your Video core provider, platform, and plugins, you will
-be able to play different formats. For example, gstreamer is more
-versatile, and can read many video containers and codecs such as MKV,
-OGV, AVI, MOV, FLV (if the correct gstreamer plugins are installed). Our
+be able to play different formats. Our
 :class:`~kivy.core.video.VideoBase` implementation is used under the
 hood.
+
+On Linux, including the Raspberry Pi, the ``gstplayer`` provider plays
+through the system's GStreamer: local files, HTTP, HLS and DASH, in every
+format the installed GStreamer plugins support. Kivy's wheels include it;
+only GStreamer's runtime packages are needed. See
+:class:`~kivy.core.video.video_gstplayer.VideoGstplayer` for details. On
+Windows it is available as an alternative to Media Foundation with
+``pip install "kivy[gstreamer]"``.
+
+On macOS and iOS, the default AVFoundation provider plays whatever
+AVFoundation can open, such as MP4 and MOV files with H.264 or HEVC
+video. See :class:`~kivy.core.video.video_avfoundation.VideoAVFoundation`
+for details.
+
+On Windows, the default Media Foundation provider plays whatever the
+system's installed decoders support. Standard MP4 (H.264 video, AAC
+audio) works out of the box; HEVC, AV1, VP9 and MPEG-2 become playable
+once Microsoft's matching video extensions are installed from the
+Microsoft Store. Windows "N" and "KN" editions ship without Media
+Foundation, so Kivy uses the next installed provider there unless the
+Media Feature Pack is installed. See
+:class:`~kivy.core.video.video_mediafoundation.VideoMediaFoundation`
+for details.
+
+On Android, the ``android`` provider plays video through androidx.media3
+ExoPlayer, which the app has to add to its build as a Maven dependency
+(see "Playing video" in the Android packaging guide). It plays what the
+device's decoders support: H.264 everywhere, HEVC, VP9 and AV1 on most
+recent devices, and HLS or DASH streams when the matching Media3 module is
+added too. See :class:`~kivy.core.video.video_android.VideoAndroid` for
+details.
 
 Video loading is asynchronous - many properties are not available until
 the video is loaded (when the texture is created)::
@@ -41,6 +70,18 @@ One can display the placeholder image when the video stops by reacting on eos::
 
     video.bind(eos=on_eos_change)
 
+If the video can't be loaded or played, for example because its format
+has no installed decoder, :attr:`Video.state` changes to ``'stop'`` and
+the ``on_error`` event fires with a message. A missing local file is
+reported with any provider; other failures are reported by the GStreamer,
+Media Foundation (Windows), AVFoundation (macOS, iOS) and Android providers.
+Nothing is raised, so an app that doesn't handle it keeps running::
+
+    def on_video_error(instance, error):
+        print('Video failed:', error)
+
+    video.bind(on_error=on_video_error)
+
 .. versionadded:: 3.0.0
 
 An observable :attr:`buffering` boolean for loading-overlay UX and a
@@ -70,6 +111,119 @@ Static thumbnails can be generated without instantiating a widget via
         'movie.mp4', time=5.0, size=(320, 180))
     if texture is not None:
         thumbnail_image.texture = texture
+
+Network streams
+---------------
+
+To play a network stream, set :attr:`Video.source` to its URL::
+
+    video = Video(source='rtsp://192.168.1.20:8554/stream', state='play')
+
+Which streams play depends on the video provider:
+
+.. list-table::
+    :header-rows: 1
+
+    * - Stream
+      - GStreamer (Linux, Raspberry Pi; optional on Windows)
+      - Media Foundation (Windows)
+      - ExoPlayer (Android)
+      - AVFoundation (macOS, iOS)
+    * - RTSP, H.264 (``rtsp://``)
+      - Yes
+      - Yes
+      - Yes, with ``media3-exoplayer-rtsp``
+      - No
+    * - RTSP, H.265
+      - Yes
+      - No
+      - Depends on the device
+      - No
+    * - RTSP over TCP (``rtspt://``)
+      - Yes
+      - Yes
+      - Yes, with ``media3-exoplayer-rtsp``
+      - No
+    * - HLS (``.m3u8``)
+      - Yes (see below for Windows)
+      - No
+      - Yes, with ``media3-exoplayer-hls``
+      - Yes
+    * - DASH (``.mpd``)
+      - Yes
+      - No
+      - Yes, with ``media3-exoplayer-dash``
+      - No
+    * - MJPEG over HTTP (IP cameras)
+      - Yes
+      - No
+      - No
+      - No
+
+So on Windows, use GStreamer (``pip install "kivy[gstreamer-restricted]"``
+and ``KIVY_VIDEO=gstplayer``) for HLS, DASH, MJPEG or RTSP H.265. Most HLS
+streams use MPEG-TS segments, and GStreamer's MPEG-TS demuxer is in
+``gstreamer-plugins-restricted``. The ``gstreamer`` selector alone plays HLS
+with fMP4 segments and DASH. On Android, add the Media3 module for each kind
+of stream the app plays (see :ref:`packaging_android_video`).
+
+On macOS and iOS, AVFoundation plays HLS, with MPEG-TS or fMP4 segments, and
+fires ``on_error`` at once for the other streams. To show an RTSP camera
+there, have a server such as
+`MediaMTX <https://github.com/bluenviron/mediamtx>`_ repackage the stream as
+HLS.
+
+``rtspt://`` asks for RTP over TCP, not UDP. Use it when UDP is blocked or
+unreliable, for example through NAT, a firewall or a VPN.
+
+With GStreamer, Media Foundation and ExoPlayer, a live stream (RTSP, or HLS
+without an end) has no duration: :attr:`duration` stays at 0 and
+:meth:`seek` does nothing. Pausing and resuming work. After
+``state = 'stop'``, ``state = 'play'`` joins the stream again where it is
+now.
+
+With AVFoundation, a live HLS stream can be seeked. :attr:`duration` is the
+end of the part of the stream the server still lists, so it grows as the
+stream plays, and :meth:`seek` moves within that part: ``seek(1)`` goes to
+the live edge. After a pause, playback carries on from where it paused,
+behind the live edge; call ``video.seek(1)`` to catch up. After
+``state = 'stop'``, ``state = 'play'`` joins the stream again where it is
+now.
+
+If a stream can't be opened, ``on_error`` fires: the host can't be reached,
+the path doesn't exist, the connection is refused, or the provider can't
+play the format. A stream that stops after it started playing, because the
+server or the network went away, may end with ``eos`` instead of
+``on_error``. That depends on the provider and on how the connection ended,
+and some providers send both. AVFoundation sends only ``on_error``, after
+:attr:`buffering` has been ``True`` for about 30 seconds. To reconnect,
+watch for either one, then reload the source. Setting ``state`` alone
+doesn't reopen a stream that failed::
+
+    def reconnect(dt):
+        source = video.source
+        video.source = ''
+        video.source = source
+        video.state = 'play'
+
+    # A trigger runs once, even when eos and on_error both arrive.
+    reconnect_later = Clock.create_trigger(reconnect, 3)
+    video.bind(on_error=lambda *args: reconnect_later())
+    video.bind(eos=lambda instance, value: value and reconnect_later())
+
+On macOS and iOS, App Transport Security can block unencrypted ``http://``
+to a host name, such as ``http://camera.example.com/live.m3u8``. Then
+``on_error`` fires with a message that names App Transport Security. An IP
+address or a ``.local`` name isn't blocked. To allow a host, add an exception for its
+domain to the app's ``Info.plist``. With kivyforge, in ``pyproject.toml``:
+
+.. code-block:: toml
+
+    [tool.kivy.ios.info_plist.NSAppTransportSecurity.NSExceptionDomains."example.com"]
+    NSExceptionAllowsInsecureHTTPLoads = true
+    NSIncludesSubdomains = true
+
+For a macOS app, use ``tool.kivy.macos.info_plist`` instead.
 '''
 
 __all__ = ('Video', )
@@ -84,7 +238,17 @@ from kivy.properties import (BooleanProperty, DictProperty, NumericProperty,
 
 class Video(Image):
     '''Video class. See module documentation for more information.
+
+    :Events:
+        `on_error`: error
+            Fired when the video can't be loaded or played. `error` is a
+            message describing the failure. :attr:`state` is already
+            ``'stop'`` when it fires.
+
+            .. versionadded:: 3.0.0
     '''
+
+    __events__ = ('on_error', )
 
     preview = StringProperty(None, allownone=True)
     '''Filename / source of a preview image displayed before video starts.
@@ -180,10 +344,22 @@ class Video(Image):
         first decodable frame is available rather than buffering
         ahead).
 
-    Other providers (GStreamer, FFmpeg / ffpyplayer) currently expose no
-    documented ``options`` keys: unknown kwargs in ``options`` are also
-    unpacked as keyword arguments to the core video for back-compat with
-    apps that put well-known kwargs (e.g. ``eos='loop'``) in this dict.
+    * GStreamer (Linux, Windows) -- see
+      :class:`~kivy.core.video.video_gstplayer.VideoGstplayer`:
+
+      - ``render`` (``'auto'``, ``'gl'``, ``'nv12'`` or ``'rgba'``,
+        default ``'auto'``) -- how frames reach Kivy. ``'auto'`` draws
+        GStreamer's own GL texture when Kivy's GL context allows sharing
+        and otherwise uploads the two NV12 planes; ``'rgba'`` is for
+        debugging.
+      - ``force_sw_decoders`` (``bool``, default ``False``) -- never use
+        a hardware decoder.
+
+    Other providers (Media Foundation, Android, FFmpeg /
+    ffpyplayer) currently expose no documented ``options`` keys: unknown kwargs in
+    ``options`` are also unpacked as keyword arguments to the core video
+    for back-compat with apps that put well-known kwargs (e.g.
+    ``eos='loop'``) in this dict.
 
     Example::
 
@@ -294,6 +470,14 @@ class Video(Image):
             # Check if filename is not url
             if '://' not in filename:
                 filename = resource_find(filename)
+                if filename is None:
+                    # No provider ever sees a missing local file, so
+                    # report the failed load here, as providers do.
+                    self._video = None
+                    self.state = 'stop'
+                    self.dispatch(
+                        'on_error', 'file not found: {}'.format(self.source))
+                    return
             # Forward both the dict (for providers that introspect
             # self._options) and the unpacked kwargs (back-compat with
             # apps that put well-known kwargs like 'eos' in options).
@@ -309,7 +493,8 @@ class Video(Image):
             self._video.bind(on_load=self._on_load,
                              on_frame=self._on_video_frame,
                              on_eos=self._on_eos,
-                             on_buffering=self._on_buffering)
+                             on_buffering=self._on_buffering,
+                             on_error=self._on_error)
             if self.state == 'play':
                 self._video.play()
             self.duration = 1.
@@ -350,6 +535,13 @@ class Video(Image):
 
     def _on_buffering(self, instance, value):
         self.buffering = bool(value)
+
+    def _on_error(self, instance, error):
+        self.state = 'stop'
+        self.dispatch('on_error', error)
+
+    def on_error(self, error):
+        pass
 
     def on_volume(self, instance, value):
         if self._video:

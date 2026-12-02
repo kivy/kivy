@@ -329,6 +329,7 @@ c_options['use_wayland'] = None
 c_options['use_gstreamer'] = None
 c_options['use_thorvg'] = None
 c_options['use_avfoundation'] = platform in {'darwin', 'ios'}
+c_options['use_mediafoundation'] = platform == 'win32'
 c_options['use_osx_frameworks'] = platform == 'darwin'
 c_options['use_angle_gl_backend'] = platform in {'darwin', 'ios'}
 c_options['debug_gl'] = False
@@ -520,57 +521,17 @@ if c_options['use_sdl3'] is None and environ.get('KIVY_SDL3_PATH'):
     c_options['use_sdl3'] = True
     c_options['use_osx_frameworks'] = False
 
-# detect gstreamer, only on desktop
-# works if we forced the options or in autodetection
-if platform not in ('ios', 'android') and (c_options['use_gstreamer']
-                                           in (None, True)):
-    gstreamer_valid = False
-    if c_options['use_osx_frameworks'] and platform == 'darwin':
-        # check the existence of frameworks
-        f_path = '/Library/Frameworks/GStreamer.framework'
-        if not exists(f_path):
-            c_options['use_gstreamer'] = False
-            print('GStreamer framework not found, fallback on pkg-config')
-        else:
-            print('GStreamer framework found')
-            gstreamer_valid = True
-            c_options['use_gstreamer'] = True
-            gst_flags = {
-                'extra_link_args': [
-                    '-F/Library/Frameworks',
-                    '-Xlinker', '-rpath',
-                    '-Xlinker', '/Library/Frameworks',
-                    '-Xlinker', '-headerpad',
-                    '-Xlinker', '190',
-                    '-framework', 'GStreamer'],
-                'include_dirs': [join(f_path, 'Headers')]}
-    elif platform == 'win32':
-        gst_flags = pkgconfig('gstreamer-1.0')
-        if 'libraries' in gst_flags:
-            print('GStreamer found via pkg-config')
-            gstreamer_valid = True
-            c_options['use_gstreamer'] = True
-        else:
-            _includes = get_isolated_env_paths()[0] + [
-                sysconfig.get_path("include")
-            ]
-            for include_dir in _includes:
-                if exists(join(include_dir, 'gst', 'gst.h')):
-                    print('GStreamer found via gst.h')
-                    gstreamer_valid = True
-                    c_options['use_gstreamer'] = True
-                    gst_flags = {
-                        'libraries':
-                            ['gstreamer-1.0', 'glib-2.0', 'gobject-2.0']}
-                    break
-
-    if not gstreamer_valid:
-        # use pkg-config approach instead
-        gst_flags = pkgconfig('gstreamer-1.0')
-        if 'libraries' in gst_flags:
-            print('GStreamer found via pkg-config')
-            c_options['use_gstreamer'] = True
-
+# GStreamer is opened at run time (kivy/lib/gstplayer/_gst_loader.h), so
+# nothing from it is needed at build time. The module is built on Linux
+# (including the Raspberry Pi platforms) and Windows; macOS, iOS and Android
+# use their own media frameworks. USE_GSTREAMER=0 opts out.
+if c_options['use_gstreamer'] is None:
+    c_options['use_gstreamer'] = (
+        platform == 'win32' or platform.startswith('linux') or
+        platform in ('rpi', 'vc', 'mali'))
+gst_flags = {}
+if c_options['use_gstreamer'] and platform != 'win32':
+    gst_flags = {'libraries': ['dl']}
 
 # detect SDL3, only on desktop and iOS, or android if explicitly enabled
 # works if we forced the options or in autodetection
@@ -1549,6 +1510,28 @@ if c_options['use_avfoundation']:
         sources['core/video/video_avfoundation.pyx'] = merge(
             base_flags, video_avf_flags)
 
+if c_options['use_mediafoundation']:
+    # Unlike video_avfoundation_implem.mm (textually #include'd via
+    # cdef extern from, safe on macOS because EGL/GLES headers don't
+    # pollute the translation unit with macros), the Media Foundation
+    # implementation needs <windows.h>/<d3d11.h>/<mfapi.h>, whose macros
+    # (interface, IN, OUT, small, ...) could corrupt Cython-generated
+    # C++ code sharing the same translation unit. So
+    # video_mediafoundation_implem.cpp is a genuinely separate
+    # compiled/linked source file -- it must keep the literal .cpp
+    # extension for get_extensions_from_sources()'s f_depends filter to
+    # pick it up as such, rather than just a tracked dependency.
+    mf_flags = merge({
+        'libraries': ['d3d11', 'dxgi', 'mfplat', 'mf', 'mfuuid',
+                      'ole32', 'oleaut32', 'user32', 'windowscodecs'],
+        'depends': [
+            'core/video/video_mediafoundation_implem.h',
+            'core/video/video_mediafoundation_implem.cpp',
+        ],
+    }, gl_flags)
+    sources['core/video/video_mediafoundation.pyx'] = merge(
+        base_flags, mf_flags)
+
 
 if c_options["use_angle_gl_backend"]:
 
@@ -1617,7 +1600,7 @@ if c_options['use_x11']:
 if c_options['use_gstreamer']:
     sources['lib/gstplayer/_gstplayer.pyx'] = merge(
         base_flags, gst_flags, {
-            'depends': ['lib/gstplayer/_gstplayer.h']})
+            'depends': ['lib/gstplayer/_gst_loader.h']})
 
 # ThorVG wrapper (kivy.lib.thorvg._thorvg). Version is pinned in
 # tools/build_thorvg.sh.
@@ -1743,8 +1726,8 @@ split_examples = int(environ.get('KIVY_SPLIT_EXAMPLES', '0'))
 data_file_prefix = 'share/kivy-'
 examples = {}
 examples_allowed_ext = ('readme', 'py', 'wav', 'png', 'jpg', 'svg', 'json',
-                        'avi', 'gif', 'txt', 'ttf', 'obj', 'mtl', 'kv', 'mpg',
-                        'glsl', 'zip')
+                        'avi', 'gif', 'txt', 'ttf', 'obj', 'mtl', 'kv', 'mp4',
+                        'jsa', 'glsl', 'zip')
 for root, subFolders, files in walk('examples'):
     for fn in files:
         ext = fn.split('.')[-1].lower()
