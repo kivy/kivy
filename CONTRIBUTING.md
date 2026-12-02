@@ -157,7 +157,7 @@ To raise the issue:
 [python-for-android](https://github.com/kivy/python-for-android/issues/),
 [kivy-ios](https://github.com/kivy/kivy-ios/issues/),
 etc.
-2. Set the title of your issue - use it to describe the problem succintly.
+2. Set the title of your issue - use it to describe the problem succinctly.
 3. Explain exactly what to do to reproduce the issue and paste the link of the
    output posted on [GitHub's gist](http://gist.github.com/).
 4. Use the Preview tab to check how it looks - if you've pasted logs straight in
@@ -210,7 +210,7 @@ code history (you can opt out if you don't want that).
   The checker used is [pre-commit](https://pre-commit.com/). If you need to
   skip a particular check see its
   [documentation](https://pre-commit.com/#temporarily-disabling-hooks),
-  but, in summmary, on Linux, putting `SKIP=hookname` in front of `git commit`
+  but, in summary, on Linux, putting `SKIP=hookname` in front of `git commit`
   will skip that hook. The name of the offending hook is shown when it fails.
 
 ### Performance
