@@ -917,7 +917,7 @@ class FileChooserController(RelativeLayout):
         wself = ref(self)
         for index, fn in enumerate(files):
 
-            def get_nice_size():
+            def get_nice_size(fn=fn):
                 # Use a closure for lazy-loading here
                 return self.get_nice_size(fn)
 
