@@ -42,11 +42,16 @@ public:
     double position();
     // Seconds; 0 when unknown (NaN) or unbounded (live).
     double duration();
+    // True once the source is open and has no finite duration: a live
+    // stream, such as internet radio. Decided at the first call after the
+    // metadata is loaded, so call it then.
+    bool isLive();
     void setVolume(double v);
     void setLoop(bool loop);
     // Speed factor; Media Foundation keeps the pitch. After the first
     // play() this reloads the source and seeks back, blocking for about
-    // 60 ms and pausing a playing sound for as long.
+    // 60 ms and pausing a playing sound for as long; a live stream
+    // changes rate in place instead.
     void setRate(double rate);
 
     // True once the end was reached since the last play(). Never set
