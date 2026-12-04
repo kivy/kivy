@@ -15,11 +15,25 @@ AudioAndroid: Kivy audio implementation for Android using native API
 - A seek just after a sound (or a loop's next pass) starts can take effect
   a moment late: Android can silence a ``MediaPlayer`` seeked while its
   playback begins.
+- ``http://`` and ``https://`` sources play through androidx.media3
+  ExoPlayer, when the app includes it (the Maven dependency
+  ``androidx.media3:media3-exoplayer``; ``-hls`` and ``-dash`` for those
+  streams). :meth:`~kivy.core.audio_output.SoundLoader.load` returns at
+  once; :attr:`~kivy.core.audio_output.Sound.length` is 0 until the
+  stream's duration is known, and always for a live stream, and a stream
+  that can't be opened, or fails while playing, dispatches ``on_error``.
+  For a live stream, :meth:`~kivy.core.audio_output.Sound.get_pos` counts
+  up from about 0 where :meth:`~kivy.core.audio_output.Sound.play` joined
+  the stream, and :meth:`~kivy.core.audio_output.Sound.seek` does nothing.
+  A stream that stalls stays in the ``'play'`` state while ExoPlayer
+  retries. Without Media3, ``SoundLoader`` finds no provider for these
+  URLs. See "Playing audio" in the Android packaging guide.
 
 .. versionchanged:: 3.0.0
     Pause, ``on_eos``, ``on_error``, ``pitch``, gapless loops, and
     ``SoundLoadError`` from :meth:`~kivy.core.audio_output.Sound.load`;
-    :meth:`stop` and the end of a sound dispatch ``on_stop``.
+    :meth:`stop` and the end of a sound dispatch ``on_stop``. ``http`` and
+    ``https`` streams through Media3.
 """
 
 __all__ = ("SoundAndroidPlayer", )
@@ -81,24 +95,30 @@ class _Pump(PythonJavaClass):
 
 # MediaPlayer isn't thread safe: each player is created, called and calls
 # its listeners on this one thread, which has the Looper the listeners
-# need. It never waits for Kivy's thread, so Kivy's thread can wait for it.
+# need; ExoPlayers belong to it too. It never waits for Kivy's thread, so
+# Kivy's thread can wait for it.
 _handler = None
 # One Runnable for the life of the app: Java only holds a pointer to it.
 _pump = None
 _waiting = collections.deque()
 
 
-def _run(fn):
-    '''Runs ``fn()`` on the players' thread, after everything posted
-    before.'''
+def _players_handler():
     global _handler, _pump
     if _handler is None:
         thread = HandlerThread("KivyAudio")
         thread.start()
         _handler = Handler(thread.getLooper())
         _pump = _Pump()
+    return _handler
+
+
+def _run(fn):
+    '''Runs ``fn()`` on the players' thread, after everything posted
+    before.'''
+    handler = _players_handler()
     _waiting.append(fn)
-    _handler.post(_pump)
+    handler.post(_pump)
 
 
 def _ask(fn):
@@ -182,6 +202,238 @@ def _playing(players):
     return states
 
 
+_STREAM_SCHEMES = ("http", "https")
+
+_MISSING_MEDIA3 = (
+    "http and https sources play through androidx.media3 ExoPlayer, which "
+    "is not in this app. Add the Maven dependency "
+    "androidx.media3:media3-exoplayer to the Android build; in a release "
+    "build with R8, also the keep rule "
+    "\"-keep class androidx.media3.** { *; }\". See \"Playing audio\" in "
+    "the Android packaging guide.")
+
+
+class _Media3:
+    '''The androidx.media3 classes the stream backend uses. They are only in
+    the APK when the app declares the Maven dependency, so they are resolved
+    on first use rather than at import.'''
+
+    def __init__(self):
+        self.Builder = autoclass("androidx.media3.exoplayer.ExoPlayer$Builder")
+        self.MediaItem = autoclass("androidx.media3.common.MediaItem")
+        self.AudioAttributesBuilder = autoclass(
+            "androidx.media3.common.AudioAttributes$Builder")
+        self.PlaybackParameters = autoclass(
+            "androidx.media3.common.PlaybackParameters")
+        self.Period = autoclass("androidx.media3.common.Timeline$Period")
+        C = autoclass("androidx.media3.common.C")
+        self.USAGE_MEDIA = C.USAGE_MEDIA
+        self.AUDIO_CONTENT_TYPE_MUSIC = C.AUDIO_CONTENT_TYPE_MUSIC
+        Player = autoclass("androidx.media3.common.Player")
+        self.STATE_IDLE = Player.STATE_IDLE
+        self.STATE_READY = Player.STATE_READY
+        self.STATE_ENDED = Player.STATE_ENDED
+        self.REPEAT_MODE_OFF = Player.REPEAT_MODE_OFF
+        self.REPEAT_MODE_ONE = Player.REPEAT_MODE_ONE
+
+_media3 = None
+
+
+def _get_media3():
+    '''The Media3 classes, or None when the app doesn't include Media3.'''
+    global _media3
+    if _media3 is None:
+        try:
+            _media3 = _Media3()
+        except Exception as e:
+            Logger.debug("AudioAndroid: no Media3: {}".format(_java_error(e)))
+            Logger.info("AudioAndroid: " + _MISSING_MEDIA3)
+            _media3 = False
+    return _media3 or None
+
+
+def _is_stream(source):
+    return source.split("://", 1)[0].lower() in _STREAM_SCHEMES \
+        if "://" in source else False
+
+
+def _describe_error(error):
+    '''One line for a ``PlaybackException``: its code name, its message, and
+    the message of its cause, which is usually the specific one (an HTTP
+    status, a host name).'''
+    message = error.getErrorCodeName()
+    if error.getMessage():
+        message += ": {}".format(error.getMessage())
+    cause = error.getCause()
+    if cause is not None and cause.getMessage():
+        message += " ({})".format(cause.getMessage())
+    return message
+
+
+class _Stream:
+    '''An ExoPlayer for one http or https source.
+
+    ExoPlayer may only be called on the thread it belongs to, here the
+    players' thread. Every call is posted there in order, and a snapshot
+    of the player's state is read there when Kivy's thread asks for one
+    (:meth:`request_poll`), so Kivy's thread doesn't wait for a stream.
+    '''
+
+    def __init__(self, source, volume, speed, loop):
+        media3 = _get_media3()
+        if media3 is None:
+            raise SoundLoadError(_MISSING_MEDIA3)
+        context = get_app_context()
+        if context is None:
+            raise SoundLoadError("no Android Context to create a player in")
+        self._lock = threading.Lock()
+        self._snapshot = None
+        self._async_error = None
+        self._seq = 0
+        self._applied_seq = 0
+        self._poll_pending = False
+        self.released = False
+        try:
+            builder = media3.Builder(context)
+            builder.setLooper(_players_handler().getLooper())
+            # No audio focus: the MediaPlayer backend doesn't request it
+            # either.
+            builder.setAudioAttributes(
+                media3.AudioAttributesBuilder()
+                .setUsage(media3.USAGE_MEDIA)
+                .setContentType(media3.AUDIO_CONTENT_TYPE_MUSIC)
+                .build(), False)
+            self._player = builder.build()
+            self._period = media3.Period()
+            item = media3.MediaItem.fromUri(source)
+            parameters = media3.PlaybackParameters(float(speed))
+        except JavaException as e:
+            raise SoundLoadError(
+                "could not create the player: {}".format(_java_error(e)))
+        repeat = media3.REPEAT_MODE_ONE if loop else media3.REPEAT_MODE_OFF
+
+        def prepare(player):
+            player.setVolume(float(volume))
+            player.setPlaybackParameters(parameters)
+            player.setRepeatMode(repeat)
+            player.setMediaItem(item)
+            player.prepare()
+
+        # A failure to open the URL comes later, through the snapshot.
+        self.prepare_seq = self.post(prepare)
+
+    def post(self, fn):
+        '''Runs ``fn(player)`` on the players' thread, after everything posted
+        before. Returns its sequence number; snapshots taken after it ran
+        have a ``seq`` at least as high.'''
+        player = self._player
+        self._seq += 1
+        seq = self._seq
+
+        def run():
+            try:
+                if not self.released:
+                    fn(player)
+            except Exception as e:
+                with self._lock:
+                    if self._async_error is None:
+                        self._async_error = str(e)
+            finally:
+                self._applied_seq = seq
+
+        _run(run)
+        return seq
+
+    def request_poll(self):
+        if self._poll_pending or self.released:
+            return
+        self._poll_pending = True
+        _run(self._poll)
+
+    def _poll(self):
+        # On the players' thread.
+        try:
+            if self.released:
+                return
+            player = self._player
+            error = player.getPlayerError()
+            live = player.isCurrentMediaItemLive()
+            position = max(0, player.getCurrentPosition())
+            if live:
+                # The position is within the live window, which moves on
+                # as the stream plays; the stream's own timeline (the
+                # period's) doesn't go back.
+                timeline = player.getCurrentTimeline()
+                if not timeline.isEmpty():
+                    period = timeline.getPeriod(
+                        player.getCurrentPeriodIndex(), self._period)
+                    position -= period.getPositionInWindowMs()
+            snapshot = {
+                "seq": self._applied_seq,
+                "time": time.monotonic(),
+                "state": player.getPlaybackState(),
+                "playing": player.isPlaying(),
+                "position": position / 1000.,
+                # C.TIME_UNSET, a large negative number, until known.
+                "duration": max(0, player.getDuration()) / 1000.,
+                "live": live,
+                "error": None if error is None else _describe_error(error),
+            }
+            with self._lock:
+                self._snapshot = snapshot
+        except Exception as e:
+            with self._lock:
+                if self._async_error is None:
+                    self._async_error = str(e)
+        finally:
+            self._poll_pending = False
+
+    def read(self):
+        '''The latest snapshot (or None) and any error from a posted call.'''
+        with self._lock:
+            return self._snapshot, self._async_error
+
+    def clear_error(self):
+        with self._lock:
+            self._async_error = None
+
+    def release(self):
+        if self.released:
+            return
+        self.released = True
+        player = self._player
+        # Calls posted earlier run first and find the stream released.
+        _run(player.release)
+
+
+def _start_stream(player):
+    # On the players' thread. ExoPlayer's play() continues from the current
+    # position, so it seeks first.
+    if player.getPlaybackState() == _media3.STATE_IDLE:
+        # After an error, or a live stream that stop() disconnected.
+        player.seekToDefaultPosition()
+        player.prepare()
+    elif player.isCurrentMediaItemLive():
+        # Restart at the live edge.
+        player.stop()
+        player.seekToDefaultPosition()
+        player.prepare()
+    else:
+        player.seekTo(0)
+    player.play()
+
+
+def _rewind_stream(player):
+    # On the players' thread.
+    player.pause()
+    if player.isCurrentMediaItemLive():
+        # Position 0 is outside a live window: disconnect instead, and
+        # _start_stream() reconnects at the live edge.
+        player.stop()
+    else:
+        player.seekTo(0)
+
+
 class _Listener(PythonJavaClass):
     '''Completion, errors, asynchronous preparation and seeks of one of a
     sound's players, called on the players' thread. Holds the sound weakly;
@@ -258,10 +510,26 @@ class SoundAndroidPlayer(Sound):
     def schemes():
         # content:// URIs are resolved by Android's ContentResolver. SDL3
         # can open them too, but its audio device pauses with the activity,
-        # which stops playback.
-        return ("content",)
+        # which stops playback. http and https need Media3.
+        if _get_media3() is None:
+            return ("content",)
+        return ("content",) + _STREAM_SCHEMES
 
     def __init__(self, **kwargs):
+        # The ExoPlayer for an http or https source, instead of the
+        # MediaPlayers.
+        self._stream = None
+        self._stream_event = None
+        self._stream_release = None
+        # (sequence number, position) that get_pos() reports until a
+        # snapshot taken after that call arrives.
+        self._override = None
+        self._play_seq = 0
+        self._error_reported = False
+        # Whether the stream was ever ready; a URL that fails before that
+        # can't be opened, and play() does nothing afterwards.
+        self._stream_opened = False
+        self._open_failed = False
         # One player, and a second while looping; _cur is the one playing.
         self._players = []
         self._listeners = []
@@ -313,6 +581,9 @@ class SoundAndroidPlayer(Sound):
         source = self.source
         if not source:
             return
+        if _is_stream(source):
+            self._load_stream()
+            return
         context = None
         if source.startswith("content://"):
             context = get_app_context()
@@ -353,6 +624,12 @@ class SoundAndroidPlayer(Sound):
             self._arm()
 
     def unload(self):
+        if self._stream is not None:
+            self._stream_event.cancel()
+            self._stream_release()
+            self._stream = self._stream_event = self._stream_release = None
+            self._override = None
+            self._stream_opened = self._open_failed = False
         if self._release is not None:
             self._release()
             self._release = None
@@ -365,8 +642,14 @@ class SoundAndroidPlayer(Sound):
         super(SoundAndroidPlayer, self).unload()
 
     def play(self):
+        if self._open_failed:
+            return
         if self.state != 'stop':
             self.stop()
+        if self._stream is not None:
+            self._stream_play()
+            super(SoundAndroidPlayer, self).play()
+            return
         if not self._players:
             return
         if self._seek_target != 0. and (self._seeking or self._moved):
@@ -381,14 +664,31 @@ class SoundAndroidPlayer(Sound):
     def stop(self):
         if self.state == 'stop':
             return
-        if self._players:
+        if self._stream is not None:
+            self._stream.post(_rewind_stream)
+        elif self._players:
             self._rewind()
         super(SoundAndroidPlayer, self).stop()
 
     def pause(self):
         if self.state != 'play':
             return
-        if self._players:
+        if self._stream is not None:
+            position = self.get_pos()
+            snapshot, _ = self._stream.read()
+            # The player pauses a little later, and get_pos() lags it;
+            # it goes back to the position reported now.
+            target = (int(position * 1000)
+                      if snapshot is not None and not snapshot["live"]
+                      else None)
+
+            def pause(player):
+                player.pause()
+                if target is not None:
+                    player.seekTo(target)
+
+            self._override = (self._stream.post(pause), position)
+        elif self._players:
             self._paused_at = self.get_pos()
             self._paused_since = time.monotonic()
             self._halt()
@@ -397,7 +697,9 @@ class SoundAndroidPlayer(Sound):
     def resume(self):
         if self.state != 'pause':
             return
-        if self._players:
+        if self._stream is not None:
+            self._stream.post(lambda player: player.play())
+        elif self._players:
             now = time.monotonic()
             if self._paused_since < self._settled:
                 self._settled += now - self._paused_since
@@ -407,6 +709,9 @@ class SoundAndroidPlayer(Sound):
         self._count_passes_from_now()
 
     def seek(self, position):
+        if self._stream is not None:
+            self._stream_seek(max(0., float(position)))
+            return
         if not self._players:
             return
         position = max(0., float(position))
@@ -421,6 +726,8 @@ class SoundAndroidPlayer(Sound):
         self._count_passes_from_now()
 
     def get_pos(self):
+        if self._stream is not None:
+            return self._stream_pos()
         if not self._players or self.state == 'stop':
             return 0
         if self.state == 'pause':
@@ -444,6 +751,9 @@ class SoundAndroidPlayer(Sound):
 
     def on_volume(self, instance, volume):
         volume = float(volume)
+        if self._stream is not None:
+            self._stream.post(lambda player: player.setVolume(volume))
+            return
         # Not while it prepares; _on_prepared() sets it.
         players = [player for index, player in enumerate(self._players)
                    if index != self._arming]
@@ -457,12 +767,26 @@ class SoundAndroidPlayer(Sound):
         _run(set_volume)
 
     def on_pitch(self, instance, pitch):
+        if self._stream is not None:
+            position = self.get_pos()
+            parameters = _media3.PlaybackParameters(float(pitch))
+            seq = self._stream.post(
+                lambda player: player.setPlaybackParameters(parameters))
+            if self.state != 'stop':
+                # Positions follow on from here at the new speed.
+                self._override = (seq, position)
+            return
         # _start() sets the speed of a player that isn't started yet.
         if self._players and self.state == 'play' and self._started:
             self._anchor = (time.monotonic(), self.get_pos())
             self._apply_speed()
 
     def on_loop(self, instance, loop):
+        if self._stream is not None:
+            mode = (_media3.REPEAT_MODE_ONE if loop
+                    else _media3.REPEAT_MODE_OFF)
+            self._stream.post(lambda player: player.setRepeatMode(mode))
+            return
         if not self._players:
             return
         if loop:
@@ -473,9 +797,111 @@ class SoundAndroidPlayer(Sound):
             self._next = None
 
     def _get_length(self):
+        if self._stream is not None:
+            snapshot, _ = self._stream.read()
+            if snapshot is None or snapshot["live"]:
+                return 0.
+            return snapshot["duration"]
         if self._players:
             return max(0., self._duration)
         return super(SoundAndroidPlayer, self)._get_length()
+
+    # http and https, through Media3
+
+    def _load_stream(self):
+        # Returns at once; a URL that can't be opened gives on_error (C2).
+        stream = _Stream(self.source, self.volume, self.pitch, self.loop)
+        self._stream = stream
+        self._stream_release = weakref.finalize(self, stream.release)
+        self._error_reported = False
+        self._stream_opened = self._open_failed = False
+        self._play_seq = 0
+        self._override = None
+        stream.request_poll()
+        self._stream_event = Clock.schedule_interval(
+            self._check_stream, 1 / 20.)
+
+    def _check_stream(self, dt):
+        stream = self._stream
+        if stream is None:
+            return False
+        stream.request_poll()
+        snapshot, error = stream.read()
+        if (error is None and snapshot is not None
+                and snapshot["seq"] >= stream.prepare_seq):
+            error = snapshot["error"]
+        if error is not None:
+            if not self._error_reported:
+                self._error_reported = True
+                stream.post(lambda player: player.pause())
+                if not self._stream_opened:
+                    self._open_failed = True
+                    self._do_error(error)
+                elif self.state == 'stop':
+                    # Already reported, as damaged data, when playback
+                    # ended early; play() tries again.
+                    Logger.debug("AudioAndroid: stopped stream failed: "
+                                 "{} ({})".format(error, self.source))
+                else:
+                    self._do_error(error)
+            return
+        if (snapshot is not None and snapshot["seq"] >= stream.prepare_seq
+                and snapshot["state"] in (_media3.STATE_READY,
+                                          _media3.STATE_ENDED)):
+            self._stream_opened = True
+        if (snapshot is None or snapshot["state"] != _media3.STATE_ENDED
+                or self.state != 'play' or snapshot["seq"] < self._play_seq):
+            return
+        if self.loop:
+            # loop was turned on as the last pass ended.
+            self._play_seq = stream.post(_start_stream)
+            self._mark_start(0.)
+        else:
+            self._do_eos()
+
+    def _stream_play(self):
+        stream = self._stream
+        seq = stream.post(_start_stream)
+        if self._error_reported:
+            # _start_stream prepares the player again.
+            stream.clear_error()
+            stream.prepare_seq = seq
+            self._error_reported = False
+        self._play_seq = seq
+        self._override = (seq, 0.)
+
+    def _stream_seek(self, position):
+        snapshot, _ = self._stream.read()
+        if snapshot is not None and snapshot["live"]:
+            Logger.debug("AudioAndroid: seek() ignored on the live stream "
+                         "{}".format(self.source))
+            return
+        target = int(position * 1000)
+        seq = self._stream.post(lambda player: player.seekTo(target))
+        if self.state != 'stop':
+            self._override = (seq, position)
+            self._mark_start(position)
+
+    def _stream_pos(self):
+        if self.state == 'stop':
+            return 0
+        snapshot, _ = self._stream.read()
+        override = self._override
+        if override is not None:
+            if snapshot is None or snapshot["seq"] < override[0]:
+                return override[1]
+            self._override = None
+        if snapshot is None:
+            return 0
+        position = snapshot["position"]
+        if self.state == 'play' and snapshot["playing"]:
+            # Snapshots come every 50 ms; positions in between follow on.
+            position += (time.monotonic() - snapshot["time"]) * self.pitch
+            length = snapshot["duration"]
+            if length > 0 and not snapshot["live"]:
+                position = (position % length if self.loop
+                            else min(position, length))
+        return position
 
     def _too_big(self, duration):
         # Android reads one frame of an ADTS file whose data is damaged,

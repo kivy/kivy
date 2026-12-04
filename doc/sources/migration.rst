@@ -2039,3 +2039,25 @@ and a stream that failed was only logged.
 
 Apps that watched the log or ``on_stop`` to detect a failed stream should
 bind ``on_error``.
+
+*Network audio streams on Android play through Media3*
+
+**Behavior Changes**
+
+- The ``android`` audio provider plays ``http://`` and ``https://`` sources
+  through androidx.media3 ExoPlayer, when the app includes it. In Kivy 2.x.x
+  it passed them to ``MediaPlayer``, whose ``prepare()`` blocked Kivy's thread
+  until the stream opened.
+- :meth:`~kivy.core.audio_output.SoundLoader.load` returns at once for a
+  stream; :attr:`~kivy.core.audio_output.Sound.length` is 0 until the
+  stream's duration is known, and a stream that can't be opened dispatches
+  ``on_error``. HLS and DASH play with Media3's ``-hls`` and ``-dash``
+  modules.
+- Without Media3, :meth:`~kivy.core.audio_output.SoundLoader.load` returns
+  ``None`` for these URLs.
+
+**Migration Impact**
+
+Apps that play audio streams on Android add Media3 to the build, as for video:
+see :ref:`packaging_android_audio`. Code that waited for ``load()`` to report
+a bad URL should bind ``on_error``.
