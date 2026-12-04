@@ -8,10 +8,13 @@ generated WAV file on.
 
 import gc
 import math
+import socket
 import struct
+import threading
 import time
 import wave
 import weakref
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
@@ -141,3 +144,84 @@ def test_dropped_sound_plays_to_the_end(provider, tone, load, kivy_clock):
     assert _players() == before + 1
     assert _pump(kivy_clock, 1.5, lambda: ended)
     assert _players() == before
+
+
+@pytest.fixture
+def silent_server():
+    '''A server that accepts connections and never answers.'''
+    server = socket.socket()
+    server.bind(('127.0.0.1', 0))
+    server.listen(4)
+    yield 'http://127.0.0.1:%d' % server.getsockname()[1]
+    server.close()
+
+
+class _NotFound(BaseHTTPRequestHandler):
+
+    def do_GET(self):
+        self.send_error(404)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def not_found_server():
+    '''An HTTP server that answers 404 to everything.'''
+    server = ThreadingHTTPServer(('127.0.0.1', 0), _NotFound)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield 'http://127.0.0.1:%d' % server.server_address[1]
+    server.shutdown()
+    server.server_close()
+
+
+def test_schemes(provider):
+    assert provider.schemes() == ('http', 'https', 'rtsp', 'rtspt')
+
+
+def test_url_load_returns_at_once(provider, load, silent_server):
+    load()
+    start = time.monotonic()
+    sound = provider(source=silent_server + '/radio.mp3')
+    try:
+        assert time.monotonic() - start < 1
+        assert sound.state == 'stop'
+        assert sound.length == 0
+    finally:
+        sound.unload()
+
+
+def test_url_failure_dispatches_on_error(provider, load, not_found_server,
+                                        kivy_clock):
+    load()
+    errors = []
+    sound = provider(source=not_found_server + '/missing.mp3')
+    sound.bind(on_error=lambda sound, error: errors.append(error))
+    assert _pump(kivy_clock, 10, lambda: errors)
+    assert 'Not Found' in errors[0]
+    assert sound.state == 'stop'
+    # A URL that never opened doesn't play; load() tries again.
+    sound.play()
+    _pump(kivy_clock, 0.3)
+    assert sound.state == 'stop'
+    assert len(errors) == 1
+    sound.load()
+    assert _pump(kivy_clock, 10, lambda: len(errors) == 2)
+    assert 'Not Found' in errors[1]
+    sound.unload()
+
+
+def test_stream_without_progress_dispatches_on_error(
+        provider, load, silent_server, kivy_clock, monkeypatch):
+    from kivy.core.audio_output import audio_gstplayer
+    load()
+    monkeypatch.setattr(audio_gstplayer, '_STALL_TIMEOUT', 1)
+    errors = []
+    sound = provider(source=silent_server + '/radio.mp3')
+    sound.bind(on_error=lambda sound, error: errors.append(error))
+    sound.play()
+    assert _pump(kivy_clock, 10, lambda: errors)
+    assert errors == ['no audio received for 1 s']
+    assert sound.state == 'stop'
+    sound.unload()
