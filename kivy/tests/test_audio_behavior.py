@@ -25,6 +25,7 @@ Files in ``audio_fixtures/``, each in every format of ``EXTENSIONS``:
 """
 
 import os
+import random
 import shutil
 import sys
 import time
@@ -49,6 +50,7 @@ _KNOWN_FAILURES = {
     ('sdl3', '*', '*', 'test_source_notaudio'),
     ('sdl3', '*', '*', 'test_restart_from_pause'),
     ('sdl3', '*', '*', 'test_damaged'),
+    ('sdl3', '*', '*', 'test_random_operations'),
     # No on_eos, pause, SoundLoadError or on_error yet; restarting gives
     # no on_stop, and unload() and source changes leave state 'play'.
     ('gstplayer', '*', '*', 'test_play_to_end'),
@@ -62,19 +64,11 @@ _KNOWN_FAILURES = {
     ('gstplayer', '*', '*', 'test_unload_cycles'),
     ('gstplayer', '*', '*', 'test_source_change_playing'),
     ('gstplayer', '*', '*', 'test_damaged'),
-    # The same, and loop and restarting aren't implemented.
-    ('avplayer', '*', '*', 'test_play_to_end'),
-    ('avplayer', '*', '*', 'test_loop'),
-    ('avplayer', '*', '*', 'test_pause'),
-    ('avplayer', '*', '*', 'test_seek_paused'),
-    ('avplayer', '*', '*', 'test_notaudio'),
-    ('avplayer', '*', '*', 'test_source_notaudio'),
-    ('avplayer', '*', '*', 'test_restart'),
-    ('avplayer', '*', '*', 'test_restart_from_pause'),
-    ('avplayer', '*', '*', 'test_damaged'),
+    ('gstplayer', '*', '*', 'test_random_operations'),
     # AVAudioPlayer accepts random bytes that contain a false MP3 frame
     # sync, and plays 26 ms of noise.
     ('avplayer', '*', 'mp3', 'test_notaudio'),
+    ('avplayer', '*', 'mp3', 'test_source_notaudio'),
 }
 
 # Cases that crash the test process, in the same format. They are reported
@@ -477,6 +471,44 @@ def test_unload_cycles(audio):
         _pump(audio.clock)
     audio.wait(0.5)
     assert recorded == [['on_play', 'on_stop']] * 50
+
+
+_OPERATIONS = (
+    lambda sound, rng: sound.play(),
+    lambda sound, rng: sound.pause(),
+    lambda sound, rng: sound.resume(),
+    lambda sound, rng: sound.stop(),
+    lambda sound, rng: sound.seek(rng.uniform(0, 0.8)),
+    lambda sound, rng: setattr(sound, 'volume', VOLUME * rng.random()),
+    lambda sound, rng: setattr(sound, 'pitch', rng.uniform(0.5, 2)),
+)
+
+
+def test_random_operations(audio):
+    # Faster than some players carry commands out.
+    rng = random.Random(9)
+    sound, events = audio.load()
+    for _ in range(200):
+        rng.choice(_OPERATIONS)(sound, rng)
+        audio.wait(rng.uniform(0, 0.02))
+    sound.pitch = 1.
+    sound.stop()
+    audio.wait(0.5)
+    assert sound.state == 'stop'
+    playing = False
+    for event in events:
+        assert event != 'on_error'
+        if event == 'on_play':
+            assert not playing
+            playing = True
+        elif event == 'on_stop':
+            assert playing
+            playing = False
+    del events[:]
+    sound.play()
+    assert _play_to_end(audio, sound)
+    audio.wait(0.2)
+    assert events == ['on_play', 'on_eos', 'on_stop']
 
 
 def test_damaged(audio):
