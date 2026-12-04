@@ -564,6 +564,7 @@ class TestZipLazyLoading:
         zip_path = tmp_path / "sequence.zip"
         with zipfile.ZipFile(zip_path, "w") as zf:
             zf.writestr("subdir/", "")
+            zf.writestr("._frame_0.png", "appledouble")
             zf.writestr("README.txt", "ignore me")
             zf.write(test_image, "frame_0.png")
             zf.write(test_image, "frame_1.png")

@@ -581,6 +581,13 @@ class ImageLoaderBase(object):
         return self._nocache
 
 
+def _is_ignored_zip_entry(zfilename):
+    if zfilename.endswith('/') or zfilename.startswith('__MACOSX/'):
+        return True
+    name = zfilename.rsplit('/', 1)[-1]
+    return not name or name.startswith('.')
+
+
 class _LazyZipTextures(Sequence):
     '''Sequence of textures loaded lazily from a zip archive.'''
 
@@ -693,7 +700,7 @@ class ImageLoader(object):
         first_idx = -1
 
         for idx, zfilename in enumerate(znamelist):
-            if zfilename.endswith('/'):
+            if _is_ignored_zip_entry(zfilename):
                 continue
             try:
                 tmpfile = BytesIO(z.read(zfilename))
@@ -726,7 +733,7 @@ class ImageLoader(object):
 
         frame_names = [first_zfilename]
         for zfilename in znamelist[first_idx + 1:]:
-            if zfilename.endswith('/'):
+            if _is_ignored_zip_entry(zfilename):
                 continue
             ext = zfilename.split('.')[-1].lower()
             if ext in supported_exts:
