@@ -1398,6 +1398,24 @@ This is **not a breaking change**, and no code changes are needed: apps that
 use ``softinput_mode`` handle the floating keyboard automatically. A floating
 keyboard can cover the focused widget; the user can drag it out of the way.
 
+=============================
+macOS and iOS native services
+=============================
+
+*rubicon-objc replaces pyobjus and PyObjC*
+
+Kivy 2.x.x reached Apple APIs through pyobjus (the ``avplayer`` audio and
+``nspaste`` clipboard providers) and PyObjC (the ``osxappkit`` spelling
+provider). Neither was installed with Kivy, so on macOS those providers were
+usually skipped. Kivy 3.x.x uses
+`rubicon-objc <https://github.com/beeware/rubicon-objc>`_, a pure-Python
+package installed with Kivy on macOS and iOS.
+
+**Migration Impact**
+
+Apps that installed pyobjus or PyObjC only for Kivy can remove them. Apps
+that use them directly can keep them; they don't conflict with rubicon-objc.
+
 Graphics
 
 *Chained Matrix transformations apply in call order*
@@ -1423,6 +1441,52 @@ result, build each transformation from a new
 :meth:`~kivy.graphics.transformation.Matrix.multiply`. For example, the old
 result of ``Matrix().translate(x, y, 0).rotate(angle, 0, 0, 1)`` is
 ``Matrix().translate(x, y, 0).multiply(Matrix().rotate(angle, 0, 0, 1))``.
+
+======================
+Audio on macOS and iOS
+======================
+
+*The avplayer audio provider uses rubicon-objc*
+
+The ``avplayer`` provider plays sound with Apple's AVFoundation. It plays
+the formats the ``sdl3`` provider can't, such as m4a, aac and caf. In
+Kivy 3.x.x it uses `rubicon-objc <https://github.com/beeware/rubicon-objc>`_,
+which is installed with Kivy on macOS and iOS, instead of pyobjus, which
+wasn't.
+
+**Behavior Changes**
+
+- On macOS, m4a, aac, caf and aiff files play with a plain
+  ``pip install kivy``. In Kivy 2.x.x they needed pyobjus, ffpyplayer or
+  GStreamer. The ``sdl3`` provider still plays wav, mp3, flac and ogg.
+- :attr:`~kivy.core.audio_output.Sound.loop` and
+  :attr:`~kivy.core.audio_output.Sound.pitch` work. ``pitch`` changes the
+  speed but keeps the pitch, and is limited to 0.5-2.
+- :meth:`~kivy.core.audio_output.Sound.stop` rewinds to the start. In
+  Kivy 2.x.x the next ``play()`` continued from where the sound stopped.
+- If AVFoundation can't open a file (for example Ogg on iOS), the next
+  provider is tried, as for every provider. If it opens the file but can't
+  play it, ``on_error`` is dispatched.
+- :meth:`~kivy.core.audio_output.Sound.pause` and
+  :meth:`~kivy.core.audio_output.Sound.resume` work, and ``on_eos`` is
+  dispatched at the end.
+- ``play()``, ``pause()`` and the other playback calls return at once;
+  AVFoundation carries them out on a background thread a few tens of
+  milliseconds later. :attr:`~kivy.core.audio_output.Sound.state` changes
+  at once.
+- ``SoundLoader.load()`` opens ``http://`` and ``https://`` URLs, progressive
+  files and HLS playlists, through AVFoundation's AVPlayer. It returns at
+  once: :attr:`~kivy.core.audio_output.Sound.length` is 0 until the stream's
+  duration is known, and a stream that can't be opened, or that drops while
+  playing, dispatches ``on_error`` with the reason. On macOS, App Transport
+  Security refuses plain ``http://`` to a named host; use ``https://``.
+
+**Migration Impact**
+
+Most apps need no changes. Apps that relied on ``play()`` resuming after
+``stop()`` should save :meth:`~kivy.core.audio_output.Sound.get_pos` before
+stopping and :meth:`~kivy.core.audio_output.Sound.seek` back to it after
+``play()``.
 
 =====
 Video
@@ -1773,9 +1837,9 @@ respect the silent switch and mix with music from other apps:
     import kivy
 
 The device now opens when the first ``sdl3`` sound is created, rather than
-when Kivy checks which formats ``sdl3`` supports, so an app that only plays
-files handled by ``avplayer`` keeps iOS's default category. See
-:ref:`environment` for all values.
+when Kivy checks which formats ``sdl3`` supports. If an ``avplayer`` sound
+is created first, it sets the same category, so the category doesn't depend
+on which provider is used first. See :ref:`environment` for all values.
 
 *New on_eos and on_error events, and pausing*
 

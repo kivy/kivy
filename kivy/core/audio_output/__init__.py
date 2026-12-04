@@ -187,12 +187,31 @@ Sources
 :meth:`SoundLoader.load` accepts a local path, a ``file://`` URL (converted
 to a local path) or another URL. A URL goes to the provider that opens its
 scheme on that platform (see :meth:`Sound.schemes`), and only that provider
-is tried.
+is tried:
+
+===================  ==========================================================
+Platform             URL schemes (provider)
+===================  ==========================================================
+macOS, iOS           ``http``, ``https`` (``avplayer``)
+Android              ``content`` (``android``); ``http``, ``https``
+                     (``android``, when the app includes Media3)
+Windows              ``http``, ``https`` (``mediafoundation``); ``rtsp``,
+                     ``rtspt`` (``gstplayer``, if GStreamer is installed)
+Linux, Raspberry Pi  ``http``, ``https``, ``rtsp``, ``rtspt`` (``gstplayer``)
+===================  ==========================================================
+
+Without GStreamer, ``ffpyplayer`` (if installed) opens the ``http``, ``https``
+and ``rtsp`` URLs no provider above opens.
+
+The provider returns a URL's sound at once and opens it in the background:
+:attr:`Sound.length` is 0 until it is known, and a URL that can't be opened
+dispatches ``on_error``.
 
 '''
 
 __all__ = ('Sound', 'SoundLoader', 'SoundLoadError')
 
+import os
 import re
 import time
 import traceback
@@ -222,6 +241,28 @@ class SoundLoadError(Exception):
 
     .. versionadded:: 3.0.0
     '''
+
+
+_AUDIO_CATEGORIES = {
+    'ambient': 'AVAudioSessionCategoryAmbient',
+    'soloambient': 'AVAudioSessionCategorySoloAmbient',
+    'playback': 'AVAudioSessionCategoryPlayback',
+    'playandrecord': 'AVAudioSessionCategoryPlayAndRecord',
+}
+
+
+def _audio_category():
+    # The iOS audio session category KIVY_AUDIO_CATEGORY names, or None
+    # for the default.
+    category = os.environ.get('KIVY_AUDIO_CATEGORY')
+    if not category:
+        return None
+    name = _AUDIO_CATEGORIES.get(category.lower())
+    if name is None:
+        Logger.warning(
+            'Audio: Ignoring unknown KIVY_AUDIO_CATEGORY {!r}, expected one '
+            'of {}'.format(category, ', '.join(_AUDIO_CATEGORIES)))
+    return name
 
 
 _URL_RE = re.compile(r'^([A-Za-z][A-Za-z0-9+.-]*)://')
@@ -505,7 +546,8 @@ class Sound(EventDispatcher):
     .. versionchanged:: 3.0.0
         On Android, ``content://`` URIs from a ContentProvider (MediaStore,
         the Storage Access Framework, a share intent) are supported by the
-        ``android`` provider.
+        ``android`` provider. On macOS and iOS, ``http://`` and ``https://``
+        URLs are streamed by the ``avplayer`` provider.
 
     :attr:`source` is a :class:`~kivy.properties.StringProperty` that defaults
     to None and is read-only. Use the :meth:`SoundLoader.load` for loading
