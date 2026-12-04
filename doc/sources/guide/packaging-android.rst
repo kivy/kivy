@@ -209,6 +209,32 @@ Depending on what the app plays, it may need more:
       keep = ["-keep class androidx.media3.** { *; }"]
 
 
+.. _packaging_android_audio:
+
+Playing audio
+-------------
+
+Kivy's ``android`` audio provider,
+:class:`~kivy.core.audio_output.audio_android.SoundAndroidPlayer`, plays local
+files and ``content://`` URIs through Android's ``MediaPlayer``, with no extra
+dependency.
+
+It plays ``http://`` and ``https://`` sources through androidx.media3
+ExoPlayer, which the app adds the same way as for video: the
+``androidx.media3:media3-exoplayer`` dependency, Android API 36, the
+``INTERNET`` permission, ``android:usesCleartextTraffic`` for unencrypted
+HTTP, and the keep rule for release builds with R8 (see
+:ref:`packaging_android_video`). HLS (``.m3u8``) and DASH (``.mpd``) streams
+also need ``androidx.media3:media3-exoplayer-hls`` or
+``androidx.media3:media3-exoplayer-dash``. ``rtsp://`` isn't played as audio.
+
+Without Media3, :meth:`~kivy.core.audio_output.SoundLoader.load` returns
+``None`` for an ``http://`` or ``https://`` URL and logs that no provider opens
+it; the ``android`` provider logs once which dependency to add. Kivy 2 played
+MP3 URLs through ``MediaPlayer``; an app that streams audio needs Media3 in
+Kivy 3.
+
+
 .. _release_on_the_market:
 
 Release on the market
