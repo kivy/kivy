@@ -17,6 +17,7 @@ import sys
 import types
 from contextlib import contextmanager
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -83,6 +84,9 @@ class _FakeHandler:
 
     def __init__(self, looper):
         assert looper == "looper"
+
+    def getLooper(self):
+        return "looper"
 
     def post(self, runnable):
         type(self).running = True
@@ -183,16 +187,174 @@ _CLASSES = {
     "android.net.Uri": _FakeUri,
 }
 
+_TIME_UNSET = -9223372036854775807
 
-def _autoclass(name):
-    return _CLASSES[name]
+
+class _FakePlayer:
+    """androidx.media3.common.Player's constants."""
+
+    STATE_IDLE = 1
+    STATE_BUFFERING = 2
+    STATE_READY = 3
+    STATE_ENDED = 4
+    REPEAT_MODE_OFF = 0
+    REPEAT_MODE_ONE = 1
+
+
+class _FakeC:
+    USAGE_MEDIA = 1
+    AUDIO_CONTENT_TYPE_MUSIC = 2
+
+
+class _FakeExoPlayer:
+    """Records calls, each on the players' thread; tests set its state as
+    ExoPlayer would."""
+
+    def __init__(self):
+        self.calls = []
+        self.state = _FakePlayer.STATE_IDLE
+        self.playing = False
+        self.position = 0
+        self.duration = _TIME_UNSET
+        self.live = False
+        # Where the live window starts on the stream's timeline (ms).
+        self.window_start = 0
+        self.error = None
+
+    def __getattr__(self, name):
+        # setVolume, setRepeatMode, seekTo, pause, release, ...
+        def call(*args):
+            assert _FakeHandler.running, name
+            self.calls.append((name,) + args)
+        return call
+
+    def _read(self, value):
+        assert _FakeHandler.running
+        return value
+
+    def prepare(self):
+        assert _FakeHandler.running
+        self.calls.append(("prepare",))
+        self.state = _FakePlayer.STATE_BUFFERING
+
+    def getPlayerError(self):
+        return self._read(self.error)
+
+    def getPlaybackState(self):
+        return self._read(self.state)
+
+    def isPlaying(self):
+        return self._read(self.playing)
+
+    def getCurrentPosition(self):
+        return self._read(self.position)
+
+    def getDuration(self):
+        return self._read(self.duration)
+
+    def isCurrentMediaItemLive(self):
+        return self._read(self.live)
+
+    def getCurrentTimeline(self):
+        return self._read(_FakeTimeline(self.window_start))
+
+    def getCurrentPeriodIndex(self):
+        return self._read(0)
+
+
+class _FakeTimeline:
+    def __init__(self, window_start):
+        self.window_start = window_start
+
+    def isEmpty(self):
+        return False
+
+    def getPeriod(self, index, period):
+        assert index == 0 and isinstance(period, _FakePeriod)
+        period.position_in_window = -self.window_start
+        return period
+
+
+class _FakePeriod:
+    position_in_window = 0
+
+    def getPositionInWindowMs(self):
+        return self.position_in_window
+
+
+class _FakeExoPlayerBuilder:
+    built = []
+
+    def __init__(self, context):
+        pass
+
+    def setLooper(self, looper):
+        # The players' thread's.
+        assert looper == "looper"
+        return self
+
+    def setAudioAttributes(self, attributes, handle_focus):
+        return self
+
+    def build(self):
+        player = _FakeExoPlayer()
+        type(self).built.append(player)
+        return player
+
+
+class _FakeMedia3AttributesBuilder:
+    def setUsage(self, usage):
+        return self
+
+    def setContentType(self, content_type):
+        return self
+
+    def build(self):
+        return "media3-audio-attributes"
+
+
+class _FakeMediaItem:
+    @staticmethod
+    def fromUri(uri):
+        return ("media-item", uri)
+
+
+class _FakePlaybackParameters:
+    def __init__(self, speed):
+        self.speed = speed
+
+
+class _FakePlaybackException:
+    def getErrorCodeName(self):
+        return "ERROR_CODE_IO_BAD_HTTP_STATUS"
+
+    def getMessage(self):
+        return "Source error"
+
+    def getCause(self):
+        return None
+
+
+_MEDIA3_CLASSES = {
+    "androidx.media3.exoplayer.ExoPlayer$Builder": _FakeExoPlayerBuilder,
+    "androidx.media3.common.MediaItem": _FakeMediaItem,
+    "androidx.media3.common.AudioAttributes$Builder":
+        _FakeMedia3AttributesBuilder,
+    "androidx.media3.common.PlaybackParameters": _FakePlaybackParameters,
+    "androidx.media3.common.Timeline$Period": _FakePeriod,
+    "androidx.media3.common.C": _FakeC,
+    "androidx.media3.common.Player": _FakePlayer,
+}
 
 
 @contextmanager
-def _fake_environment(get_app_context):
-    """Install fake ``jnius``/backend modules, then load a fresh module."""
+def _fake_environment(get_app_context, media3=False):
+    """Install fake ``jnius``/backend modules, then load a fresh module.
+    Without ``media3``, the Media3 classes don't resolve, as in an app that
+    doesn't include it. Calls posted to the players' thread run at once."""
+    classes = dict(_CLASSES, **(_MEDIA3_CLASSES if media3 else {}))
     jnius_module = types.ModuleType("jnius")
-    jnius_module.autoclass = _autoclass
+    jnius_module.autoclass = lambda name: classes[name]
     jnius_module.java_method = lambda *_a, **_kw: (lambda func: func)
     jnius_module.PythonJavaClass = object
     jnius_module.JavaException = type("JavaException", (Exception,), {})
@@ -223,6 +385,7 @@ def _fake_environment(get_app_context):
     _FakeUri.parsed = []
     _FakeMediaPlayer.created = 0
     _FakeHandlerThread.started = 0
+    _FakeExoPlayerBuilder.built = []
 
     try:
         spec = importlib.util.spec_from_file_location(
@@ -528,3 +691,175 @@ class TestSoundAndroidPlayerTransport:
                 assert player.calls[-2:] == [
                     ("setOnSeekCompleteListener", None), ("release",)]
                 assert ("setOnCompletionListener", None) in player.calls
+
+
+class TestSoundAndroidPlayerStreams:
+    URL = "https://example.com/a.mp3"
+
+    def test_schemes_need_media3(self):
+        with _fake_environment(lambda: object()) as module:
+            assert module.SoundAndroidPlayer.schemes() == ("content",)
+        with _fake_environment(lambda: object(), media3=True) as module:
+            assert module.SoundAndroidPlayer.schemes() == (
+                "content", "http", "https")
+
+    def test_missing_media3_is_explained_once(self):
+        with _fake_environment(lambda: object()) as module:
+            with mock.patch.object(module.Logger, "info") as info:
+                module.SoundAndroidPlayer.schemes()
+                module.SoundAndroidPlayer.schemes()
+            assert info.call_count == 1
+            assert "media3-exoplayer" in info.call_args[0][0]
+
+    def test_url_without_media3_raises(self):
+        with _fake_environment(lambda: object()) as module:
+            with pytest.raises(module.SoundLoadError,
+                               match="media3-exoplayer"):
+                module.SoundAndroidPlayer(source=self.URL)
+            assert _FakeMediaPlayer.created == 0
+
+    def _load(self, module, **kwargs):
+        sound = module.SoundAndroidPlayer(source=self.URL, **kwargs)
+        events = []
+        for name in ("on_play", "on_stop", "on_eos", "on_error"):
+            sound.fbind(name, lambda *args, name=name: events.append(name))
+        player, = _FakeExoPlayerBuilder.built
+        return sound, player, events
+
+    def test_load_returns_at_once_then_length_is_known(self):
+        with _fake_environment(lambda: object(), media3=True) as module:
+            sound, player, events = self._load(module, loop=True)
+            assert ("setMediaItem", ("media-item", self.URL)) in player.calls
+            assert ("prepare",) in player.calls
+            assert ("setRepeatMode", _FakePlayer.REPEAT_MODE_ONE) in \
+                player.calls
+            assert _FakeMediaPlayer.created == 0
+            assert sound.length == 0
+            player.state = _FakePlayer.STATE_READY
+            player.duration = 1500
+            sound._check_stream(0)
+            assert sound.length == 1.5
+            assert events == []
+            sound.unload()
+
+    def test_play_to_the_end(self):
+        with _fake_environment(lambda: object(), media3=True) as module:
+            sound, player, events = self._load(module)
+            player.state = _FakePlayer.STATE_READY
+            player.duration = 1000
+            sound.play()
+            assert player.calls[-2:] == [("seekTo", 0), ("play",)]
+            assert sound.state == "play"
+            player.playing = True
+            player.position = 400
+            sound._check_stream(0)
+            assert sound.get_pos() == pytest.approx(0.4, abs=0.05)
+            player.state = _FakePlayer.STATE_ENDED
+            player.playing = False
+            # The damaged-data check measures from play(); this one played.
+            sound._start_mark = (sound._start_mark[0] - 1, 0.)
+            sound._check_stream(0)
+            assert sound.state == "stop"
+            assert events == ["on_play", "on_eos", "on_stop"]
+            sound.unload()
+
+    def test_url_that_cannot_be_opened(self):
+        with _fake_environment(lambda: object(), media3=True) as module:
+            sound, player, events = self._load(module)
+            player.error = _FakePlaybackException()
+            sound._check_stream(0)
+            sound._check_stream(0)
+            assert events == ["on_error"]
+            assert sound.state == "stop"
+            count = len(player.calls)
+            sound.play()
+            assert sound.state == "stop"
+            assert len(player.calls) == count
+            assert events == ["on_error"]
+            sound.unload()
+
+    def test_stream_that_drops(self):
+        with _fake_environment(lambda: object(), media3=True) as module:
+            sound, player, events = self._load(module)
+            player.state = _FakePlayer.STATE_READY
+            sound._check_stream(0)
+            sound.play()
+            player.error = _FakePlaybackException()
+            sound._check_stream(0)
+            sound._check_stream(0)
+            assert events == ["on_play", "on_error"]
+            assert sound.state == "stop"
+            # play() prepares the player again.
+            player.error = None
+            player.state = _FakePlayer.STATE_IDLE
+            sound.play()
+            assert player.calls[-3:] == [
+                ("seekToDefaultPosition",), ("prepare",), ("play",)]
+            sound._check_stream(0)
+            assert events == ["on_play", "on_error", "on_play"]
+            sound.unload()
+
+    def test_stopped_stream_failing_dispatches_nothing(self):
+        with _fake_environment(lambda: object(), media3=True) as module:
+            sound, player, events = self._load(module)
+            player.state = _FakePlayer.STATE_READY
+            sound._check_stream(0)
+            player.error = _FakePlaybackException()
+            sound._check_stream(0)
+            assert events == []
+            sound.unload()
+
+    def test_pause_goes_back_to_the_reported_position(self):
+        with _fake_environment(lambda: object(), media3=True) as module:
+            sound, player, events = self._load(module)
+            player.state = _FakePlayer.STATE_READY
+            player.duration = 1000
+            sound.play()
+            player.playing = True
+            player.position = 400
+            sound._check_stream(0)
+            sound.pause()
+            paused_at = sound.get_pos()
+            assert player.calls[-2] == ("pause",)
+            name, target = player.calls[-1]
+            assert name == "seekTo"
+            assert target == pytest.approx(paused_at * 1000, abs=1)
+            player.playing = False
+            player.position = target
+            sound._check_stream(0)
+            assert sound.get_pos() == pytest.approx(paused_at, abs=0.001)
+            sound.unload()
+
+    def test_live_position_follows_the_stream_not_the_window(self):
+        with _fake_environment(lambda: object(), media3=True) as module:
+            sound, player, events = self._load(module)
+            player.state = _FakePlayer.STATE_READY
+            player.live = True
+            sound.play()
+            player.playing = True
+            player.window_start = 10000
+            player.position = 3000
+            sound._check_stream(0)
+            assert sound.length == 0
+            assert sound.get_pos() == pytest.approx(13, abs=0.05)
+            # The window moves on by a segment.
+            player.window_start = 12000
+            player.position = 1500
+            sound._check_stream(0)
+            assert sound.get_pos() == pytest.approx(13.5, abs=0.05)
+            count = len(player.calls)
+            sound.seek(0)
+            assert len(player.calls) == count
+            sound.unload()
+
+    def test_unload_releases_the_player(self):
+        with _fake_environment(lambda: object(), media3=True) as module:
+            sound, player, events = self._load(module)
+            sound.play()
+            sound.unload()
+            assert player.calls[-1] == ("release",)
+            assert events == ["on_play", "on_stop"]
+            count = len(player.calls)
+            sound.volume = 0.5
+            sound.loop = True
+            assert len(player.calls) == count
