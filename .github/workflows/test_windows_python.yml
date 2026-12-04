@@ -6,6 +6,9 @@ env:
   GST_REGISTRY: '~/registry.bin'
   KIVY_GL_BACKEND: 'angle_sdl3'
   KIVY_SPLIT_EXAMPLES: 1
+  # Runners have no sound device; SDL3 plays to the dummy driver in real
+  # time, so the sdl3 audio behavior tests run.
+  SDL_AUDIO_DRIVER: dummy
 
 jobs:
   unit_test:
