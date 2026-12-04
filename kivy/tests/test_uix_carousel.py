@@ -1,5 +1,7 @@
 import pytest
 
+from kivy.tests.fixtures import kivy_init
+
 
 @pytest.fixture(
     scope='session', params=(True, False), ids=lambda v: 'loop=' + str(v))
@@ -87,59 +89,49 @@ def test_previous_and_next(
     assert (n_slide and c.slides.index(n_slide)) == index_of_next_slide
 
 
+@pytest.mark.parametrize("offset", [(0, 0), (70, 50)], ids=["origin", "offset"])
+def test_grabbed_tap_on_slide_releases_button(kivy_init, kivy_clock_advance, offset):
+    from kivy.core.window import Window
+    from kivy.tests.common import UnitTestTouch, advance_frames
+    from kivy.uix.button import Button
+    from kivy.uix.carousel import Carousel
+    from kivy.uix.relativelayout import RelativeLayout
+    from kivy.uix.widget import Widget
+
+    parent = RelativeLayout(pos=offset, size=(180, 150))
+    carousel = Carousel(size_hint=(None, None), size=parent.size)
+    button = Button(always_release=False)
+    carousel.add_widget(button)
+    parent.add_widget(carousel)
+    Window.add_widget(parent)
+
+    overlay = Widget()
+    overlay.bind(on_touch_up=lambda *_: True)
+
+    events = []
+    button.bind(on_press=lambda *_: events.append("press"))
+    button.bind(on_release=lambda *_: events.append("release"))
+    try:
+        advance_frames(2)
+        # This is inside the button in window coordinates, but outside
+        # its local bounds when the parent is offset.
+        touch = UnitTestTouch(parent.x + 155, parent.y + 125)
+        touch.touch_down()
+        # A new overlay can consume the ordinary touch-up dispatch.
+        # The carousel still receives the release through its grab.
+        Window.add_widget(overlay)
+        touch.touch_up()
+        assert events == ["press"]
+
+        kivy_clock_advance(0.2)
+        assert events == ["press", "release"]
+    finally:
+        if overlay.parent is Window:
+            Window.remove_widget(overlay)
+        Window.remove_widget(parent)
+
+
 if __name__ == "__main__":
     pytest.main(args=[
         __file__,
     ])
-
-
-def _make_touch(x, y):
-    from kivy.input.motionevent import MotionEvent
-
-    class _Touch(MotionEvent):
-        def depack(self, args):
-            self.is_touch = True
-            self.sx, self.sy = args['x'], args['y']
-            super().depack(args)
-
-    touch = _Touch('test', 1, {'x': 0, 'y': 0})
-    touch.sx = touch.sy = 0.
-    touch.x, touch.y = x, y
-    touch.ox, touch.oy = x, y
-    touch.px, touch.py = x, y
-    touch.profile = ['pos']
-    return touch
-
-
-def test_tap_on_slide_inside_offset_parent_releases_button():
-    # A quick tap on a widget in a slide is released after a short delay.
-    # The delayed touch up has to use the same coordinate space as the
-    # touch down, otherwise the button never sees the release (#8075).
-    import time
-    from kivy.clock import Clock
-    from kivy.uix.button import Button
-    from kivy.uix.carousel import Carousel
-    from kivy.uix.relativelayout import RelativeLayout
-
-    parent = RelativeLayout(pos=(100, 100), size=(200, 200))
-    carousel = Carousel(size_hint=(None, None), size=(200, 200))
-    button = Button(text='tap')
-    carousel.add_widget(button)
-    parent.add_widget(carousel)
-    Clock.tick()
-    Clock.tick()
-
-    released = []
-    pressed = []
-    button.bind(on_press=lambda *a: pressed.append(1))
-    button.bind(on_release=lambda *a: released.append(1))
-
-    touch = _make_touch(250, 250)
-    touch.grab_state = False
-    parent.on_touch_down(touch)
-    parent.on_touch_up(touch)
-    assert pressed == [1]
-
-    time.sleep(.15)
-    Clock.tick()
-    assert released == [1]
