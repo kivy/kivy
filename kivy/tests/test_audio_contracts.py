@@ -924,7 +924,7 @@ class TestLifecycle:
 
 # Providers whose load() doesn't raise SoundLoadError yet; each provider's
 # PR removes its entry (S3, S4, W3, W4a, W4b, M2).
-_NOT_RAISING_YET = {'sdl3', 'avplayer', 'gstplayer', 'android', 'ffpyplayer'}
+_NOT_RAISING_YET = {'avplayer', 'gstplayer', 'android', 'ffpyplayer'}
 
 
 def _real_providers():

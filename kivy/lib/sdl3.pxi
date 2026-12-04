@@ -983,7 +983,7 @@ cdef extern from "SDL_mixer.h":
     cdef MIX_Audio * MIX_LoadAudio(MIX_Mixer *mixer, const char *path, bint predecode)
     cdef void MIX_DestroyAudio(MIX_Audio *audio)
     cdef bint MIX_SetTrackAudio(MIX_Track *track, MIX_Audio *audio)
-    cdef bint MIX_PlayTrack(MIX_Track *track, SDL_PropertiesID options)
+    cdef bint MIX_PlayTrack(MIX_Track *track, SDL_PropertiesID options) nogil
     cdef bint MIX_SetTrackLoops(MIX_Track *track, int num_loops)
     cdef bint MIX_SetTrackGain(MIX_Track *track, float gain)
     cdef bint MIX_SetTrackFrequencyRatio(MIX_Track *track, float ratio)
@@ -998,3 +998,10 @@ cdef extern from "SDL_mixer.h":
     cdef char* MIX_GetAudioDecoder(int index)
     cdef bint MIX_SetTrackPlaybackPosition(MIX_Track *track, Sint64 frames)
     cdef Sint64 MIX_GetTrackPlaybackPosition(MIX_Track *track)
+    cdef bint MIX_PauseTrack(MIX_Track *track)
+    cdef bint MIX_ResumeTrack(MIX_Track *track)
+    cdef bint MIX_TrackPaused(MIX_Track *track)
+    ctypedef void (*MIX_TrackStoppedCallback)(void *userdata, MIX_Track *track) noexcept nogil
+    ctypedef void (*MIX_TrackMixCallback)(void *userdata, MIX_Track *track, const SDL_AudioSpec *spec, float *pcm, int samples) noexcept nogil
+    cdef bint MIX_SetTrackStoppedCallback(MIX_Track *track, MIX_TrackStoppedCallback cb, void *userdata)
+    cdef bint MIX_SetTrackRawCallback(MIX_Track *track, MIX_TrackMixCallback cb, void *userdata)

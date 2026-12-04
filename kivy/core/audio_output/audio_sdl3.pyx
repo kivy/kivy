@@ -13,8 +13,10 @@ game music (spc, nsf, vgm and others); the Android build adds au, voc and
 aiff. aiff needs SDL3_mixer 3.2.2 or newer. MIDI isn't played by this
 provider.
 
-The audio device opens when the first SDL3 sound is created, not when Kivy
-checks which formats SDL3 supports.
+The audio device opens when the first SDL3 sound is loaded, not when Kivy
+checks which formats SDL3 supports. If it can't be opened, loading raises
+:class:`~kivy.core.audio_output.SoundLoadError`, so
+:class:`~kivy.core.audio_output.SoundLoader` tries the next provider.
 
 iOS audio session
 -----------------
@@ -36,7 +38,11 @@ the first sound is loaded to choose another category:
     Looping is gapless and no longer dispatches ``on_stop`` and ``on_play``
     on every pass. :meth:`~kivy.core.audio_output.Sound.play` no longer
     dispatches ``on_stop`` when the sound wasn't playing. Added
-    ``KIVY_AUDIO_CATEGORY``.
+    ``KIVY_AUDIO_CATEGORY``. Sounds can be paused; the end of a sound
+    dispatches ``on_eos`` before ``on_stop``; a file that can't be read
+    raises :class:`~kivy.core.audio_output.SoundLoadError`, and one that
+    fails to play dispatches ``on_error``. :meth:`unload` frees the audio
+    data and the mixer track at once.
 '''
 
 __all__ = ('SoundSDL3')
@@ -44,13 +50,19 @@ __all__ = ('SoundSDL3')
 include "../../../kivy/lib/sdl3.pxi"
 
 from os import environ
+from libc.stdlib cimport calloc, free
 
-from kivy.core.audio_output import Sound, SoundLoader
+from kivy.core.audio_output import Sound, SoundLoader, SoundLoadError
 from kivy.logger import Logger
 from kivy.clock import Clock
 
 cdef MIX_Mixer *mixer_instance = NULL
 cdef bint mix_library_ready = False
+_mixer_error = None
+
+
+cdef str sdl_error():
+    return (<bytes>SDL_GetError()).decode('utf-8', 'replace')
 
 _AUDIO_CATEGORIES = {
     'ambient': b'AVAudioSessionCategoryAmbient',
@@ -144,12 +156,14 @@ cdef set_audio_category_hint():
 
 cdef bint mix_open_device():
     cdef SDL_AudioSpec desired_spec
-    global mixer_instance
+    global mixer_instance, _mixer_error
 
     if mixer_instance != NULL:
         return True
 
     if not mix_init_library():
+        _mixer_error = 'Unable to initialize SDL audio: {}'.format(
+            sdl_error())
         return False
 
     # SDL reads the hint when it opens the device.
@@ -160,68 +174,117 @@ cdef bint mix_open_device():
     desired_spec.channels = 2
     mixer_instance = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &desired_spec)
     if mixer_instance == NULL:
-        Logger.critical('AudioSDL3: Unable to open mixer: {}'.format(
-                        SDL_GetError()))
+        _mixer_error = 'Unable to open the audio device: {}'.format(
+            sdl_error())
+        Logger.critical('AudioSDL3: {}'.format(_mixer_error))
         return False
 
     return True
+
+# Looping is done by restarting the track from its stopped callback, which
+# SDL_mixer allows and which leaves no gap, rather than with
+# MIX_PROP_PLAY_LOOPS_NUMBER: given audio that decodes to nothing (a damaged
+# FLAC file), an endless SDL_mixer loop retries forever on the audio thread
+# while holding the lock every MIX_ call needs. A pass is repeated only if
+# it produced audio. Both callbacks run on the audio thread.
+ctypedef struct _LoopState:
+    int loop
+    int produced
+
+
+cdef void _on_raw_audio(void *userdata, MIX_Track *track,
+                        const SDL_AudioSpec *spec, float *pcm,
+                        int samples) noexcept nogil:
+    if samples > 0:
+        (<_LoopState *>userdata).produced = 1
+
+
+cdef void _on_track_stopped(void *userdata, MIX_Track *track) noexcept nogil:
+    cdef _LoopState *state = <_LoopState *>userdata
+    if state.loop and state.produced:
+        state.produced = 0
+        MIX_PlayTrack(track, 0)
+
 
 cdef class _SDL3AudioTrack:
     """
     This container explicitly maps audio and a track together, as we do
     not need a complex mixer management.
 
-    Once a _SDL3AudioTrack is initialized, a new track on the mixer is created, and will
-    be destroyed when the container is deallocated.
+    load_audio() creates the audio and a track on the mixer that plays it;
+    release() destroys both, and so does deallocation.
     """
 
     cdef MIX_Audio *audio
     cdef MIX_Track *track
+    cdef _LoopState *loop_state
 
-    def __init__(self):
+    def __cinit__(self):
         self.audio = NULL
-        self.track = MIX_CreateTrack(mixer_instance)
+        self.track = NULL
+        self.loop_state = <_LoopState *>calloc(1, sizeof(_LoopState))
+        if self.loop_state == NULL:
+            raise MemoryError()
 
     def __dealloc__(self):
-        if self.audio != NULL:
+        self._release()
+        free(self.loop_state)
+        self.loop_state = NULL
+
+    cdef void _release(self):
+        if self.track != NULL:
+            self.loop_state.loop = 0
             MIX_StopTrack(self.track, 0)
+            MIX_DestroyTrack(self.track)
+            self.track = NULL
+        if self.audio != NULL:
             MIX_DestroyAudio(self.audio)
             self.audio = NULL
 
-        MIX_DestroyTrack(self.track)
-        self.track = NULL
+    def release(self):
+        self._release()
 
     def is_playing(self):
         if not self.is_audio_set():
             return False
         return MIX_TrackPlaying(self.track)
 
-    def is_audio_set(self):
-        if self.audio == NULL:
+    def is_paused(self):
+        if not self.is_audio_set():
             return False
-        return True
+        return MIX_TrackPaused(self.track)
+
+    def is_audio_set(self):
+        return self.audio != NULL and self.track != NULL
 
     def load_audio(self, source):
+        '''Raises SoundLoadError when the audio device can't be opened or
+        the file can't be read.'''
+        self._release()
+        if not mix_open_device():
+            raise SoundLoadError(_mixer_error)
         if not isinstance(source, bytes):
             source = source.encode('UTF-8')
         self.audio = MIX_LoadAudio(mixer_instance, <char *><bytes>source, False)
+        if self.audio == NULL:
+            raise SoundLoadError(sdl_error())
 
-        if not self.is_audio_set():
-            Logger.warning('AudioSDL3: Unable to load {}: {}'.format(
-                           source, SDL_GetError()))
-            return False
-        
-        # Set the loaded audio to the track. We do this here to be sure that the track is always
-        # associated with the audio, even if the track is not playing yet.
-        MIX_SetTrackAudio(self.track, self.audio)
+        # A decoder that always knows the length of a good file (Vorbis)
+        # reports 0 frames for some damaged ones; an unknown length is
+        # negative.
+        if MIX_GetAudioDuration(self.audio) == 0:
+            self._release()
+            raise SoundLoadError('The file has no audio frames')
 
-        return True
-
-    def unload_audio(self):
-        if not self.is_audio_set():
-            return
-        MIX_DestroyAudio(self.audio)
-        self.audio = NULL
+        self.track = MIX_CreateTrack(mixer_instance)
+        if self.track == NULL or not MIX_SetTrackAudio(self.track, self.audio):
+            error = sdl_error()
+            self._release()
+            raise SoundLoadError(error)
+        self.loop_state.loop = 0
+        MIX_SetTrackRawCallback(self.track, _on_raw_audio, self.loop_state)
+        MIX_SetTrackStoppedCallback(self.track, _on_track_stopped,
+                                    self.loop_state)
 
     def set_volume(self, volume):
         if not self.is_audio_set():
@@ -234,27 +297,36 @@ cdef class _SDL3AudioTrack:
         if not MIX_SetTrackFrequencyRatio(self.track, pitch):
             Logger.warning("SoundSDL3: Error setting pitch: %s" % SDL_GetError())
     
-    def play(self, int loops=0):
-        cdef SDL_PropertiesID options
-        cdef bint result
+    def play(self, bint loop=False):
         if not self.is_audio_set():
             return
-        options = SDL_CreateProperties()
-        SDL_SetNumberProperty(options, b'SDL_mixer.play.loops', loops)
-        result = MIX_PlayTrack(self.track, options)
-        SDL_DestroyProperties(options)
-        return result
+        self.loop_state.produced = 0
+        self.loop_state.loop = loop
+        if not MIX_PlayTrack(self.track, 0):
+            self.loop_state.loop = 0
+            return False
+        return True
 
-    def set_loops(self, int loops):
-        if not self.is_audio_set():
-            return
-        if not MIX_SetTrackLoops(self.track, loops):
-            Logger.warning("SoundSDL3: Error setting loops: %s" % SDL_GetError())
+    def set_loop(self, bint loop):
+        self.loop_state.loop = loop
 
     def stop(self):
         if not self.is_audio_set():
             return
+        self.loop_state.loop = 0
         return MIX_StopTrack(self.track, 0)
+
+    def pause(self):
+        if not self.is_audio_set():
+            return
+        if not MIX_PauseTrack(self.track):
+            Logger.warning("SoundSDL3: Error pausing: %s" % sdl_error())
+
+    def resume(self):
+        if not self.is_audio_set():
+            return
+        if not MIX_ResumeTrack(self.track):
+            Logger.warning("SoundSDL3: Error resuming: %s" % sdl_error())
 
     def seek(self, position):
         if not self.is_audio_set():
@@ -302,19 +374,26 @@ class SoundSDL3(Sound):
 
     def __init__(self, **kwargs):
         self._check_play_ev = None
-        mix_open_device()
         self._audiotrack = _SDL3AudioTrack()
         super(SoundSDL3, self).__init__(**kwargs)
 
     def _check_play(self, dt):
-        if not self._audiotrack.is_audio_set():
+        if self._audiotrack.is_playing() or self._audiotrack.is_paused():
             return
-
-        if self._audiotrack.is_playing():
-            return
-
-        self.stop()
+        self._check_play_ev = None
+        self._do_eos()
         return False
+
+    def _start_check(self):
+        # Only while playing: the Clock holds a strong reference to self.
+        if self._check_play_ev is None:
+            self._check_play_ev = Clock.schedule_interval(
+                self._check_play, 0.1)
+
+    def _cancel_check(self):
+        if self._check_play_ev is not None:
+            self._check_play_ev.cancel()
+            self._check_play_ev = None
 
     def _get_length(self):
         return self._audiotrack.get_audio_length()
@@ -323,48 +402,67 @@ class SoundSDL3(Sound):
         self._audiotrack.set_pitch(value)
 
     def on_loop(self, instance, value):
-        self._audiotrack.set_loops(-1 if value else 0)
+        self._audiotrack.set_loop(value)
 
     def play(self):
         self.stop()
         if not self._audiotrack.is_audio_set():
             return
-        
+
         self._audiotrack.set_volume(self.volume)
 
-        if not self._audiotrack.play(-1 if self.loop else 0):
-            Logger.warning('AudioSDL3: Unable to play {}: {}'.format(
-                           self.source, SDL_GetError()))
+        if not self._audiotrack.play(self.loop):
+            error = sdl_error()
+            self._audiotrack.stop()
+            self._do_error('Unable to play: {}'.format(error))
             return
-        # schedule event to check if the sound is still playing or not
-        self._check_play_ev = Clock.schedule_interval(self._check_play, 0.1)
+        self._start_check()
         super(SoundSDL3, self).play()
 
     def stop(self):
         self._audiotrack.stop()
-        if self._check_play_ev is not None:
-            self._check_play_ev.cancel()
-            self._check_play_ev = None
-        if self.state == 'play':
-            super(SoundSDL3, self).stop()
+        self._cancel_check()
+        super(SoundSDL3, self).stop()
+
+    def pause(self):
+        if self.state != 'play':
+            return
+        self._audiotrack.pause()
+        self._cancel_check()
+        super(SoundSDL3, self).pause()
+
+    def resume(self):
+        if self.state != 'pause':
+            return
+        self._audiotrack.resume()
+        self._start_check()
+        super(SoundSDL3, self).resume()
 
     def load(self):
         self.unload()
         if self.source is None:
             return
-
-        if not self._audiotrack.load_audio(self.source):
-            return
+        try:
+            self._audiotrack.load_audio(self.source)
+        except SoundLoadError as e:
+            Logger.debug('AudioSDL3: Unable to load {}: {}'.format(
+                self.source, e))
+            raise
+        self._audiotrack.set_volume(self.volume)
+        self._audiotrack.set_pitch(self.pitch)
 
     def seek(self, position):
         self._audiotrack.seek(position)
+        if self.state == 'play':
+            self._mark_start(position)
 
     def get_pos(self):
         return self._audiotrack.get_pos()
 
     def unload(self):
         self.stop()
-        self._audiotrack.unload_audio()
+        self._audiotrack.release()
+        super(SoundSDL3, self).unload()
 
     def on_volume(self, instance, volume):
         self._audiotrack.set_volume(volume)
