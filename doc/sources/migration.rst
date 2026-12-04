@@ -1474,6 +1474,12 @@ wasn't.
   AVFoundation carries them out on a background thread a few tens of
   milliseconds later. :attr:`~kivy.core.audio_output.Sound.state` changes
   at once.
+- ``SoundLoader.load()`` opens ``http://`` and ``https://`` URLs, progressive
+  files and HLS playlists, through AVFoundation's AVPlayer. It returns at
+  once: :attr:`~kivy.core.audio_output.Sound.length` is 0 until the stream's
+  duration is known, and a stream that can't be opened, or that drops while
+  playing, dispatches ``on_error`` with the reason. On macOS, App Transport
+  Security refuses plain ``http://`` to a named host; use ``https://``.
 
 **Migration Impact**
 
