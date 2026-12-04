@@ -51,6 +51,34 @@ Provider selection
 By default, Kivy automatically selects an audio provider based on platform
 defaults and file type. You can override this to use a specific provider.
 
+Provider order
+~~~~~~~~~~~~~~
+
+A file goes to the first provider, in this order, that claims its extension:
+
+- ``sdl3``, on every platform. It plays wav, ogg, flac and mp3 everywhere,
+  plus the formats its SDL3_mixer build adds (see
+  :class:`~kivy.core.audio_output.audio_sdl3.SoundSDL3`).
+- The platform's own provider, for what SDL3 doesn't play: ``avplayer`` on
+  macOS and iOS (m4a, aac, caf, aiff), ``android`` on Android (m4a, aac,
+  opus, MIDI, ``content://`` URIs).
+- ``gstplayer``, where GStreamer is installed (Windows, Linux, Raspberry Pi).
+- ``ffpyplayer``, where it's installed.
+
+To change the order, set ``KIVY_AUDIO_OUTPUT`` (see :ref:`environment`) or
+pass ``audio_output_provider`` to :meth:`SoundLoader.load`.
+
+On Android, ``sdl3`` sounds pause when the app goes to the background and
+resume when it returns. Android only lets an app keep playing in the
+background from a foreground service, which Kivy doesn't provide. On iOS,
+sounds keep playing in the background only if the app's ``Info.plist``
+lists ``audio`` in ``UIBackgroundModes`` and the audio session category
+allows it. ``sdl3``'s default category, ``playback``, does; ``ambient`` and
+``soloambient`` (see ``KIVY_AUDIO_CATEGORY`` in :ref:`environment`) don't.
+
+.. versionchanged:: 3.0.0
+    ``sdl3`` is tried first on every platform.
+
 Querying available providers
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -349,31 +377,26 @@ class Sound(EventDispatcher):
         pass
 
 
-# Little trick here, don't activate gstreamer on window
-# seem to have lot of crackle or something...
-
-# Build platform-specific list from registry
+# The priority order is PROVIDER_CONFIGS['audio_output'] (or
+# KIVY_AUDIO_OUTPUT); these lines only decide which providers each platform
+# can import.
 all_providers = get_provider_modules('audio_output')
 audio_libs = []
-
-if platform == 'android':
-    audio_libs.append(make_provider_tuple('android', all_providers))
-elif platform in ('macosx', 'ios'):
-    audio_libs.append(make_provider_tuple('avplayer', all_providers))
-
-audio_libs.append(make_provider_tuple('ffpyplayer', all_providers))
 
 if USE_SDL3:
     audio_libs.append(make_provider_tuple('sdl3', all_providers))
 
-# After sdl3: since 3.0 the GStreamer core is built into every Linux and
-# Windows wheel, and putting it first would change which provider plays a
-# sound on any machine that has GStreamer. It still plays the formats SDL3
-# doesn't claim.
+if platform in ('macosx', 'ios'):
+    audio_libs.append(make_provider_tuple('avplayer', all_providers))
+elif platform == 'android':
+    audio_libs.append(make_provider_tuple('android', all_providers))
+
 try:
     from kivy.lib.gstplayer import GstPlayer  # NOQA
     audio_libs.append(make_provider_tuple('gstplayer', all_providers))
 except ImportError:
     pass
+
+audio_libs.append(make_provider_tuple('ffpyplayer', all_providers))
 
 libs_loaded = core_register_libs('audio_output', audio_libs)

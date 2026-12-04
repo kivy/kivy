@@ -230,10 +230,17 @@ KIVY_VIDEO
 KIVY_AUDIO_OUTPUT
     Implementation to use for playing audio
 
-    Values: sdl3, gstplayer, ffpyplayer, avplayer
+    Values: sdl3, avplayer, android, gstplayer, ffpyplayer
+
+    Default order, where each provider is available:
+
+    - macOS: sdl3, avplayer, ffpyplayer
+    - iOS: sdl3, avplayer
+    - Windows, Linux, Raspberry Pi: sdl3, gstplayer, ffpyplayer
+    - Android: sdl3, android
 
     .. versionchanged:: 3.0.0
-        ``gstplayer`` is tried after ``sdl3``.
+        ``sdl3`` is tried first on every platform.
 
 KIVY_IMAGE
     Implementation to use for reading image

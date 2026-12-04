@@ -72,11 +72,11 @@ PROVIDER_CONFIGS = {
         ('null', 'video_null'),
     ],
     'audio_output': [
-        ('gstplayer', 'audio_gstplayer'),
-        ('ffpyplayer', 'audio_ffpyplayer'),
         ('sdl3', 'audio_sdl3'),
         ('avplayer', 'audio_avplayer'),
         ('android', 'audio_android'),
+        ('gstplayer', 'audio_gstplayer'),
+        ('ffpyplayer', 'audio_ffpyplayer'),
     ],
     'image': [
         ('tex', 'img_tex'),

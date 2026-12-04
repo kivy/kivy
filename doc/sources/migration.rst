@@ -1682,6 +1682,49 @@ that can't play.
 Audio
 =====
 
+*sdl3 is tried first on every platform*
+
+In Kivy 2.x.x the default audio order was ``gstplayer``, ``ffpyplayer``,
+``sdl2``, ``avplayer``, and the ``android`` provider was only used if the app
+selected it. Kivy 3.x.x tries ``sdl3`` first on every platform, then the
+platform's own provider (``avplayer`` on macOS and iOS, ``android`` on
+Android), then ``gstplayer``, then ``ffpyplayer``. A file goes to the first
+of these that claims its extension.
+
+**Behavior Changes**
+
+- Windows, Linux and the Raspberry Pi with GStreamer installed: wav, ogg,
+  flac and mp3 play through ``sdl3`` instead of ``gstplayer``. GStreamer
+  plays the formats SDL3 doesn't, such as m4a and aac. On Windows and Linux,
+  ``sdl3`` also plays opus, tracker modules (mod, xm, it, s3m and others)
+  and game music formats (spc, nsf, vgm and others).
+- Desktop apps with ffpyplayer installed: ffpyplayer came before SDL2 and
+  played every format it reads. It is now tried last, for formats no other
+  provider claims.
+- macOS: wav, ogg, flac and mp3 already played through SDL2 ahead of
+  AVFoundation, so nothing changes unless ffpyplayer was installed.
+- iOS: Kivy 2.x.x played everything through SDL2 (kivy-ios sets
+  ``KIVY_AUDIO=sdl2``, which Kivy 3.x.x ignores). m4a, aac, caf and aiff now
+  play through ``avplayer``.
+- Android: apps without ffpyplayer played everything through SDL2. m4a, aac,
+  opus and MIDI now play through the ``android`` provider. Apps that bundled
+  ffpyplayer had all their audio played by it; in Kivy 3.x.x they get
+  ``sdl3`` unless they select ffpyplayer, whose recipe must then be built
+  against SDL3.
+
+**Migration Impact**
+
+Most apps need no changes. To keep a provider that came first in Kivy
+2.x.x, select it before importing Kivy, or pass ``audio_output_provider``
+to :meth:`~kivy.core.audio_output.SoundLoader.load` for one sound:
+
+.. code-block:: python
+
+    import os
+
+    os.environ['KIVY_AUDIO_OUTPUT'] = 'gstplayer,sdl3'  # or 'ffpyplayer,sdl3'
+    import kivy
+
 *Looping and events with the sdl3 audio provider*
 
 **Behavior Changes**
@@ -1698,16 +1741,20 @@ Audio
 - :meth:`~kivy.core.audio_output.Sound.seek` and
   :meth:`~kivy.core.audio_output.Sound.get_pos` work. Kivy 2.x.x's ``sdl2``
   provider didn't implement them.
-- MIDI and tracker formats (``.mid``, ``.mod``, ``.xm``, ``.s3m``, ``.it``
-  and others), which Kivy 2.x.x could play through SDL2_mixer's music API
-  depending on how SDL2_mixer was built, are not supported.
+- ``sdl3`` doesn't play MIDI (``.mid``), which Kivy 2.x.x could play
+  through SDL2_mixer's music API depending on how SDL2_mixer was built.
+  Tracker formats (``.mod``, ``.xm``, ``.s3m``, ``.it`` and others) play
+  through ``sdl3`` on Windows and Linux, whose SDL3_mixer builds include
+  libxmp, but not on macOS, iOS or Android.
 
 **Migration Impact**
 
 Code that counted ``on_stop`` or ``on_play`` events to track loop passes
 needs another approach, such as checking
-:meth:`~kivy.core.audio_output.Sound.get_pos`. Apps that play MIDI or
-tracker files need to convert them, for example to Ogg or MP3.
+:meth:`~kivy.core.audio_output.Sound.get_pos`. Apps that play MIDI files
+(except on Android, where the ``android`` provider plays them), or tracker
+files on macOS, iOS or Android, need to convert them, for example to Ogg
+or MP3.
 
 *Choosing the iOS audio session category*
 

@@ -6,8 +6,12 @@ This core audio implementation require SDL_mixer library.
 It might conflict with any other library that are using SDL_mixer, such as
 ffmpeg-android.
 
-Supported formats depend on the decoders that SDL_mixer is compiled with,
-but usually include at least WAV, OGG, FLAC and MP3.
+Supported formats depend on the decoders that SDL_mixer is compiled with:
+wav, ogg, flac and mp3 on every platform. The Windows and Linux builds add
+opus, wv, au, voc, aiff, tracker modules (mod, xm, it, s3m and others) and
+game music (spc, nsf, vgm and others); the Android build adds au, voc and
+aiff. aiff needs SDL3_mixer 3.2.2 or newer. MIDI isn't played by this
+provider.
 
 The audio device opens when the first SDL3 sound is created, not when Kivy
 checks which formats SDL3 supports.
@@ -54,6 +58,55 @@ _AUDIO_CATEGORIES = {
     'playback': b'AVAudioSessionCategoryPlayback',
     'playandrecord': b'AVAudioSessionCategoryPlayAndRecord',
 }
+
+# SDL3_mixer decoder names (src/decoder_*.c) and the extensions each plays.
+# XMP and GME lists: the formats libxmp 4.7 and game-music-emu 0.6.4 read as
+# SDL3_mixer builds them (without zlib, so no .vgz).
+DECODER_EXTENSIONS = {
+    'WAV': ('wav',),
+    'VORBIS': ('ogg', 'oga'),
+    'STBVORBIS': ('ogg', 'oga'),
+    'OPUS': ('opus',),
+    'FLAC': ('flac',),
+    'DRFLAC': ('flac',),
+    'MPG123': ('mp3',),
+    'DRMP3': ('mp3',),
+    'AIFF': ('aiff', 'aif'),
+    'AU': ('au',),
+    'VOC': ('voc',),
+    'WAVPACK': ('wv',),
+    'XMP': ('mod', 'xm', 'it', 's3m', 'mtm', 'stm', '669', 'far', 'med',
+            'okt', 'ult', 'umx'),
+    'GME': ('spc', 'nsf', 'nsfe', 'gbs', 'gym', 'hes', 'kss', 'sap', 'vgm',
+            'ay'),
+}
+
+# SINEWAVE and RAW don't read files. TIMIDITY and FLUIDSYNTH play MIDI,
+# which Kivy doesn't offer through SDL3.
+IGNORED_DECODERS = frozenset(('SINEWAVE', 'RAW', 'TIMIDITY', 'FLUIDSYNTH'))
+
+# Before 3.2.2, SDL3_mixer's AIFF decoder doesn't report the duration, so
+# length would be negative; other providers get AIFF files instead.
+AIFF_MIN_MIXER_VERSION = 3002002
+
+
+def decoder_extensions(decoder_names, mixer_version):
+    '''Extensions to claim for SDL3_mixer's decoder names, given its
+    version (``MIX_Version()``).'''
+    extensions = set()
+    for name in decoder_names:
+        if name in IGNORED_DECODERS:
+            continue
+        if name == 'AIFF' and mixer_version < AIFF_MIN_MIXER_VERSION:
+            continue
+        if name not in DECODER_EXTENSIONS:
+            Logger.warning(
+                'SoundSDL3: Unrecognized audio decoder: %s, you might want '
+                'to report this to Kivy developers to add support for this '
+                'format.' % name)
+            continue
+        extensions.update(DECODER_EXTENSIONS[name])
+    return sorted(extensions)
 
 
 cdef bint mix_init_library():
@@ -241,39 +294,11 @@ class SoundSDL3(Sound):
             return []
         cdef int decoders_num = MIX_GetNumAudioDecoders()
         cdef char* decoder
-        extensions = set()
+        names = []
         for i in range(decoders_num):
             decoder = <char *>MIX_GetAudioDecoder(i)
-            decoder_str = decoder.decode('utf-8')
-            if decoder_str == "WAV":
-                extensions.add("wav")
-            elif decoder_str == "STBVORBIS":
-                extensions.add("ogg")
-            elif decoder_str == "VORBIS":
-                extensions.add("ogg")
-            elif decoder_str == "WAVPACK":
-                extensions.add("wv")
-            elif decoder_str == "VOC":
-                extensions.add("voc")
-            elif decoder_str == "AIFF":
-                extensions.add("aiff")
-                extensions.add("aif")
-            elif decoder_str == "AU":
-                extensions.add("au")
-            elif decoder_str == "DRFLAC":
-                extensions.add("flac")
-            elif decoder_str == "DRMP3":
-                extensions.add("mp3")
-            elif decoder_str == "SINEWAVE":
-                # This is a special decoder that generates a sine wave, we don't want to report it as supported format.
-                continue
-            elif decoder_str == "RAW":
-                # This is a special decoder that loads raw audio data, we don't want to report it as supported format.
-                continue
-            else:
-                Logger.warning("SoundSDL3: Unrecognized audio decoder: %s , you might want to report this to Kivy developers to add support for this format." % decoder)
-
-        return list(extensions)
+            names.append(decoder.decode('utf-8'))
+        return decoder_extensions(names, MIX_Version())
 
     def __init__(self, **kwargs):
         self._check_play_ev = None
