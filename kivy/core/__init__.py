@@ -202,7 +202,9 @@ def load_with_provider_selection(
         category_name,
         check_compatibility,
         try_load,
-        fallback_load
+        fallback_load,
+        failure_detail=None,
+        load_error=Exception,
 ):
     #
     # Generic provider selection and loading logic.
@@ -222,11 +224,15 @@ def load_with_provider_selection(
     #     Function to attempt loading with the given provider
     # :param fallback_load: Callable() -> result or None
     #     Function to load using default provider priority
+    # :param failure_detail: Optional callable() -> str or None giving the
+    #     reason the requested provider failed, appended to the message
+    # :param load_error: Exception class raised when the requested provider
+    #     fails in strict mode
 
     # :returns: Loaded resource or None if loading fails
 
     # :raises ValueError: If provider not found or incompatible (strict mode only)
-    # :raises Exception: If provider fails to load (strict mode only)
+    # :raises load_error: If provider fails to load (strict mode only)
 
     # .. versionadded:: 3.0.0
     #
@@ -271,8 +277,11 @@ def load_with_provider_selection(
             f"{category_name}: Provider {provider_name!r} failed to load "
             f"<{filename}>"
         )
+        detail = failure_detail() if failure_detail is not None else None
+        if detail:
+            msg += f": {detail}."
         if strict_mode:
-            raise Exception(msg)
+            raise load_error(msg)
         else:
             Logger.warning(msg + " Falling back to default priority.")
             return fallback_load()

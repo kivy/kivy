@@ -44,6 +44,13 @@ class SoundAndroidPlayer(Sound):
             extensions += ("opus",)
         return extensions
 
+    @staticmethod
+    def schemes():
+        # content:// URIs are resolved by Android's ContentResolver. SDL3
+        # can open them too, but its audio device pauses with the activity,
+        # which stops playback.
+        return ("content",)
+
     def __init__(self, **kwargs):
         self._mediaplayer = None
         self._completion_listener = None
