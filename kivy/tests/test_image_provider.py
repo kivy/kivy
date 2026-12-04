@@ -554,5 +554,95 @@ class TestZipImageProvider:
         assert img is not None
 
 
+class TestZipLazyLoading:
+    """Tests for lazy frame decoding and uploading in zip image sequences."""
+
+    @pytest.fixture
+    def multi_frame_zip_path(self, tmp_path):
+        """Create a temporary zip sequence with 3 frames."""
+        test_image = Path(__file__).parent / "test_button.png"
+        zip_path = tmp_path / "sequence.zip"
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            zf.writestr("subdir/", "")
+            zf.writestr("README.txt", "ignore me")
+            zf.write(test_image, "frame_0.png")
+            zf.write(test_image, "frame_1.png")
+            zf.write(test_image, "frame_2.png")
+        return str(zip_path)
+
+    def test_zip_sequence_lazy_decode_and_upload(
+        self, multi_frame_zip_path, kivy_window, monkeypatch
+    ):
+        """Only frame 0 is decoded on load; later frames decode lazily."""
+        from kivy.core.image import Image as CoreImage, ImageLoader
+
+        decoded = []
+        orig_load_single = ImageLoader._load_single
+
+        def spy_load_single(filename, *args, **kwargs):
+            decoded.append(filename)
+            return orig_load_single(filename, *args, **kwargs)
+
+        monkeypatch.setattr(
+            ImageLoader, "_load_single", staticmethod(spy_load_single)
+        )
+
+        img = CoreImage(multi_frame_zip_path, nocache=True)
+        assert img.width > 0
+        assert img.height > 0
+        assert len(img.image.textures) == 3
+        assert "frame_0.png" in decoded
+        assert "frame_1.png" not in decoded
+        assert "frame_2.png" not in decoded
+
+        # Frame 0 texture is already available without decoding frames 1 or 2
+        t0 = img.texture
+        assert t0 is not None
+        assert "frame_1.png" not in decoded
+        assert "frame_2.png" not in decoded
+
+        # Accessing frame 2 decodes only frame 2, and caches it
+        t2 = img.image.textures[2]
+        assert t2 is not None
+        assert decoded.count("frame_2.png") == 1
+        assert "frame_1.png" not in decoded
+        assert img.image.textures[2] is t2
+        assert decoded.count("frame_2.png") == 1
+
+        # Accessing frame 1 decodes frame 1 and closes the zip
+        t1 = img.image.textures[1]
+        assert t1 is not None
+        assert decoded.count("frame_1.png") == 1
+        assert img.image.textures._zip is None
+
+    def test_zip_sequence_uses_texture_cache(
+        self, multi_frame_zip_path, kivy_window, monkeypatch
+    ):
+        """Cached zip frame textures should be reused without re-decoding."""
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage, ImageLoader
+
+        img1 = CoreImage(multi_frame_zip_path)
+        t1 = img1.image.textures[1]
+        assert t1 is not None
+        uid1 = f"{multi_frame_zip_path}|0|1"
+        assert Cache.get("kv.texture", uid1) is t1
+
+        decoded = []
+        orig_load_single = ImageLoader._load_single
+
+        def spy_load_single(filename, *args, **kwargs):
+            decoded.append(filename)
+            return orig_load_single(filename, *args, **kwargs)
+
+        monkeypatch.setattr(
+            ImageLoader, "_load_single", staticmethod(spy_load_single)
+        )
+
+        img2 = ImageLoader.load(multi_frame_zip_path)
+        assert img2.textures[1] is t1
+        assert "frame_1.png" not in decoded
+
+
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])
