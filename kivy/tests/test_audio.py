@@ -126,3 +126,31 @@ class AudioSDL3TestCase(unittest.TestCase):
             assert not sound._audiotrack.is_playing()
         finally:
             sound.unload()
+
+    def test_looping_damaged_file_reports_an_error(self):
+        # Its frames don't decode; looping it must not lock up SDL_mixer.
+        import time
+        from kivy.clock import Clock
+        from kivy.core import audio_output
+        if 'sdl3' not in audio_output.SoundLoader.available_providers():
+            self.skipTest('sdl3 audio provider is not available')
+        from kivy.core.audio_output.audio_sdl3 import SoundSDL3
+        source = os.path.join(
+            os.path.dirname(__file__), 'audio_fixtures', 'damaged.flac')
+        try:
+            sound = SoundSDL3(source=source)
+        except audio_output.SoundLoadError as e:
+            self.skipTest('sdl3 cannot load damaged.flac: {}'.format(e))
+        errors = []
+        sound.bind(on_error=lambda sound, error: errors.append(error))
+        sound.loop = True
+        try:
+            sound.play()
+            deadline = time.monotonic() + 3
+            while not errors and time.monotonic() < deadline:
+                Clock.tick()
+                time.sleep(0.02)
+            assert len(errors) == 1
+            assert sound.state == 'stop'
+        finally:
+            sound.unload()
