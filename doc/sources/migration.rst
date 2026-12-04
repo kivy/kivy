@@ -1776,3 +1776,126 @@ The device now opens when the first ``sdl3`` sound is created, rather than
 when Kivy checks which formats ``sdl3`` supports, so an app that only plays
 files handled by ``avplayer`` keeps iOS's default category. See
 :ref:`environment` for all values.
+
+*New on_eos and on_error events, and pausing*
+
+Kivy 3.x.x adds two events and a state to :class:`~kivy.core.audio_output.Sound`.
+In Kivy 2.x.x a sound that reached its end and one that was stopped both
+dispatched only ``on_stop``, a sound that failed during playback at most logged
+an error, and a sound could not be paused.
+
+**Behavior Changes**
+
+- ``on_eos`` is dispatched when a sound reaches its end and
+  :attr:`~kivy.core.audio_output.Sound.loop` is ``False``, just before
+  ``on_stop``. ``on_stop`` alone now means the sound was stopped before its end.
+- ``on_error`` is dispatched, with a message, when a loaded sound can't be
+  played: its audio data turns out to be damaged, the audio device is lost, a
+  stream drops, or a new :attr:`~kivy.core.audio_output.Sound.source` can't be
+  opened. :attr:`~kivy.core.audio_output.Sound.state` is already ``'stop'``,
+  and ``on_stop`` is not dispatched. A sound that ends almost as soon as it
+  starts, having played under a tenth of its length, is reported this way, as
+  probably damaged.
+- :meth:`~kivy.core.audio_output.Sound.pause` and
+  :meth:`~kivy.core.audio_output.Sound.resume` are new, and
+  :attr:`~kivy.core.audio_output.Sound.state` can be ``'pause'``. No event is
+  dispatched for either; bind ``state`` to follow them.
+- Setting :attr:`~kivy.core.audio_output.Sound.source` on an existing sound no
+  longer raises when the new file can't be opened; ``on_error`` is dispatched
+  instead.
+
+**Migration Impact**
+
+Code that bound ``on_stop`` to react to a sound finishing can bind ``on_eos``
+instead, so it doesn't also run when the app stops the sound. Code that
+restarts a sound whenever ``state`` becomes ``'stop'`` should bind ``on_error``
+too, so it doesn't keep restarting a sound that can't play. Code that compares
+``state`` with ``'play'`` and ``'stop'`` only should handle ``'pause'``.
+
+.. code-block:: python
+
+    from kivy.core.audio_output import SoundLoader
+
+    def on_sound_error(sound, error):
+        print('Sound failed:', error)
+
+    sound = SoundLoader.load('music.ogg')
+    if sound:
+        sound.bind(on_eos=lambda sound: print('finished'),
+                   on_error=on_sound_error)
+        sound.play()
+
+*SoundLoader.load() tries the next provider when one fails*
+
+In Kivy 2.x.x :meth:`~kivy.core.audio_output.SoundLoader.load` gave a file to
+the first provider that claimed its extension, and if that provider couldn't
+open it, no other provider was tried.
+
+**Behavior Changes**
+
+- When a provider can't open a file, the next provider that claims its
+  extension is tried. If none can, one warning names each provider tried and
+  its reason, and ``None`` is returned::
+
+      Audio: Unable to load song.m4a: sdl3: <reason>; gstplayer: <reason>
+
+- With ``KIVY_PROVIDER_STRICT=1``, a file no provider can open raises
+  :class:`~kivy.core.audio_output.SoundLoadError` (a subclass of
+  ``Exception``, which strict mode raised before).
+- ``audio_output_provider=`` is tried first, then the other providers, without
+  trying it a second time.
+- ``file://`` URLs are converted to local paths. Other URLs (for example
+  ``http://`` or ``content://``) go to the one provider that opens their scheme
+  on the platform (see :meth:`~kivy.core.audio_output.Sound.schemes`); the
+  extension is not checked, and no other provider is tried.
+
+**Migration Impact**
+
+None for most apps: files that loaded before load the same way, and some that
+didn't now load through another provider. Apps that caught a bare
+``Exception`` from ``SoundLoader.load()`` in strict mode still do; they can
+catch :class:`~kivy.core.audio_output.SoundLoadError` instead.
+
+*Stopping, unloading and changing source*
+
+Kivy 3.x.x gives every audio provider the same rules for stopping a sound,
+unloading it and changing its :attr:`~kivy.core.audio_output.Sound.source`. In
+Kivy 2.x.x each provider behaved differently.
+
+**Behavior Changes**
+
+The rules, for every provider:
+
+- :meth:`~kivy.core.audio_output.Sound.play` on a playing or paused sound
+  restarts it from the beginning: ``on_stop``, then ``on_play``. Use
+  :meth:`~kivy.core.audio_output.Sound.resume` to continue a paused sound.
+- :meth:`~kivy.core.audio_output.Sound.stop` on a stopped sound does nothing
+  and dispatches nothing.
+- :meth:`~kivy.core.audio_output.Sound.unload`, and setting
+  :attr:`~kivy.core.audio_output.Sound.source`, stop a playing or paused sound
+  with exactly one ``on_stop`` and leave ``state`` at ``'stop'``. On a stopped
+  sound they dispatch nothing.
+- After :meth:`~kivy.core.audio_output.Sound.unload`, no event arrives for the
+  old source, and the provider releases its native player at once rather than
+  when the sound is garbage collected.
+
+What changes, depending on the provider a Kivy 2.3.1 app used:
+
+- SDL2 (most 2.x apps, and all iOS and Android apps without ffpyplayer): no
+  change. SDL2's ``stop()`` already did nothing on a stopped sound, and its
+  ``play()`` stopped first.
+- GStreamer (``gstplayer``): ``unload()`` and ``source`` changes on a playing
+  sound now dispatch ``on_stop`` and set ``state`` to ``'stop'``; 2.3.1 did
+  neither. ``stop()`` on a stopped sound no longer dispatches ``on_stop``.
+- AVFoundation (``avplayer``): ``unload()`` and ``source`` changes no longer
+  dispatch ``on_stop`` when the sound was already stopped.
+- ffpyplayer: ``unload()`` now dispatches ``on_stop`` when the sound was
+  playing (2.3.1 set ``state`` without an event) and closes the player.
+  ``play()`` on a playing sound restarts it, instead of only dispatching
+  ``on_play``.
+
+**Migration Impact**
+
+Apps that relied on ``on_stop`` from ``unload()`` or from a ``source`` change
+on a stopped sound, or that reset their UI on ``on_stop`` when swapping
+sources, should check ``state`` or bind ``on_eos`` instead.
