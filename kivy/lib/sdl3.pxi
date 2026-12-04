@@ -977,6 +977,7 @@ cdef extern from "SDL_mixer.h":
         pass
     ctypedef struct MIX_Track:
         pass
+    cdef int MIX_Version()
     cdef int MIX_Init()
     cdef MIX_Mixer * MIX_CreateMixerDevice(SDL_AudioDeviceID devid, const SDL_AudioSpec *spec)
     cdef MIX_Audio * MIX_LoadAudio(MIX_Mixer *mixer, const char *path, bint predecode)
