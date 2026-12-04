@@ -1,6 +1,6 @@
 import pytest
 
-from kivy.tests.fixtures import kivy_init
+from kivy.tests.fixtures import kivy_init as kivy_init
 
 
 @pytest.fixture(
@@ -89,8 +89,12 @@ def test_previous_and_next(
     assert (n_slide and c.slides.index(n_slide)) == index_of_next_slide
 
 
-@pytest.mark.parametrize("offset", [(0, 0), (70, 50)], ids=["origin", "offset"])
-def test_grabbed_tap_on_slide_releases_button(kivy_init, kivy_clock_advance, offset):
+@pytest.mark.parametrize(
+    "offset", [(0, 0), (70, 50)], ids=["origin", "offset"]
+)
+def test_grabbed_tap_releases_slide_button(
+    kivy_init, kivy_clock_advance, offset
+):
     from kivy.core.window import Window
     from kivy.tests.common import UnitTestTouch, advance_frames
     from kivy.uix.button import Button
