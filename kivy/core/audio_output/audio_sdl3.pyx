@@ -45,7 +45,7 @@ the first sound is loaded to choose another category:
     data and the mixer track at once.
 '''
 
-__all__ = ('SoundSDL3')
+__all__ = ('SoundSDL3',)
 
 include "../../../kivy/lib/sdl3.pxi"
 
