@@ -1962,3 +1962,35 @@ importing Kivy:
 Code that counted ``on_stop`` or ``on_play`` events to track loop passes
 needs another approach. Apps that loop MP3 or AAC files and need seamless
 loops should use WAV, Ogg or FLAC files.
+
+*Pause, looping and errors with the android audio provider*
+
+**Behavior Changes**
+
+- :meth:`~kivy.core.audio_output.Sound.stop` dispatches ``on_stop`` and sets
+  ``state`` to ``'stop'``, and the end of a sound dispatches ``on_eos`` then
+  ``on_stop`` on Kivy's thread. In Kivy 2.x.x, ``stop()`` dispatched nothing
+  and left ``state`` at ``'play'``, and the end dispatched ``on_stop`` from
+  Android's main thread.
+- :meth:`~kivy.core.audio_output.Sound.play` starts the sound from the
+  beginning; in Kivy 2.x.x it continued from the current position.
+  :meth:`~kivy.core.audio_output.Sound.pause` and
+  :meth:`~kivy.core.audio_output.Sound.resume` work.
+- Looping sounds (``loop = True``) use a second ``MediaPlayer`` that follows
+  the first, with no gap for WAV, FLAC, MP3, Ogg and ``.m4a`` files, about
+  3 ms for Opus and 40 ms for raw ``.aac``. In Kivy 2.x.x,
+  ``MediaPlayer.setLooping()`` left 0.2 to 0.3 s of silence at each wrap on a
+  Pixel 8a.
+- :attr:`~kivy.core.audio_output.Sound.pitch` works on Android 6 and later,
+  and changes the speed but keeps the pitch.
+- Loading a file Android can't open, or whose duration it can't tell, raises
+  :class:`~kivy.core.audio_output.SoundLoadError`, so
+  :meth:`~kivy.core.audio_output.SoundLoader.load` returns ``None``. In Kivy
+  2.x.x the ``JavaException`` from ``MediaPlayer.prepare()`` reached the
+  caller. Errors while a sound plays dispatch ``on_error``.
+
+**Migration Impact**
+
+Code that called ``play()`` to continue after ``stop()`` should use
+``pause()`` and ``resume()``. Code that caught ``JavaException`` from
+:meth:`~kivy.core.audio_output.SoundLoader.load` should check for ``None``.
