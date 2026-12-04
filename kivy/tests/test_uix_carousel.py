@@ -130,8 +130,7 @@ def test_grabbed_tap_releases_slide_button(
         kivy_clock_advance(0.2)
         assert events == ["press", "release"]
     finally:
-        if overlay.parent is Window:
-            Window.remove_widget(overlay)
+        Window.remove_widget(overlay)
         Window.remove_widget(parent)
 
 
