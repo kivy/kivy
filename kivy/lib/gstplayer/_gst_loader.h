@@ -161,6 +161,7 @@ enum {
     X(KGST_LIB_GST, 1, kgboolean, gst_element_query_position, (kGstElement *element, int format, int64_t *cur)) \
     X(KGST_LIB_GST, 1, kgboolean, gst_element_query_duration, (kGstElement *element, int format, int64_t *duration)) \
     X(KGST_LIB_GST, 1, kgboolean, gst_element_seek_simple, (kGstElement *element, int format, int seek_flags, int64_t seek_pos)) \
+    X(KGST_LIB_GST, 1, kgboolean, gst_element_seek, (kGstElement *element, double rate, int format, int flags, int start_type, int64_t start, int stop_type, int64_t stop)) \
     X(KGST_LIB_GST, 1, void, gst_element_set_context, (kGstElement *element, kGstContext *context)) \
     X(KGST_LIB_GST, 1, kGstPad *, gst_element_get_static_pad, (kGstElement *element, const char *name)) \
     X(KGST_LIB_GST, 1, kGstCaps *, gst_pad_get_current_caps, (kGstPad *pad)) \

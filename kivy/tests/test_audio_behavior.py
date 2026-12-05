@@ -49,19 +49,6 @@ _KNOWN_FAILURES = {
     ('sdl3', '*', '*', 'test_source_notaudio'),
     ('sdl3', '*', '*', 'test_restart_from_pause'),
     ('sdl3', '*', '*', 'test_damaged'),
-    # No on_eos, pause, SoundLoadError or on_error yet; restarting gives
-    # no on_stop, and unload() and source changes leave state 'play'.
-    ('gstplayer', '*', '*', 'test_play_to_end'),
-    ('gstplayer', '*', '*', 'test_pause'),
-    ('gstplayer', '*', '*', 'test_seek_paused'),
-    ('gstplayer', '*', '*', 'test_notaudio'),
-    ('gstplayer', '*', '*', 'test_source_notaudio'),
-    ('gstplayer', '*', '*', 'test_restart'),
-    ('gstplayer', '*', '*', 'test_restart_from_pause'),
-    ('gstplayer', '*', '*', 'test_unload_playing'),
-    ('gstplayer', '*', '*', 'test_unload_cycles'),
-    ('gstplayer', '*', '*', 'test_source_change_playing'),
-    ('gstplayer', '*', '*', 'test_damaged'),
     # The same, and loop and restarting aren't implemented.
     ('avplayer', '*', '*', 'test_play_to_end'),
     ('avplayer', '*', '*', 'test_loop'),

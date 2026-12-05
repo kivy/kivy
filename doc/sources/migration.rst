@@ -1937,3 +1937,28 @@ importing Kivy:
 
     os.environ['KIVY_AUDIO_OUTPUT'] = 'gstplayer'  # or 'ffpyplayer'
     import kivy
+
+*Looping, pause and errors with the gstplayer audio provider*
+
+**Behavior Changes**
+
+- Looping sounds (``loop = True``) wrap inside GStreamer, with no gap for
+  WAV, Ogg (Vorbis and Opus) and FLAC files. MP3 and AAC (``.m4a``,
+  ``.aac``) files replay their encoder delay and padding at each wrap,
+  about 30 ms of silence for MP3 and 45 ms for AAC. In Kivy 2.x.x, the
+  provider restarted the sound after it ended, which left a gap. As with
+  ``sdl3``, ``on_play`` is dispatched once, and ``on_stop`` only when the
+  sound is stopped or ``loop`` is turned off and the sound reaches its end.
+- :attr:`~kivy.core.audio_output.Sound.pitch` works, and changes the speed
+  and the pitch together.
+- Loading a file GStreamer can't open or decode fails while loading, so
+  :meth:`~kivy.core.audio_output.SoundLoader.load` tries the next provider.
+  In Kivy 2.x.x the sound loaded, and the error was only logged once it
+  played.
+- :meth:`~kivy.core.audio_output.Sound.seek` is ignored on a stopped sound.
+
+**Migration Impact**
+
+Code that counted ``on_stop`` or ``on_play`` events to track loop passes
+needs another approach. Apps that loop MP3 or AAC files and need seamless
+loops should use WAV, Ogg or FLAC files.
