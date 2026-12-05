@@ -588,7 +588,7 @@ class TestZipLazyLoading:
             ImageLoader, "_load_single", staticmethod(spy_load_single)
         )
 
-        img = CoreImage(multi_frame_zip_path, nocache=True)
+        img = CoreImage(multi_frame_zip_path, anim_delay=-1, nocache=True)
         assert img.width > 0
         assert img.height > 0
         assert len(img.image.textures) == 3
@@ -709,7 +709,7 @@ class TestZipLazyLoading:
     ):
         """Texture reload on GL context loss works for lazy zip frames > 0."""
         from kivy.core.image import Image as CoreImage
-        from kivy.graphics.context import get_current_context
+        from kivy.graphics.context import get_context
 
         img = CoreImage(
             multi_frame_zip_path, anim_delay=-1, nocache=True, keep_data=False
@@ -719,7 +719,7 @@ class TestZipLazyLoading:
         assert t0 is not None
         assert t2 is not None
 
-        get_current_context().reload()
+        get_context().reload()
         assert t0.id > 0
         assert t2.id > 0
 
