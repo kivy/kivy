@@ -17,6 +17,7 @@
 #include <mfidl.h>
 #include <mfmediaengine.h>
 #include <mferror.h>
+#include <nserror.h>
 
 #include <atomic>
 #include <cmath>
@@ -286,6 +287,7 @@ struct MFAudioPlayerImpl {
     bool runtimeHeld = false;
     bool shutDown = false;
     bool started = false;  // play() was called since the source was opened
+    int live = -1;  // isLive(): -1 until the metadata is loaded
     char lastErrorBuf[256] = {0};
 
     explicit MFAudioPlayerImpl(const char *url) {
@@ -363,6 +365,11 @@ struct MFAudioPlayerImpl {
             what = "file not found";
         } else if (hr == MF_E_NO_AUDIO_PLAYBACK_DEVICE) {
             what = "no audio output device";
+        } else if (hr == NS_E_FILE_NOT_FOUND) {
+            what = "not found on the server";
+        } else if (hr == NS_E_SERVER_NOT_FOUND) {
+            // Also what a refused connection gives, after about 25 s.
+            what = "could not reach the server";
         }
         setError("%s (HRESULT 0x%08lX)", what, (unsigned long)hr);
         return true;
@@ -427,6 +434,17 @@ double AudioPlayer::duration() {
     return std::isfinite(d) && d > 0.0 ? d : 0.0;
 }
 
+bool AudioPlayer::isLive() {
+    if (impl->live < 0) {
+        if (!impl->engine || !impl->notify->loaded.load()) return false;
+        // Decided once: at the end of a live stream, Media Foundation
+        // reports how much was received as its duration.
+        double d = impl->engine->GetDuration();
+        impl->live = std::isfinite(d) && d > 0.0 ? 0 : 1;
+    }
+    return impl->live == 1;
+}
+
 void AudioPlayer::setVolume(double v) {
     if (impl->engine) impl->engine->SetVolume(v);
 }
@@ -437,7 +455,7 @@ void AudioPlayer::setLoop(bool loop) {
 
 void AudioPlayer::setRate(double rate) {
     if (!impl->engine) return;
-    if (!impl->started) {
+    if (!impl->started || isLive()) {
         // The default rate is what a later load would reset to; set both.
         impl->engine->SetDefaultPlaybackRate(rate);
         impl->engine->SetPlaybackRate(rate);

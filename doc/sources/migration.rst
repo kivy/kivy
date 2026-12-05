@@ -1937,3 +1937,25 @@ importing Kivy:
 
     os.environ['KIVY_AUDIO_OUTPUT'] = 'gstplayer'  # or 'ffpyplayer'
     import kivy
+
+*Network audio streams on Windows play through Media Foundation*
+
+In Kivy 2.x.x an ``http`` or ``https`` URL played on Windows only with
+GStreamer or ffpyplayer installed, and
+:meth:`~kivy.core.audio_output.SoundLoader.load` waited for it to open.
+
+**Behavior Changes**
+
+- ``http`` and ``https`` URLs play through ``mediafoundation`` with a plain
+  ``pip install kivy``: audio files on a web server and internet radio.
+- :meth:`~kivy.core.audio_output.SoundLoader.load` returns at once. A URL
+  that can't be opened dispatches ``on_error`` instead of making ``load()``
+  return ``None``.
+- HLS (``.m3u8``) and DASH (``.mpd``) streams don't play through
+  ``mediafoundation``; ``on_error`` says so.
+
+**Migration Impact**
+
+Apps that check ``SoundLoader.load()`` for ``None`` to detect a bad URL
+should bind ``on_error``. Apps that play HLS or DASH on Windows install
+GStreamer and pass ``audio_output_provider='gstplayer'``.
