@@ -1,0 +1,504 @@
+"""
+Audio behavior tests
+====================
+
+Plays real files through every registered audio provider and checks what
+the provider rules in :class:`kivy.core.audio_output.Sound` require:
+events and their order, state, position, pause, restart, unloading, and
+files that can't be played. Each test constructs the provider class
+directly, so a failing provider can't fall back to another one.
+
+Needs an audio device. A provider that can't play here is skipped with
+the reason; ``KIVY_TEST_AUDIO=0`` skips the whole file.
+
+How long a sound takes to start, and how late its end is reported, depend
+on the provider and the platform. The tests only assume both are under
+``LATE_END`` (1 s); a provider or device that needs more gets a
+``_KNOWN_FAILURES`` entry saying so.
+``test_audio_contracts.py`` checks the same rules without a device.
+
+Files in ``audio_fixtures/``, each in every format of ``EXTENSIONS``:
+
+- ``short1``: a 1.0 s 440 Hz sine, 48 kHz mono.
+- ``notaudio``: 4 KiB of random bytes.
+- ``damaged``: the header of a 10 s file, then 64 KiB of random bytes.
+"""
+
+import os
+import shutil
+import sys
+import time
+
+import pytest
+
+if os.environ.get('KIVY_TEST_AUDIO') == '0':
+    pytest.skip('Audio is not available', allow_module_level=True)
+
+FIXTURES = os.path.join(os.path.dirname(__file__), 'audio_fixtures')
+EXTENSIONS = ('wav', 'flac', 'mp3', 'ogg', 'opus', 'aiff', 'm4a', 'aac', 'caf')
+
+# (provider, platform, ext, test) tuples; all but provider may be '*'. A
+# match is marked xfail(strict=True), so a fix fails the run until its
+# entry is removed. Each provider's contract work removes its entries.
+_KNOWN_FAILURES = {
+    # No on_eos, pause, SoundLoadError or on_error yet.
+    ('sdl3', '*', '*', 'test_play_to_end'),
+    ('sdl3', '*', '*', 'test_pause'),
+    ('sdl3', '*', '*', 'test_seek_paused'),
+    ('sdl3', '*', '*', 'test_notaudio'),
+    ('sdl3', '*', '*', 'test_source_notaudio'),
+    ('sdl3', '*', '*', 'test_restart_from_pause'),
+    ('sdl3', '*', '*', 'test_damaged'),
+    # No on_eos, pause, SoundLoadError or on_error yet; restarting gives
+    # no on_stop, and unload() and source changes leave state 'play'.
+    ('gstplayer', '*', '*', 'test_play_to_end'),
+    ('gstplayer', '*', '*', 'test_pause'),
+    ('gstplayer', '*', '*', 'test_seek_paused'),
+    ('gstplayer', '*', '*', 'test_notaudio'),
+    ('gstplayer', '*', '*', 'test_source_notaudio'),
+    ('gstplayer', '*', '*', 'test_restart'),
+    ('gstplayer', '*', '*', 'test_restart_from_pause'),
+    ('gstplayer', '*', '*', 'test_unload_playing'),
+    ('gstplayer', '*', '*', 'test_unload_cycles'),
+    ('gstplayer', '*', '*', 'test_source_change_playing'),
+    ('gstplayer', '*', '*', 'test_damaged'),
+    # The same, and loop and restarting aren't implemented.
+    ('avplayer', '*', '*', 'test_play_to_end'),
+    ('avplayer', '*', '*', 'test_loop'),
+    ('avplayer', '*', '*', 'test_pause'),
+    ('avplayer', '*', '*', 'test_seek_paused'),
+    ('avplayer', '*', '*', 'test_notaudio'),
+    ('avplayer', '*', '*', 'test_source_notaudio'),
+    ('avplayer', '*', '*', 'test_restart'),
+    ('avplayer', '*', '*', 'test_restart_from_pause'),
+    ('avplayer', '*', '*', 'test_damaged'),
+    # AVAudioPlayer accepts random bytes that contain a false MP3 frame
+    # sync, and plays 26 ms of noise.
+    ('avplayer', '*', 'mp3', 'test_notaudio'),
+}
+
+# Cases that crash the test process, in the same format. They are reported
+# as xfail without running; remove the entry with the fix.
+_KNOWN_CRASHES = {
+    # unload() leaves each MediaPlayer running until garbage collection,
+    # and after a few dozen tests ffpyplayer segfaults in load() or
+    # get_pts(); with damaged.ogg, whose duration never arrives, every time.
+    ('ffpyplayer', '*', '*', '*'),
+}
+
+# Damaged files a provider must report through on_error: its native play
+# fails, or playback ends having played nothing. Other damaged files may
+# end normally instead, since some frameworks play the random bytes as
+# noise.
+_ERROR_REQUIRED = {
+    ('sdl3', '*', 'flac'),
+    ('sdl3', '*', 'ogg'),
+    ('avplayer', '*', 'flac'),
+    ('android', 'android', 'aac'),
+    ('android', 'android', 'flac'),
+    ('android', 'android', 'm4a'),
+    ('android', 'android', 'ogg'),
+    ('android', 'android', 'opus'),
+    ('mediafoundation', 'win', 'flac'),
+    ('mediafoundation', 'win', 'm4a'),
+}
+
+LENGTH = 1.0
+# The end may come this much before LENGTH after play(), or this much
+# after it (start and end timing depend on the provider; see the module
+# docstring).
+EARLY_END = 0.3
+LATE_END = 1.0
+VOLUME = 0.1
+
+
+def _matches(entries, key):
+    return any(
+        all(want in ('*', got) for want, got in zip(entry, key))
+        for entry in entries)
+
+
+def pytest_generate_tests(metafunc):
+    if 'provider' not in metafunc.fixturenames:
+        return
+    from kivy.core.audio_output import SoundLoader
+    from kivy.utils import platform
+    cases = []
+    for provider in SoundLoader._classes:
+        name = provider._provider_name
+        claimed = provider.extensions()
+        for ext in EXTENSIONS:
+            if ext not in claimed:
+                continue
+            key = (name, platform, ext, metafunc.function.__name__)
+            marks = []
+            if _matches(_KNOWN_CRASHES, key):
+                marks.append(pytest.mark.xfail(
+                    run=False, reason='listed in _KNOWN_CRASHES'))
+            elif _matches(_KNOWN_FAILURES, key):
+                marks.append(pytest.mark.xfail(
+                    strict=True, reason='listed in _KNOWN_FAILURES'))
+            cases.append(pytest.param(
+                provider, ext, marks=marks, id='%s-%s' % (name, ext)))
+    metafunc.parametrize(('provider', 'ext'), cases)
+
+
+if sys.platform in ('darwin', 'ios'):
+    import ctypes
+
+    _cf = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/'
+                      'CoreFoundation')
+    _cf.CFRunLoopRunInMode.restype = ctypes.c_int32
+    _cf.CFRunLoopRunInMode.argtypes = (
+        ctypes.c_void_p, ctypes.c_double, ctypes.c_bool)
+    _default_mode = ctypes.c_void_p.in_dll(_cf, 'kCFRunLoopDefaultMode')
+    _RUN_FINISHED = 1
+
+    def _sleep(seconds):
+        # AVFoundation delivers delegate callbacks on the main run loop,
+        # which an app's window runs and a test has to run itself.
+        start = time.monotonic()
+        if _cf.CFRunLoopRunInMode(_default_mode, seconds, False) == \
+                _RUN_FINISHED:
+            time.sleep(max(0., seconds - (time.monotonic() - start)))
+else:
+    _sleep = time.sleep
+
+
+def _pump(clock):
+    clock.tick()
+    _sleep(0.01)
+
+
+def _wait_for(clock, condition, timeout):
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            return False
+        _pump(clock)
+    return True
+
+
+class _Events(list):
+    '''The names of the events a sound dispatches, in order.'''
+
+    def __init__(self, sound):
+        super().__init__()
+        sound.bind(
+            on_play=lambda *args: self.append('on_play'),
+            on_stop=lambda *args: self.append('on_stop'),
+            on_eos=lambda *args: self.append('on_eos'),
+            on_error=lambda *args: self.append('on_error'))
+
+
+# provider name -> why it can't play here, or None
+_cannot_play = {}
+
+
+def _why_cannot_play(provider, clock):
+    # Any one format playing shows there's a device; formats the provider
+    # fails on are reported by the tests instead.
+    problems = []
+    for ext in EXTENSIONS:
+        if ext not in provider.extensions():
+            continue
+        name = 'short1.%s' % ext
+        try:
+            sound = provider(source=os.path.join(FIXTURES, name))
+        except Exception as e:
+            problems.append('%s: %s: %s' % (name, type(e).__name__, e))
+            continue
+        try:
+            sound.volume = VOLUME
+            sound.play()
+            if _wait_for(clock, lambda: (sound.get_pos() or 0) > 0, 1.0):
+                return None
+            problems.append('%s: no playback' % name)
+        finally:
+            sound.unload()
+    return 'nothing plays (no audio device?): ' + '; '.join(problems)
+
+
+class _Harness:
+
+    def __init__(self, provider, ext, clock):
+        self.provider = provider
+        self.ext = ext
+        self.clock = clock
+        self.sounds = []
+
+    def path(self, kind='short1'):
+        return os.path.join(FIXTURES, '%s.%s' % (kind, self.ext))
+
+    def load(self, kind='short1', source=None):
+        '''Returns the sound and its _Events.'''
+        sound = self.provider(source=source or self.path(kind))
+        self.sounds.append(sound)
+        sound.volume = VOLUME
+        return sound, _Events(sound)
+
+    def wait(self, seconds, each=None):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            _pump(self.clock)
+            if each is not None:
+                each()
+
+    def wait_for(self, condition, timeout):
+        return _wait_for(self.clock, condition, timeout)
+
+    def close(self):
+        for sound in self.sounds:
+            sound.unload()
+
+
+@pytest.fixture
+def audio(provider, ext, kivy_clock):
+    name = provider._provider_name
+    if name not in _cannot_play:
+        _cannot_play[name] = _why_cannot_play(provider, kivy_clock)
+    if _cannot_play[name]:
+        pytest.skip('%s: %s' % (name, _cannot_play[name]))
+    harness = _Harness(provider, ext, kivy_clock)
+    try:
+        yield harness
+    finally:
+        harness.close()
+
+
+def _play_to_end(audio, sound):
+    return audio.wait_for(lambda: sound.state == 'stop', LENGTH + LATE_END)
+
+
+def test_load(audio):
+    sound, events = audio.load()
+    assert isinstance(sound, audio.provider)
+    # Raw ADTS has no duration field; frameworks estimate it.
+    tolerance = 0.1 if audio.ext == 'aac' else 0.05
+    assert sound.length == pytest.approx(LENGTH, abs=tolerance)
+    assert sound.state == 'stop'
+    assert events == []
+
+
+def test_play_to_end(audio):
+    sound, events = audio.load()
+    sound.play()
+    started = time.monotonic()
+    assert sound.state == 'play'
+    assert events == ['on_play']
+    assert audio.wait_for(lambda: sound.state == 'stop', LENGTH + LATE_END + 1)
+    played = time.monotonic() - started
+    assert LENGTH - EARLY_END < played < LENGTH + LATE_END
+    audio.wait(0.2)
+    assert events == ['on_play', 'on_eos', 'on_stop']
+
+
+def test_loop(audio):
+    sound, events = audio.load()
+    sound.loop = True
+    sound.play()
+    positions = []
+    audio.wait(LENGTH + LATE_END + 0.5,
+               each=lambda: positions.append(sound.get_pos()))
+    assert sound.state == 'play'
+    assert events == ['on_play']
+    assert any(later < earlier - 0.5
+               for earlier, later in zip(positions, positions[1:]))
+    sound.stop()
+    assert sound.state == 'stop'
+    assert events == ['on_play', 'on_stop']
+
+
+def test_pause(audio):
+    sound, events = audio.load()
+    sound.play()
+    # However long playback takes to start.
+    assert audio.wait_for(lambda: sound.get_pos() > 0.2, LATE_END + 0.2)
+    sound.pause()
+    assert sound.state == 'pause'
+    paused_at = sound.get_pos()
+    assert paused_at > 0.15
+    audio.wait(0.3)
+    assert sound.state == 'pause'
+    assert sound.get_pos() == pytest.approx(paused_at, abs=0.05)
+    sound.resume()
+    assert sound.state == 'play'
+    assert audio.wait_for(lambda: sound.get_pos() > paused_at + 0.05,
+                          LATE_END)
+    assert _play_to_end(audio, sound)
+    audio.wait(0.2)
+    assert events == ['on_play', 'on_eos', 'on_stop']
+
+
+def test_seek_playing(audio):
+    sound, events = audio.load()
+    sound.play()
+    audio.wait(0.1)
+    sound.seek(0.5)
+    # Some providers seek asynchronously. Playing on alone, the position
+    # can't reach 0.4 s within this wait.
+    audio.wait_for(lambda: abs(sound.get_pos() - 0.5) <= 0.1, 0.15)
+    assert sound.get_pos() == pytest.approx(0.5, abs=0.1)
+    assert sound.state == 'play'
+    assert events == ['on_play']
+
+
+def test_seek_paused(audio):
+    sound, events = audio.load()
+    sound.play()
+    audio.wait(0.2)
+    sound.pause()
+    assert sound.state == 'pause'
+    sound.seek(0.6)
+    audio.wait_for(lambda: abs(sound.get_pos() - 0.6) <= 0.1, 0.3)
+    assert sound.get_pos() == pytest.approx(0.6, abs=0.1)
+    sound.resume()
+    audio.wait(0.05)
+    assert sound.get_pos() > 0.55
+    assert events == ['on_play']
+
+
+def test_volume_pitch(audio):
+    sound, events = audio.load()
+    sound.volume = VOLUME / 2
+    sound.pitch = 1.25
+    sound.play()
+    audio.wait(0.1)
+    sound.volume = VOLUME
+    sound.pitch = 0.8
+    audio.wait(0.2)
+    assert sound.state == 'play'
+    assert events == ['on_play']
+
+
+def test_notaudio(audio):
+    from kivy.core.audio_output import SoundLoadError
+    with pytest.raises(SoundLoadError):
+        audio.load('notaudio')
+
+
+def test_source_notaudio(audio):
+    sound, events = audio.load()
+    sound.source = audio.path('notaudio')
+    assert audio.wait_for(lambda: events, 1.0)
+    assert events == ['on_error']
+    assert sound.state == 'stop'
+    sound.play()
+    audio.wait(0.3)
+    assert sound.state == 'stop'
+    assert events == ['on_error']
+
+
+def test_restart(audio):
+    sound, events = audio.load()
+    sound.play()
+    audio.wait(0.5)
+    sound.play()
+    assert sound.state == 'play'
+    assert events == ['on_play', 'on_stop', 'on_play']
+    audio.wait(0.02)
+    assert sound.get_pos() < 0.2
+
+
+def test_restart_from_pause(audio):
+    sound, events = audio.load()
+    sound.play()
+    audio.wait(0.5)
+    sound.pause()
+    assert sound.state == 'pause'
+    sound.play()
+    assert sound.state == 'play'
+    assert events == ['on_play', 'on_stop', 'on_play']
+    audio.wait(0.02)
+    assert sound.get_pos() < 0.2
+
+
+def test_stop_when_stopped(audio):
+    sound, events = audio.load()
+    sound.stop()
+    assert events == []
+    sound.play()
+    sound.stop()
+    sound.stop()
+    assert sound.state == 'stop'
+    assert events == ['on_play', 'on_stop']
+
+
+def test_unload_playing(audio):
+    sound, events = audio.load()
+    sound.play()
+    audio.wait(0.2)
+    sound.unload()
+    assert sound.state == 'stop'
+    audio.wait(1.5)
+    assert sound.state == 'stop'
+    assert events == ['on_play', 'on_stop']
+
+
+def test_unload_loaded(audio):
+    sound, events = audio.load()
+    sound.unload()
+    audio.wait(1.5)
+    assert sound.state == 'stop'
+    assert events == []
+
+
+def test_source_change_stopped(audio, tmp_path):
+    other = str(tmp_path / ('other.' + audio.ext))
+    shutil.copy(audio.path(), other)
+    sound, events = audio.load()
+    sound.source = other
+    audio.wait(0.3)
+    assert sound.state == 'stop'
+    assert events == []
+
+
+def test_source_change_playing(audio, tmp_path):
+    other = str(tmp_path / ('other.' + audio.ext))
+    shutil.copy(audio.path(), other)
+    sound, events = audio.load()
+    sound.play()
+    audio.wait(0.2)
+    sound.source = other
+    audio.wait(0.5)
+    assert sound.state == 'stop'
+    assert events == ['on_play', 'on_stop']
+
+
+def test_unload_cycles(audio):
+    recorded = []
+    for _ in range(50):
+        sound = audio.provider(source=audio.path())
+        events = _Events(sound)
+        sound.volume = VOLUME
+        sound.play()
+        sound.unload()
+        recorded.append(events)
+        _pump(audio.clock)
+    audio.wait(0.5)
+    assert recorded == [['on_play', 'on_stop']] * 50
+
+
+def test_damaged(audio):
+    from kivy.core.audio_output import SoundLoadError
+    from kivy.utils import platform
+    try:
+        sound, events = audio.load('damaged')
+    except SoundLoadError:
+        return
+    terminal = ('on_error', 'on_eos', 'on_stop')
+    sound.play()
+    timeout = sound.length + 2 if sound.length > 0 else 12
+    assert audio.wait_for(
+        lambda: sound.state == 'stop'
+        and any(event in terminal for event in events), timeout)
+    # Late duplicates would arrive now.
+    audio.wait(0.3)
+    assert sound.state == 'stop'
+    assert events.count('on_play') <= 1
+    ends = [event for event in events if event != 'on_play']
+    if _matches(_ERROR_REQUIRED,
+                (audio.provider._provider_name, platform, audio.ext)):
+        assert ends == ['on_error']
+    else:
+        assert ends in (['on_error'], ['on_eos', 'on_stop'])

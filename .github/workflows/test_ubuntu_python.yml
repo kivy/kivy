@@ -30,6 +30,9 @@ jobs:
       DISPLAY: ':99.0'
       # TODO: Only run tests on 3.14 once "ffpyplayer" works with Python 3.14
       KIVY_TEST_AUDIO: ${{ matrix.python == '3.14' && '0' || '1' }}
+      # Runners have no sound device; SDL3 plays to the dummy driver in real
+      # time, so the sdl3 audio behavior tests run.
+      SDL_AUDIO_DRIVER: dummy
     steps:
     - uses: actions/checkout@v7
     - name: Set up Python 3
