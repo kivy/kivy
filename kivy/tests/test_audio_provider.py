@@ -195,6 +195,7 @@ class TestProviderOrder:
         assert PROVIDER_CONFIGS['audio_output'] == [
             ('sdl3', 'audio_sdl3'),
             ('avplayer', 'audio_avplayer'),
+            ('mediafoundation', 'audio_mediafoundation'),
             ('android', 'audio_android'),
             ('gstplayer', 'audio_gstplayer'),
             ('ffpyplayer', 'audio_ffpyplayer'),
