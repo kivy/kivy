@@ -1937,3 +1937,51 @@ importing Kivy:
 
     os.environ['KIVY_AUDIO_OUTPUT'] = 'gstplayer'  # or 'ffpyplayer'
     import kivy
+
+*Looping, pause and errors with the gstplayer audio provider*
+
+**Behavior Changes**
+
+- Looping sounds (``loop = True``) wrap inside GStreamer, with no gap for
+  WAV, Ogg (Vorbis and Opus) and FLAC files. MP3 and AAC (``.m4a``,
+  ``.aac``) files replay their encoder delay and padding at each wrap,
+  about 30 ms of silence for MP3 and 45 ms for AAC. In Kivy 2.x.x, the
+  provider restarted the sound after it ended, which left a gap. As with
+  ``sdl3``, ``on_play`` is dispatched once, and ``on_stop`` only when the
+  sound is stopped or ``loop`` is turned off and the sound reaches its end.
+- :attr:`~kivy.core.audio_output.Sound.pitch` works, and changes the speed
+  and the pitch together.
+- Loading a file GStreamer can't open or decode fails while loading, so
+  :meth:`~kivy.core.audio_output.SoundLoader.load` tries the next provider.
+  In Kivy 2.x.x the sound loaded, and the error was only logged once it
+  played.
+- :meth:`~kivy.core.audio_output.Sound.seek` is ignored on a stopped sound.
+
+**Migration Impact**
+
+Code that counted ``on_stop`` or ``on_play`` events to track loop passes
+needs another approach. Apps that loop MP3 or AAC files and need seamless
+loops should use WAV, Ogg or FLAC files.
+
+*Network audio streams with the gstplayer audio provider*
+
+In Kivy 2.x.x a URL played only if its file name had an audio extension,
+and a stream that failed was only logged.
+
+**Behavior Changes**
+
+- ``gstplayer`` opens any ``http``, ``https``, ``rtsp`` or ``rtspt`` URL,
+  whatever its extension, including HLS (``.m3u8``) and DASH (``.mpd``)
+  streams.
+- A URL that can't be opened, a live stream that fails or that the server
+  closes, and 30 s of playing without progress dispatch ``on_error``.
+- A live stream (internet radio, live HLS, RTSP) has
+  :attr:`~kivy.core.audio_output.Sound.length` 0 and ignores
+  :meth:`~kivy.core.audio_output.Sound.seek`. After a stop,
+  :meth:`~kivy.core.audio_output.Sound.play` joins the stream where it is
+  now.
+
+**Migration Impact**
+
+Apps that watched the log or ``on_stop`` to detect a failed stream should
+bind ``on_error``.
