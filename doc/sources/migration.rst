@@ -1937,3 +1937,57 @@ importing Kivy:
 
     os.environ['KIVY_AUDIO_OUTPUT'] = 'gstplayer'  # or 'ffpyplayer'
     import kivy
+
+*Pause, looping and errors with the android audio provider*
+
+**Behavior Changes**
+
+- :meth:`~kivy.core.audio_output.Sound.stop` dispatches ``on_stop`` and sets
+  ``state`` to ``'stop'``, and the end of a sound dispatches ``on_eos`` then
+  ``on_stop`` on Kivy's thread. In Kivy 2.x.x, ``stop()`` dispatched nothing
+  and left ``state`` at ``'play'``, and the end dispatched ``on_stop`` from
+  Android's main thread.
+- :meth:`~kivy.core.audio_output.Sound.play` starts the sound from the
+  beginning; in Kivy 2.x.x it continued from the current position.
+  :meth:`~kivy.core.audio_output.Sound.pause` and
+  :meth:`~kivy.core.audio_output.Sound.resume` work.
+- Looping sounds (``loop = True``) use a second ``MediaPlayer`` that follows
+  the first, with no gap for WAV, FLAC, MP3, Ogg and ``.m4a`` files, about
+  3 ms for Opus and 40 ms for raw ``.aac``. In Kivy 2.x.x,
+  ``MediaPlayer.setLooping()`` left 0.2 to 0.3 s of silence at each wrap on a
+  Pixel 8a.
+- :attr:`~kivy.core.audio_output.Sound.pitch` works on Android 6 and later,
+  and changes the speed but keeps the pitch.
+- Loading a file Android can't open, or whose duration it can't tell, raises
+  :class:`~kivy.core.audio_output.SoundLoadError`, so
+  :meth:`~kivy.core.audio_output.SoundLoader.load` returns ``None``. In Kivy
+  2.x.x the ``JavaException`` from ``MediaPlayer.prepare()`` reached the
+  caller. Errors while a sound plays dispatch ``on_error``.
+
+**Migration Impact**
+
+Code that called ``play()`` to continue after ``stop()`` should use
+``pause()`` and ``resume()``. Code that caught ``JavaException`` from
+:meth:`~kivy.core.audio_output.SoundLoader.load` should check for ``None``.
+
+*Network audio streams on Android play through Media3*
+
+**Behavior Changes**
+
+- The ``android`` audio provider plays ``http://`` and ``https://`` sources
+  through androidx.media3 ExoPlayer, when the app includes it. In Kivy 2.x.x
+  it passed them to ``MediaPlayer``, whose ``prepare()`` blocked Kivy's thread
+  until the stream opened.
+- :meth:`~kivy.core.audio_output.SoundLoader.load` returns at once for a
+  stream; :attr:`~kivy.core.audio_output.Sound.length` is 0 until the
+  stream's duration is known, and a stream that can't be opened dispatches
+  ``on_error``. HLS and DASH play with Media3's ``-hls`` and ``-dash``
+  modules.
+- Without Media3, :meth:`~kivy.core.audio_output.SoundLoader.load` returns
+  ``None`` for these URLs.
+
+**Migration Impact**
+
+Apps that play audio streams on Android add Media3 to the build, as for video:
+see :ref:`packaging_android_audio`. Code that waited for ``load()`` to report
+a bad URL should bind ``on_error``.
