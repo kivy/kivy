@@ -708,6 +708,11 @@ class TestZipLazyLoading:
         self, multi_frame_zip_path, kivy_window
     ):
         """Texture reload on GL context loss works for lazy zip frames > 0."""
+        from kivy.utils import platform
+
+        if platform == "macosx":
+            pytest.skip("Context.reload() is not supported on macOS WindowSDL")
+
         from kivy.core.image import Image as CoreImage
         from kivy.graphics.context import get_context
 
