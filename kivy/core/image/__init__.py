@@ -518,11 +518,6 @@ class ImageLoaderBase(object):
         return texture
 
     def populate(self):
-        if isinstance(self._textures, _LazyZipTextures):
-            self._textures = [
-                self._textures[i] for i in range(len(self._textures))
-            ]
-            return
         self._textures = []
         fname = self.filename
         if __debug__:
@@ -567,6 +562,11 @@ class ImageLoaderBase(object):
         '''Get the textures list (for mipmapped image or animated image)
 
         .. versionadded:: 1.0.8
+
+        .. versionchanged:: 3.0.0
+            For zip image sequences, this returns a read-only
+            :class:`collections.abc.Sequence` that decodes and uploads
+            frames lazily on first access.
         '''
         if self._textures is None:
             self.populate()
@@ -625,8 +625,6 @@ class _LazyZipTextures(Sequence):
             )
             if im is not None:
                 return im._data[0]
-        except ValueError:
-            raise
         except Exception:
             Logger.warning('Image: Unable to load image'
                            '<%s> in zip <%s> trying to continue...'
@@ -646,6 +644,13 @@ class _LazyZipTextures(Sequence):
 
         texture = self._loader._get_texture(
             index, partial(self._load_imagedata, index))
+        if texture is None:
+            for prev in range(index - 1, -1, -1):
+                if self._textures[prev] is not None:
+                    texture = self._textures[prev]
+                    break
+            else:
+                texture = self[0]
         self._textures[index] = texture
 
         if self._zip is not None and all(t is not None for t in self._textures):
@@ -674,8 +679,9 @@ class ImageLoader(object):
         Returns an ImageLoaderBase with the first frame decoded in ``_data``
         and remaining frames lazy-loaded on first access via ``textures``.
         '''
-        # extract requested provider (if any)
+        # extract requested provider and lazy flag (if any)
         image_provider = kwargs.pop('image_provider', None)
+        lazy = kwargs.pop('lazy', True)
 
         # read zip in memory for faster access
         with open(filename, 'rb') as f:
@@ -683,8 +689,45 @@ class ImageLoader(object):
         z = zipfile.ZipFile(_file)
         znamelist = sorted(z.namelist())
 
+        if not lazy:
+            image_data = []
+            image = None
+            for zfilename in znamelist:
+                if _is_ignored_zip_entry(zfilename):
+                    continue
+                try:
+                    tmpfile = BytesIO(z.read(zfilename))
+                    ext = zfilename.split('.')[-1].lower()
+                    im = ImageLoader._load_single(
+                        zfilename, ext,
+                        image_provider=image_provider,
+                        rawdata=tmpfile,
+                        inline=True,
+                        require_memory=True,
+                        **kwargs
+                    )
+                    if im is not None:
+                        image_data.append(im._data[0])
+                        image = im
+                except ValueError:
+                    z.close()
+                    raise
+                except Exception:
+                    Logger.warning('Image: Unable to load image'
+                                   '<%s> in zip <%s> trying to continue...'
+                                   % (zfilename, filename))
+            z.close()
+            if len(image_data) == 0:
+                raise Exception('no images in zip <%s>' % filename)
+            image._data = image_data
+            image.filename = filename
+            return image
+
+        strict = os.environ.get(
+            'KIVY_PROVIDER_STRICT', ''
+        ).lower() in ('1', 'true', 'yes')
         supported_exts = set()
-        if image_provider:
+        if image_provider and strict:
             provider_cls = ImageLoader.loaders_by_name.get(
                 image_provider.lower()
             )
@@ -886,6 +929,7 @@ class ImageLoader(object):
             return result
 
         image_provider = kwargs.pop('image_provider', None)
+        lazy = kwargs.pop('lazy', True)
 
         # Handle @image_provider:providername[params](path) URI scheme.
         # Must be checked BEFORE resource_find so the URI is not passed to it.
@@ -919,7 +963,7 @@ class ImageLoader(object):
         # sequence of images contained in the zip.
         if ext == 'zip':
             return ImageLoader.zip_loader(
-                filename, image_provider=image_provider, **kwargs
+                filename, image_provider=image_provider, lazy=lazy, **kwargs
             )
 
         return ImageLoader._load_single(
@@ -1054,13 +1098,20 @@ class Image(EventDispatcher):
             # this time image will be re-loaded from disk
 
         '''
-        count = 0
-        uid = f'{self.filename}|{self._mipmap:d}|{count:d}'
+        uid = f'{self.filename}|{self._mipmap:d}|0'
         Cache.remove("kv.image", uid)
-        while Cache.get("kv.texture", uid):
-            Cache.remove("kv.texture", uid)
-            count += 1
-            uid = f'{self.filename}|{self._mipmap:d}|{count:d}'
+        if self._image and getattr(self._image, '_textures', None) is not None:
+            for count in range(len(self._image._textures)):
+                Cache.remove(
+                    "kv.texture",
+                    f'{self.filename}|{self._mipmap:d}|{count:d}'
+                )
+        else:
+            count = 0
+            while Cache.get("kv.texture", uid):
+                Cache.remove("kv.texture", uid)
+                count += 1
+                uid = f'{self.filename}|{self._mipmap:d}|{count:d}'
 
     def _anim(self, *largs):
         if not self._image:

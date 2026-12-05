@@ -644,6 +644,111 @@ class TestZipLazyLoading:
         assert img2.textures[1] is t1
         assert "frame_1.png" not in decoded
 
+    def test_zip_sequence_corrupt_frame_holds_previous(
+        self, tmp_path, kivy_window, monkeypatch
+    ):
+        """Corrupt frame holds nearest earlier texture and logs once."""
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage
+        from kivy.logger import Logger
+
+        test_image = Path(__file__).parent / "test_button.png"
+        zip_path = tmp_path / "corrupt_seq.zip"
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            zf.write(test_image, "frame_0.png")
+            zf.writestr("frame_1.png", b"not a valid png")
+            zf.write(test_image, "frame_2.png")
+
+        warnings = []
+        orig_warning = Logger.warning
+        monkeypatch.setattr(
+            Logger,
+            "warning",
+            lambda msg, *a, **kw: (
+                warnings.append(msg),
+                orig_warning(msg, *a, **kw),
+            ),
+        )
+
+        img = CoreImage(str(zip_path), anim_delay=-1, keep_data=False)
+        t0 = img.image.textures[0]
+        t1 = img.image.textures[1]
+        t2 = img.image.textures[2]
+
+        assert t1 is t0
+        assert t2 is not None
+        assert img.image.textures._zip is None
+        assert Cache.get("kv.texture", f"{zip_path}|0|1") is None
+
+        # Second pass should not retry or emit another warning
+        warn_count = sum("frame_1.png" in w for w in warnings)
+        assert warn_count == 1
+        assert img.image.textures[1] is t0
+        assert sum("frame_1.png" in w for w in warnings) == 1
+
+    def test_zip_sequence_remove_from_cache_out_of_order(
+        self, multi_frame_zip_path, kivy_window
+    ):
+        """remove_from_cache() clears out-of-order cached frames."""
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage
+
+        img = CoreImage(
+            multi_frame_zip_path, anim_delay=-1, keep_data=False
+        )
+        t2 = img.image.textures[2]
+        assert t2 is not None
+        uid2 = f"{multi_frame_zip_path}|0|2"
+        assert Cache.get("kv.texture", uid2) is t2
+
+        img.remove_from_cache()
+        assert Cache.get("kv.texture", uid2) is None
+
+    def test_zip_sequence_texture_reload(
+        self, multi_frame_zip_path, kivy_window
+    ):
+        """Texture reload on GL context loss works for lazy zip frames > 0."""
+        from kivy.core.image import Image as CoreImage
+        from kivy.graphics.context import get_current_context
+
+        img = CoreImage(
+            multi_frame_zip_path, anim_delay=-1, nocache=True, keep_data=False
+        )
+        t0 = img.image.textures[0]
+        t2 = img.image.textures[2]
+        assert t0 is not None
+        assert t2 is not None
+
+        get_current_context().reload()
+        assert t0.id >= 0
+        assert t2.id >= 0
+
+    def test_zip_sequence_eager_mode(
+        self, multi_frame_zip_path, kivy_window, monkeypatch
+    ):
+        """lazy=False decodes all frames upfront (used by Loader)."""
+        from kivy.core.image import ImageLoader
+
+        decoded = []
+        orig_load_single = ImageLoader._load_single
+
+        def spy_load_single(filename, *args, **kwargs):
+            decoded.append(filename)
+            return orig_load_single(filename, *args, **kwargs)
+
+        monkeypatch.setattr(
+            ImageLoader, "_load_single", staticmethod(spy_load_single)
+        )
+
+        img = ImageLoader.load(
+            multi_frame_zip_path, nocache=True, lazy=False
+        )
+        assert isinstance(img.textures, list)
+        assert len(img.textures) == 3
+        assert "frame_0.png" in decoded
+        assert "frame_1.png" in decoded
+        assert "frame_2.png" in decoded
+
 
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])
