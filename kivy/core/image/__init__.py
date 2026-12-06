@@ -588,6 +588,30 @@ def _is_ignored_zip_entry(zfilename):
     return not name or name.startswith('.')
 
 
+def _decode_zip_entry(zfile, zfilename, archive_name, image_provider=None,
+                      raise_value_error=True, **kwargs):
+    try:
+        tmpfile = BytesIO(zfile.read(zfilename))
+        ext = zfilename.split('.')[-1].lower()
+        return ImageLoader._load_single(
+            zfilename, ext,
+            image_provider=image_provider,
+            rawdata=tmpfile,
+            inline=True,
+            require_memory=True,
+            **kwargs
+        )
+    except ValueError:
+        if raise_value_error:
+            raise
+    except Exception:
+        pass
+    Logger.warning('Image: Unable to load image'
+                   '<%s> in zip <%s> trying to continue...'
+                   % (zfilename, archive_name))
+    return None
+
+
 class _LazyZipTextures(Sequence):
     '''Sequence of textures loaded lazily from a zip archive.'''
 
@@ -612,23 +636,16 @@ class _LazyZipTextures(Sequence):
         if self._zip is None:
             return None
         zfilename = self._frame_names[idx]
-        try:
-            tmpfile = BytesIO(self._zip.read(zfilename))
-            ext = zfilename.split('.')[-1].lower()
-            im = ImageLoader._load_single(
-                zfilename, ext,
-                image_provider=self._image_provider,
-                rawdata=tmpfile,
-                inline=True,
-                require_memory=True,
-                **self._load_kwargs
-            )
-            if im is not None:
-                return im._data[0]
-        except Exception:
-            Logger.warning('Image: Unable to load image'
-                           '<%s> in zip <%s> trying to continue...'
-                           % (zfilename, self._loader.filename))
+        im = _decode_zip_entry(
+            self._zip, zfilename, self._loader.filename,
+            image_provider=self._image_provider,
+            raise_value_error=False,
+            **self._load_kwargs
+        )
+        if im is not None:
+            if self._loader.keep_data:
+                self._loader._data[idx] = im._data[0]
+            return im._data[0]
         return None
 
     def __getitem__(self, index):
@@ -679,9 +696,9 @@ class ImageLoader(object):
         Returns an ImageLoaderBase with the first frame decoded in ``_data``
         and remaining frames lazy-loaded on first access via ``textures``.
         '''
-        # extract requested provider and lazy flag (if any)
+        # extract requested provider and internal _lazy flag (if any)
         image_provider = kwargs.pop('image_provider', None)
-        lazy = kwargs.pop('lazy', True)
+        lazy = kwargs.pop('_lazy', True)
 
         # read zip in memory for faster access
         with open(filename, 'rb') as f:
@@ -689,54 +706,21 @@ class ImageLoader(object):
         z = zipfile.ZipFile(_file)
         znamelist = sorted(z.namelist())
 
-        if not lazy:
-            image_data = []
-            image = None
-            for zfilename in znamelist:
-                if _is_ignored_zip_entry(zfilename):
-                    continue
-                try:
-                    tmpfile = BytesIO(z.read(zfilename))
-                    ext = zfilename.split('.')[-1].lower()
-                    im = ImageLoader._load_single(
-                        zfilename, ext,
-                        image_provider=image_provider,
-                        rawdata=tmpfile,
-                        inline=True,
-                        require_memory=True,
-                        **kwargs
-                    )
-                    if im is not None:
-                        image_data.append(im._data[0])
-                        image = im
-                except ValueError:
-                    z.close()
-                    raise
-                except Exception:
-                    Logger.warning('Image: Unable to load image'
-                                   '<%s> in zip <%s> trying to continue...'
-                                   % (zfilename, filename))
-            z.close()
-            if len(image_data) == 0:
-                raise Exception('no images in zip <%s>' % filename)
-            image._data = image_data
-            image.filename = filename
-            return image
+        all_memory_exts = set()
+        for loader in ImageLoader.loaders:
+            if loader.can_load_memory():
+                all_memory_exts.update(loader.extensions())
 
         strict = os.environ.get(
             'KIVY_PROVIDER_STRICT', ''
         ).lower() in ('1', 'true', 'yes')
-        supported_exts = set()
+        provider_exts = None
         if image_provider and strict:
             provider_cls = ImageLoader.loaders_by_name.get(
                 image_provider.lower()
             )
             if provider_cls is not None and provider_cls.can_load_memory():
-                supported_exts.update(provider_cls.extensions())
-        if not supported_exts:
-            for loader in ImageLoader.loaders:
-                if loader.can_load_memory():
-                    supported_exts.update(loader.extensions())
+                provider_exts = set(provider_cls.extensions())
 
         image = None
         first_zfilename = None
@@ -746,29 +730,21 @@ class ImageLoader(object):
             if _is_ignored_zip_entry(zfilename):
                 continue
             try:
-                tmpfile = BytesIO(z.read(zfilename))
-                ext = zfilename.split('.')[-1].lower()
-                im = ImageLoader._load_single(
-                    zfilename, ext,
+                im = _decode_zip_entry(
+                    z, zfilename, filename,
                     image_provider=image_provider,
-                    rawdata=tmpfile,
-                    inline=True,
-                    require_memory=True,
+                    raise_value_error=True,
                     **kwargs
                 )
-                if im is not None:
-                    image = im
-                    first_zfilename = zfilename
-                    first_idx = idx
-                    break
             except ValueError:
                 # Re-raise ValueError (from strict mode provider validation)
                 z.close()
                 raise
-            except Exception:
-                Logger.warning('Image: Unable to load image'
-                               '<%s> in zip <%s> trying to continue...'
-                               % (zfilename, filename))
+            if im is not None:
+                image = im
+                first_zfilename = zfilename
+                first_idx = idx
+                break
 
         if image is None:
             z.close()
@@ -779,11 +755,34 @@ class ImageLoader(object):
             if _is_ignored_zip_entry(zfilename):
                 continue
             ext = zfilename.split('.')[-1].lower()
-            if ext in supported_exts:
-                frame_names.append(zfilename)
+            if ext not in all_memory_exts:
+                continue
+            if provider_exts is not None and ext not in provider_exts:
+                z.close()
+                raise ValueError(
+                    f"Image provider '{image_provider}' does not support "
+                    f"'{ext}' files (from '{zfilename}')"
+                )
+            frame_names.append(zfilename)
 
-        image._data = [image._data[0]]
         image.filename = filename
+        if not lazy:
+            image_data = [image._data[0]]
+            for zfilename in frame_names[1:]:
+                im = _decode_zip_entry(
+                    z, zfilename, filename,
+                    image_provider=image_provider,
+                    raise_value_error=False,
+                    **kwargs
+                )
+                image_data.append(
+                    im._data[0] if im is not None else image_data[-1]
+                )
+            z.close()
+            image._data = image_data
+            return image
+
+        image._data = [image._data[0]] + [None] * (len(frame_names) - 1)
         image._textures = _LazyZipTextures(
             image, z, frame_names,
             image_provider=image_provider,
@@ -929,7 +928,7 @@ class ImageLoader(object):
             return result
 
         image_provider = kwargs.pop('image_provider', None)
-        lazy = kwargs.pop('lazy', True)
+        lazy = kwargs.pop('_lazy', True)
 
         # Handle @image_provider:providername[params](path) URI scheme.
         # Must be checked BEFORE resource_find so the URI is not passed to it.
@@ -963,7 +962,7 @@ class ImageLoader(object):
         # sequence of images contained in the zip.
         if ext == 'zip':
             return ImageLoader.zip_loader(
-                filename, image_provider=image_provider, lazy=lazy, **kwargs
+                filename, image_provider=image_provider, _lazy=lazy, **kwargs
             )
 
         return ImageLoader._load_single(

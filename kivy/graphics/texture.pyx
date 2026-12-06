@@ -546,7 +546,7 @@ def texture_create(size=None, colorfmt=None, bufferfmt=None, mipmap=False,
             'uint', 'bute', 'short', 'int' or 'float'.
         `mipmap`: bool, defaults to False
             If True, it will automatically generate the mipmap texture.
-        `callback`: callable(), defaults to False
+        `callback`: callable(), defaults to None
             If a function is provided, it will be called when data is
             needed in the texture.
 

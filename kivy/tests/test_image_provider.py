@@ -711,7 +711,10 @@ class TestZipLazyLoading:
         from kivy.utils import platform
 
         if platform == "macosx":
-            pytest.skip("Context.reload() is not supported on macOS WindowSDL")
+            pytest.skip(
+                "Context.reload() on live macOS WindowSDL fails in CI "
+                "(WindowSDL uses on_pre_resize instead of Context.reload)"
+            )
 
         from kivy.core.image import Image as CoreImage
         from kivy.graphics.context import get_context
@@ -725,13 +728,14 @@ class TestZipLazyLoading:
         assert t2 is not None
 
         get_context().reload()
-        assert t0.id > 0
-        assert t2.id > 0
+        # _id is GLuint: failed Texture.reload() leaves _id at -1 (0xFFFFFFFF)
+        assert t0.id not in (0, 0xFFFFFFFF)
+        assert t2.id not in (0, 0xFFFFFFFF)
 
     def test_zip_sequence_eager_mode(
         self, multi_frame_zip_path, kivy_window, monkeypatch
     ):
-        """lazy=False decodes all frames upfront (used by Loader)."""
+        """_lazy=False decodes all frames upfront (used by Loader)."""
         from kivy.core.image import ImageLoader
 
         decoded = []
@@ -746,13 +750,67 @@ class TestZipLazyLoading:
         )
 
         img = ImageLoader.load(
-            multi_frame_zip_path, nocache=True, lazy=False
+            multi_frame_zip_path, nocache=True, _lazy=False
         )
         assert isinstance(img.textures, list)
         assert len(img.textures) == 3
         assert "frame_0.png" in decoded
         assert "frame_1.png" in decoded
         assert "frame_2.png" in decoded
+
+    def test_zip_sequence_finder_metadata_ignored(
+        self, tmp_path, kivy_window
+    ):
+        """Finder __MACOSX/ and dotfile entries are excluded from frame count."""
+        from kivy.core.image import Image as CoreImage
+
+        test_image = Path(__file__).parent / "test_button.png"
+        zip_path = tmp_path / "finder.zip"
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            zf.writestr(".DS_Store", b"finder")
+            zf.writestr("._frame_0.png", b"appledouble")
+            zf.writestr("__MACOSX/", "")
+            zf.writestr("__MACOSX/._frame_1.png", b"appledouble")
+            zf.write(test_image, "frame_0.png")
+            zf.write(test_image, "frame_1.png")
+            zf.write(test_image, "frame_2.png")
+
+        img = CoreImage(str(zip_path), anim_delay=-1, nocache=True)
+        assert len(img.image.textures) == 3
+
+    def test_zip_sequence_strict_mode_unsupported_later_frame(
+        self, tmp_path, kivy_window, monkeypatch
+    ):
+        """Strict mode raises ValueError up front for unsupported later frames."""
+        from kivy.core.image import ImageLoader
+
+        providers = ImageLoader.loaders_by_name
+        if "pil" not in providers or "dds" not in providers:
+            pytest.skip("Need both 'pil' and 'dds' image providers")
+
+        test_image = Path(__file__).parent / "test_button.png"
+        zip_path = tmp_path / "mixed_strict.zip"
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            zf.write(test_image, "frame_0.png")
+            zf.writestr("frame_1.dds", b"DDS ")
+
+        monkeypatch.setenv("KIVY_PROVIDER_STRICT", "1")
+        with pytest.raises(ValueError):
+            ImageLoader.load(str(zip_path), image_provider="pil", nocache=True)
+
+    def test_zip_sequence_keep_data(self, multi_frame_zip_path, kivy_window):
+        """keep_data=True retains ImageData for lazily decoded frames."""
+        from kivy.core.image import Image as CoreImage
+
+        img = CoreImage(
+            multi_frame_zip_path, anim_delay=-1, nocache=True, keep_data=True
+        )
+        assert img.image._data[0] is not None
+        assert img.image._data[2] is None
+
+        t2 = img.image.textures[2]
+        assert t2 is not None
+        assert img.image._data[2] is not None
 
 
 if __name__ == '__main__':
