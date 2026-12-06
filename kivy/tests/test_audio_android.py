@@ -14,6 +14,7 @@ Like ``test_clipboard_android.py``, this installs fake ``jnius`` and
 
 import importlib.util
 import sys
+import threading
 import types
 from contextlib import contextmanager
 from pathlib import Path
@@ -79,17 +80,25 @@ class _FakeHandlerThread:
 class _FakeHandler:
     """Runs what is posted at once, marking it as on the players' thread."""
 
-    running = False
+    # A post can run inside another, or on another thread: the garbage
+    # collector runs a dropped sound's finalizer, which posts, wherever it
+    # happens to run.
+    _posts = threading.local()
 
     def __init__(self, looper):
         assert looper == "looper"
 
+    @classmethod
+    def running(cls):
+        return getattr(cls._posts, "depth", 0) > 0
+
     def post(self, runnable):
-        type(self).running = True
+        posts = type(self)._posts
+        posts.depth = getattr(posts, "depth", 0) + 1
         try:
             runnable.run()
         finally:
-            type(self).running = False
+            posts.depth -= 1
         return True
 
 
@@ -99,13 +108,13 @@ class _FakeMediaPlayer:
     created = 0
 
     def __init__(self):
-        assert _FakeHandler.running
+        assert _FakeHandler.running()
         type(self).created += 1
         self.data_source = None
         self.calls = []
 
     def _record(self, *call):
-        assert _FakeHandler.running, call
+        assert _FakeHandler.running(), call
         self.calls.append(call)
 
     def setAudioAttributes(self, attributes):
