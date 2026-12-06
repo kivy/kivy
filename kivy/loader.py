@@ -313,7 +313,7 @@ class LoaderBase(object):
         '''(internal) Loading a local file'''
         # With recent changes to CoreImage, we must keep data otherwise,
         # we might be unable to recreate the texture afterwise.
-        return ImageLoader.load(filename, keep_data=True, **kwargs)
+        return ImageLoader.load(filename, keep_data=True, _lazy=False, **kwargs)
 
     def _load_urllib(self, filename, key, kwargs):
         '''(internal) Loading a network file. First download it, save it to a
