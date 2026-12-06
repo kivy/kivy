@@ -196,7 +196,7 @@ Available configuration tokens
         see :meth:`~kivy.core.window.WindowBase.set_custom_titlebar`
         for detailed usage
     `custom_titlebar_border`: int, defaults to 5
-        sets the how many pixles off the border should be used as the
+        sets the how many pixels off the border should be used as the
         rezising frame
     `window_state`: string , one of 'visible', 'hidden', 'maximized'
                     or 'minimized'
@@ -403,7 +403,7 @@ Available configuration tokens
     `min_state_time`  and `allow_screensaver` have been added
     to the `graphics` section.
     `kivy_clock` has been added to the kivy section.
-    `default_font` has beed added to the kivy section.
+    `default_font` has been added to the kivy section.
     `useragent` has been added to the network section.
 
 .. versionchanged:: 1.9.0
