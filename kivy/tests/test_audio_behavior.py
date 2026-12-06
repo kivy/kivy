@@ -41,15 +41,8 @@ EXTENSIONS = ('wav', 'flac', 'mp3', 'ogg', 'opus', 'aiff', 'm4a', 'aac', 'caf')
 # match is marked xfail(strict=True), so a fix fails the run until its
 # entry is removed. Each provider's contract work removes its entries.
 _KNOWN_FAILURES = {
-    # No on_eos, pause, SoundLoadError or on_error yet.
-    ('sdl3', '*', '*', 'test_play_to_end'),
-    ('sdl3', '*', '*', 'test_pause'),
-    ('sdl3', '*', '*', 'test_seek_paused'),
-    ('sdl3', '*', '*', 'test_notaudio'),
-    ('sdl3', '*', '*', 'test_source_notaudio'),
-    ('sdl3', '*', '*', 'test_restart_from_pause'),
-    ('sdl3', '*', '*', 'test_damaged'),
-    # The same, and loop and restarting aren't implemented.
+    # No on_eos, pause, SoundLoadError or on_error yet, and loop and
+    # restarting aren't implemented.
     ('avplayer', '*', '*', 'test_play_to_end'),
     ('avplayer', '*', '*', 'test_loop'),
     ('avplayer', '*', '*', 'test_pause'),
