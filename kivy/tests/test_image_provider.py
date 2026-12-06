@@ -785,14 +785,28 @@ class TestZipLazyLoading:
         from kivy.core.image import ImageLoader
 
         providers = ImageLoader.loaders_by_name
-        if "pil" not in providers or "dds" not in providers:
-            pytest.skip("Need both 'pil' and 'dds' image providers")
+        pil = providers.get("pil")
+        if pil is None or not pil.can_load_memory():
+            pytest.skip("Need 'pil' memory-capable image provider")
+
+        pil_exts = set(pil.extensions())
+        unsupported_ext = None
+        for loader in ImageLoader.loaders:
+            if loader.can_load_memory():
+                for ext in loader.extensions():
+                    if ext not in pil_exts:
+                        unsupported_ext = ext
+                        break
+            if unsupported_ext:
+                break
+        if unsupported_ext is None:
+            pytest.skip("No memory-capable extension unsupported by 'pil'")
 
         test_image = Path(__file__).parent / "test_button.png"
         zip_path = tmp_path / "mixed_strict.zip"
         with zipfile.ZipFile(zip_path, "w") as zf:
             zf.write(test_image, "frame_0.png")
-            zf.writestr("frame_1.dds", b"DDS ")
+            zf.writestr(f"frame_1.{unsupported_ext}", b"dummy")
 
         monkeypatch.setenv("KIVY_PROVIDER_STRICT", "1")
         with pytest.raises(ValueError):

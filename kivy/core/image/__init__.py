@@ -706,10 +706,13 @@ class ImageLoader(object):
         z = zipfile.ZipFile(_file)
         znamelist = sorted(z.namelist())
 
+        all_image_exts = set()
         all_memory_exts = set()
         for loader in ImageLoader.loaders:
+            exts = loader.extensions()
+            all_image_exts.update(exts)
             if loader.can_load_memory():
-                all_memory_exts.update(loader.extensions())
+                all_memory_exts.update(exts)
 
         strict = os.environ.get(
             'KIVY_PROVIDER_STRICT', ''
@@ -755,14 +758,15 @@ class ImageLoader(object):
             if _is_ignored_zip_entry(zfilename):
                 continue
             ext = zfilename.split('.')[-1].lower()
+            if provider_exts is not None and ext in all_image_exts:
+                if ext not in provider_exts:
+                    z.close()
+                    raise ValueError(
+                        f"Image provider '{image_provider}' does not support "
+                        f"'{ext}' files (from '{zfilename}')"
+                    )
             if ext not in all_memory_exts:
                 continue
-            if provider_exts is not None and ext not in provider_exts:
-                z.close()
-                raise ValueError(
-                    f"Image provider '{image_provider}' does not support "
-                    f"'{ext}' files (from '{zfilename}')"
-                )
             frame_names.append(zfilename)
 
         image.filename = filename
