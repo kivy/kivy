@@ -418,7 +418,7 @@ These instructions are specific to the Kivy framework (i.e. kivy/kivy in GitHub)
 
 Tests are located in the `kivy/tests` folder. If you find a bug in Kivy, a good
 thing to do is to write a minimal case showing the issue and to ask on the
-support chnnels if the behaviour shown is intended or a real bug. If you
+support channels if the behaviour shown is intended or a real bug. If you
 contribute your code as a
 [unittest](https://docs.python.org/3/library/unittest.html), it will prevent the
 bug from coming back unnoticed in the future (a "regression"), and will
