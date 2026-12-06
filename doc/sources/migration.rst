@@ -1687,8 +1687,9 @@ Audio
 In Kivy 2.x.x the default audio order was ``gstplayer``, ``ffpyplayer``,
 ``sdl2``, ``avplayer``, and the ``android`` provider was only used if the app
 selected it. Kivy 3.x.x tries ``sdl3`` first on every platform, then the
-platform's own provider (``avplayer`` on macOS and iOS, ``android`` on
-Android), then ``gstplayer``, then ``ffpyplayer``. A file goes to the first
+platform's own provider (``avplayer`` on macOS and iOS, ``mediafoundation``
+on Windows, ``android`` on Android), then ``gstplayer``, then
+``ffpyplayer``. A file goes to the first
 of these that claims its extension.
 
 **Behavior Changes**
@@ -1776,3 +1777,242 @@ The device now opens when the first ``sdl3`` sound is created, rather than
 when Kivy checks which formats ``sdl3`` supports, so an app that only plays
 files handled by ``avplayer`` keeps iOS's default category. See
 :ref:`environment` for all values.
+
+*New on_eos and on_error events, and pausing*
+
+Kivy 3.x.x adds two events and a state to :class:`~kivy.core.audio_output.Sound`.
+In Kivy 2.x.x a sound that reached its end and one that was stopped both
+dispatched only ``on_stop``, a sound that failed during playback at most logged
+an error, and a sound could not be paused.
+
+**Behavior Changes**
+
+- ``on_eos`` is dispatched when a sound reaches its end and
+  :attr:`~kivy.core.audio_output.Sound.loop` is ``False``, just before
+  ``on_stop``. ``on_stop`` alone now means the sound was stopped before its end.
+- ``on_error`` is dispatched, with a message, when a loaded sound can't be
+  played: its audio data turns out to be damaged, the audio device is lost, a
+  stream drops, or a new :attr:`~kivy.core.audio_output.Sound.source` can't be
+  opened. :attr:`~kivy.core.audio_output.Sound.state` is already ``'stop'``,
+  and ``on_stop`` is not dispatched. A sound that ends almost as soon as it
+  starts, having played under a tenth of its length, is reported this way, as
+  probably damaged.
+- :meth:`~kivy.core.audio_output.Sound.pause` and
+  :meth:`~kivy.core.audio_output.Sound.resume` are new, and
+  :attr:`~kivy.core.audio_output.Sound.state` can be ``'pause'``. No event is
+  dispatched for either; bind ``state`` to follow them.
+- Setting :attr:`~kivy.core.audio_output.Sound.source` on an existing sound no
+  longer raises when the new file can't be opened; ``on_error`` is dispatched
+  instead.
+
+**Migration Impact**
+
+Code that bound ``on_stop`` to react to a sound finishing can bind ``on_eos``
+instead, so it doesn't also run when the app stops the sound. Code that
+restarts a sound whenever ``state`` becomes ``'stop'`` should bind ``on_error``
+too, so it doesn't keep restarting a sound that can't play. Code that compares
+``state`` with ``'play'`` and ``'stop'`` only should handle ``'pause'``.
+
+.. code-block:: python
+
+    from kivy.core.audio_output import SoundLoader
+
+    def on_sound_error(sound, error):
+        print('Sound failed:', error)
+
+    sound = SoundLoader.load('music.ogg')
+    if sound:
+        sound.bind(on_eos=lambda sound: print('finished'),
+                   on_error=on_sound_error)
+        sound.play()
+
+*SoundLoader.load() tries the next provider when one fails*
+
+In Kivy 2.x.x :meth:`~kivy.core.audio_output.SoundLoader.load` gave a file to
+the first provider that claimed its extension, and if that provider couldn't
+open it, no other provider was tried.
+
+**Behavior Changes**
+
+- When a provider can't open a file, the next provider that claims its
+  extension is tried. If none can, one warning names each provider tried and
+  its reason, and ``None`` is returned::
+
+      Audio: Unable to load song.m4a: sdl3: <reason>; gstplayer: <reason>
+
+- With ``KIVY_PROVIDER_STRICT=1``, a file no provider can open raises
+  :class:`~kivy.core.audio_output.SoundLoadError` (a subclass of
+  ``Exception``, which strict mode raised before).
+- ``audio_output_provider=`` is tried first, then the other providers, without
+  trying it a second time.
+- ``file://`` URLs are converted to local paths. Other URLs (for example
+  ``http://`` or ``content://``) go to the one provider that opens their scheme
+  on the platform (see :meth:`~kivy.core.audio_output.Sound.schemes`); the
+  extension is not checked, and no other provider is tried.
+
+**Migration Impact**
+
+None for most apps: files that loaded before load the same way, and some that
+didn't now load through another provider. Apps that caught a bare
+``Exception`` from ``SoundLoader.load()`` in strict mode still do; they can
+catch :class:`~kivy.core.audio_output.SoundLoadError` instead.
+
+*Stopping, unloading and changing source*
+
+Kivy 3.x.x gives every audio provider the same rules for stopping a sound,
+unloading it and changing its :attr:`~kivy.core.audio_output.Sound.source`. In
+Kivy 2.x.x each provider behaved differently.
+
+**Behavior Changes**
+
+The rules, for every provider:
+
+- :meth:`~kivy.core.audio_output.Sound.play` on a playing or paused sound
+  restarts it from the beginning: ``on_stop``, then ``on_play``. Use
+  :meth:`~kivy.core.audio_output.Sound.resume` to continue a paused sound.
+- :meth:`~kivy.core.audio_output.Sound.stop` on a stopped sound does nothing
+  and dispatches nothing.
+- :meth:`~kivy.core.audio_output.Sound.unload`, and setting
+  :attr:`~kivy.core.audio_output.Sound.source`, stop a playing or paused sound
+  with exactly one ``on_stop`` and leave ``state`` at ``'stop'``. On a stopped
+  sound they dispatch nothing.
+- After :meth:`~kivy.core.audio_output.Sound.unload`, no event arrives for the
+  old source, and the provider releases its native player at once rather than
+  when the sound is garbage collected.
+
+What changes, depending on the provider a Kivy 2.3.1 app used:
+
+- SDL2 (most 2.x apps, and all iOS and Android apps without ffpyplayer): no
+  change. SDL2's ``stop()`` already did nothing on a stopped sound, and its
+  ``play()`` stopped first.
+- GStreamer (``gstplayer``): ``unload()`` and ``source`` changes on a playing
+  sound now dispatch ``on_stop`` and set ``state`` to ``'stop'``; 2.3.1 did
+  neither. ``stop()`` on a stopped sound no longer dispatches ``on_stop``.
+- AVFoundation (``avplayer``): ``unload()`` and ``source`` changes no longer
+  dispatch ``on_stop`` when the sound was already stopped.
+- ffpyplayer: ``unload()`` now dispatches ``on_stop`` when the sound was
+  playing (2.3.1 set ``state`` without an event) and closes the player.
+  ``play()`` on a playing sound restarts it, instead of only dispatching
+  ``on_play``.
+
+**Migration Impact**
+
+Apps that relied on ``on_stop`` from ``unload()`` or from a ``source`` change
+on a stopped sound, or that reset their UI on ``on_stop`` when swapping
+sources, should check ``state`` or bind ``on_eos`` instead.
+
+*New audio provider on Windows: Media Foundation*
+
+Kivy 3.x.x adds a ``mediafoundation`` audio provider, built on Windows' own
+Media Foundation framework. In Kivy 2.x.x, m4a and aac files played on Windows
+only with GStreamer (``kivy_deps.gstreamer``) or ffpyplayer installed.
+
+**Behavior Changes**
+
+- m4a and aac play on Windows without GStreamer, with a plain
+  ``pip install kivy``. So do wma files and the audio of mp4, 3gp and 3g2
+  files.
+- ``sdl3`` still plays the formats it supports. ``mediafoundation`` is tried
+  after it and before ``gstplayer`` and ffpyplayer.
+- :attr:`~kivy.core.audio_output.Sound.pitch` changes the speed and keeps the
+  pitch, except for flac files. Changing it while a sound plays pauses the
+  sound for about 60 ms.
+- With :attr:`~kivy.core.audio_output.Sound.loop` on, compressed files pause
+  briefly at each restart (about 45 ms for AAC, 32 ms for mp3); wav and flac
+  loop without a gap.
+- Windows "N" and "KN" editions ship without Media Foundation unless the
+  Media Feature Pack is installed. There, Kivy skips this provider.
+
+**Migration Impact**
+
+Most apps need no changes. Apps that installed GStreamer or ffpyplayer only to
+play m4a or aac files on Windows can remove them. To keep using the previous
+provider, pass ``audio_output_provider='gstplayer'`` to
+:meth:`~kivy.core.audio_output.SoundLoader.load`, or select it before
+importing Kivy:
+
+.. code-block:: python
+
+    import os
+
+    os.environ['KIVY_AUDIO_OUTPUT'] = 'gstplayer'  # or 'ffpyplayer'
+    import kivy
+
+*Looping, pause and errors with the gstplayer audio provider*
+
+**Behavior Changes**
+
+- Looping sounds (``loop = True``) wrap inside GStreamer, with no gap for
+  WAV, Ogg (Vorbis and Opus) and FLAC files. MP3 and AAC (``.m4a``,
+  ``.aac``) files replay their encoder delay and padding at each wrap,
+  about 30 ms of silence for MP3 and 45 ms for AAC. In Kivy 2.x.x, the
+  provider restarted the sound after it ended, which left a gap. As with
+  ``sdl3``, ``on_play`` is dispatched once, and ``on_stop`` only when the
+  sound is stopped or ``loop`` is turned off and the sound reaches its end.
+- :attr:`~kivy.core.audio_output.Sound.pitch` works, and changes the speed
+  and the pitch together.
+- Loading a file GStreamer can't open or decode fails while loading, so
+  :meth:`~kivy.core.audio_output.SoundLoader.load` tries the next provider.
+  In Kivy 2.x.x the sound loaded, and the error was only logged once it
+  played.
+- :meth:`~kivy.core.audio_output.Sound.seek` is ignored on a stopped sound.
+
+**Migration Impact**
+
+Code that counted ``on_stop`` or ``on_play`` events to track loop passes
+needs another approach. Apps that loop MP3 or AAC files and need seamless
+loops should use WAV, Ogg or FLAC files.
+
+*Pause, looping and errors with the android audio provider*
+
+**Behavior Changes**
+
+- :meth:`~kivy.core.audio_output.Sound.stop` dispatches ``on_stop`` and sets
+  ``state`` to ``'stop'``, and the end of a sound dispatches ``on_eos`` then
+  ``on_stop`` on Kivy's thread. In Kivy 2.x.x, ``stop()`` dispatched nothing
+  and left ``state`` at ``'play'``, and the end dispatched ``on_stop`` from
+  Android's main thread.
+- :meth:`~kivy.core.audio_output.Sound.play` starts the sound from the
+  beginning; in Kivy 2.x.x it continued from the current position.
+  :meth:`~kivy.core.audio_output.Sound.pause` and
+  :meth:`~kivy.core.audio_output.Sound.resume` work.
+- Looping sounds (``loop = True``) use a second ``MediaPlayer`` that follows
+  the first, with no gap for WAV, FLAC, MP3, Ogg and ``.m4a`` files, about
+  3 ms for Opus and 40 ms for raw ``.aac``. In Kivy 2.x.x,
+  ``MediaPlayer.setLooping()`` left 0.2 to 0.3 s of silence at each wrap on a
+  Pixel 8a.
+- :attr:`~kivy.core.audio_output.Sound.pitch` works on Android 6 and later,
+  and changes the speed but keeps the pitch.
+- Loading a file Android can't open, or whose duration it can't tell, raises
+  :class:`~kivy.core.audio_output.SoundLoadError`, so
+  :meth:`~kivy.core.audio_output.SoundLoader.load` returns ``None``. In Kivy
+  2.x.x the ``JavaException`` from ``MediaPlayer.prepare()`` reached the
+  caller. Errors while a sound plays dispatch ``on_error``.
+
+**Migration Impact**
+
+Code that called ``play()`` to continue after ``stop()`` should use
+``pause()`` and ``resume()``. Code that caught ``JavaException`` from
+:meth:`~kivy.core.audio_output.SoundLoader.load` should check for ``None``.
+
+*Network audio streams on Windows play through Media Foundation*
+
+In Kivy 2.x.x an ``http`` or ``https`` URL played on Windows only with
+GStreamer or ffpyplayer installed, and
+:meth:`~kivy.core.audio_output.SoundLoader.load` waited for it to open.
+
+**Behavior Changes**
+
+- ``http`` and ``https`` URLs play through ``mediafoundation`` with a plain
+  ``pip install kivy``: audio files on a web server and internet radio.
+- :meth:`~kivy.core.audio_output.SoundLoader.load` returns at once. A URL
+  that can't be opened dispatches ``on_error`` instead of making ``load()``
+  return ``None``.
+- HLS (``.m3u8``) and DASH (``.mpd``) streams don't play through
+  ``mediafoundation``; ``on_error`` says so.
+
+**Migration Impact**
+
+Apps that check ``SoundLoader.load()`` for ``None`` to detect a bad URL
+should bind ``on_error``. Apps that play HLS or DASH on Windows install
+GStreamer and pass ``audio_output_provider='gstplayer'``.

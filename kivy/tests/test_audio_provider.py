@@ -195,6 +195,7 @@ class TestProviderOrder:
         assert PROVIDER_CONFIGS['audio_output'] == [
             ('sdl3', 'audio_sdl3'),
             ('avplayer', 'audio_avplayer'),
+            ('mediafoundation', 'audio_mediafoundation'),
             ('android', 'audio_android'),
             ('gstplayer', 'audio_gstplayer'),
             ('ffpyplayer', 'audio_ffpyplayer'),
@@ -256,8 +257,10 @@ class TestSDL3DecoderExtensions:
             'flac', 'mp3', 'oga', 'ogg', 'wav']
 
 
-def _fake_provider(name, extensions=("mp3", "ogg")):
+def _fake_provider(name, extensions=("mp3", "ogg"), schemes=None):
     """A provider that records construction instead of loading audio."""
+    if schemes is None:
+        schemes = ("content",) if name == "android" else ()
 
     class _FakeProvider:
         _provider_name = name
@@ -270,6 +273,10 @@ def _fake_provider(name, extensions=("mp3", "ogg")):
         @classmethod
         def extensions(cls):
             return extensions
+
+        @classmethod
+        def schemes(cls):
+            return schemes
 
     _FakeProvider.__name__ = "FakeProvider_" + name
     return _FakeProvider
