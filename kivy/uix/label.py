@@ -723,7 +723,7 @@ class Label(Widget):
     .. versionadded:: 2.2.0
 
     :attr:`font_direction` is a :class:`~kivy.properties.OptionProperty` and
-    defults to 'ltr'. '''
+    defaults to 'ltr'. '''
 
     font_size = NumericProperty('15sp')
     '''Font size of the text, in pixels.
@@ -1067,7 +1067,7 @@ class Label(Widget):
     Accepts a dict as option name with the value. Only applied when
     :attr:`markup` is true and text is shortened. All font options which work
     for :class:`Label` will work for :attr:`ellipsis_options`. Defaults for
-    the options not specified are taken from the surronding text.
+    the options not specified are taken from the surrounding text.
 
     .. code-block:: kv
 
