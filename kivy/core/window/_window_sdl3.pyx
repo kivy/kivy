@@ -1078,7 +1078,7 @@ cdef class _WindowSDL3Storage:
         if self.sdl_manages_egl_context:
             with nogil:
                 SDL_GL_SwapWindow(self.win)
-        else:
+        elif self.gl_backend_name == "angle":
             self.egl_angle_storage.swap_buffers()
 
         # Trigger ready event after first successful swap
