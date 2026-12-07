@@ -524,10 +524,12 @@ def format_bytes_to_human(size, precision=2):
     '''
     size = int(size)
     fmt = '%%1.%df %%s' % precision
-    for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
+    units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+    for unit in units[:-1]:
         if size < 1024.0:
             return fmt % (size, unit)
         size /= 1024.0
+    return fmt % (size, units[-1])
 
 
 def _get_platform():
