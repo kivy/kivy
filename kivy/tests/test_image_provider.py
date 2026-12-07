@@ -712,8 +712,8 @@ class TestZipLazyLoading:
 
         if platform == "macosx":
             pytest.skip(
-                "Context.reload() on live macOS WindowSDL fails in CI "
-                "(WindowSDL uses on_pre_resize instead of Context.reload)"
+                "get_context().reload() fails on macOS CI with "
+                "Shader: <fragment> failed to compile (gl:0), leaving t0.id == 0"
             )
 
         from kivy.core.image import Image as CoreImage
@@ -825,6 +825,60 @@ class TestZipLazyLoading:
         t2 = img.image.textures[2]
         assert t2 is not None
         assert img.image._data[2] is not None
+
+    def test_zip_sequence_corrupt_frame_out_of_order(
+        self, tmp_path, kivy_window
+    ):
+        """Out-of-order access to corrupt frame_2 loads and holds frame_1."""
+        from kivy.core.image import Image as CoreImage
+
+        test_image = Path(__file__).parent / "test_button.png"
+        zip_path = tmp_path / "corrupt_ooo.zip"
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            zf.write(test_image, "frame_0.png")
+            zf.write(test_image, "frame_1.png")
+            zf.writestr("frame_2.png", b"not a valid png")
+
+        img = CoreImage(
+            str(zip_path), anim_delay=-1, nocache=True, keep_data=False
+        )
+        t2 = img.image.textures[2]
+        t1 = img.image.textures[1]
+        assert t2 is t1
+
+    def test_zip_sequence_keep_data_when_texture_cached(
+        self, multi_frame_zip_path, kivy_window
+    ):
+        """keep_data=True fills _data[2] even when kv.texture already has it."""
+        from kivy.core.image import ImageLoader
+
+        a = ImageLoader.load(multi_frame_zip_path, keep_data=False)
+        _ = a.textures[2]
+
+        b = ImageLoader.load(multi_frame_zip_path, keep_data=True)
+        _ = b.textures[2]
+        assert b._data[2] is not None
+
+    def test_zip_sequence_eager_corrupt_frame_keep_data_false(
+        self, tmp_path, kivy_window
+    ):
+        """Eager mode with corrupt frame and keep_data=False keeps pixels."""
+        from kivy.core.image import ImageLoader
+
+        test_image = Path(__file__).parent / "test_button.png"
+        zip_path = tmp_path / "eager_corrupt.zip"
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            zf.write(test_image, "frame_0.png")
+            zf.writestr("frame_1.png", b"not a valid png")
+            zf.write(test_image, "frame_2.png")
+
+        img = ImageLoader.load(
+            str(zip_path), nocache=True, keep_data=False, _lazy=False
+        )
+        assert img._data[1] is not img._data[0]
+        textures = img.textures
+        assert len(textures) == 3
+        assert textures[1].pixels == textures[0].pixels
 
 
 if __name__ == '__main__':

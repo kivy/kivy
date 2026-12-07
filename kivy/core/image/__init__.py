@@ -588,6 +588,21 @@ def _is_ignored_zip_entry(zfilename):
     return not name or name.startswith('.')
 
 
+def _copy_imagedata(src):
+    w, h, data, rowlength = src.mipmaps[0]
+    copy = ImageData(
+        w, h, src.fmt, data,
+        source=src.source,
+        flip_vertical=src.flip_vertical,
+        source_image=src.source_image,
+        rowlength=rowlength,
+    )
+    for level, (mw, mh, mdata, mrowlen) in src.mipmaps.items():
+        if level != 0:
+            copy.add_mipmap(level, mw, mh, mdata, mrowlen)
+    return copy
+
+
 def _decode_zip_entry(zfile, zfilename, archive_name, image_provider=None,
                       raise_value_error=True, **kwargs):
     try:
@@ -662,12 +677,10 @@ class _LazyZipTextures(Sequence):
         texture = self._loader._get_texture(
             index, partial(self._load_imagedata, index))
         if texture is None:
-            for prev in range(index - 1, -1, -1):
-                if self._textures[prev] is not None:
-                    texture = self._textures[prev]
-                    break
-            else:
-                texture = self[0]
+            texture = self[index - 1]
+        elif (self._loader.keep_data and
+                self._loader._data[index] is None):
+            self._load_imagedata(index)
         self._textures[index] = texture
 
         if self._zip is not None and all(t is not None for t in self._textures):
@@ -780,7 +793,8 @@ class ImageLoader(object):
                     **kwargs
                 )
                 image_data.append(
-                    im._data[0] if im is not None else image_data[-1]
+                    im._data[0] if im is not None
+                    else _copy_imagedata(image_data[-1])
                 )
             z.close()
             image._data = image_data

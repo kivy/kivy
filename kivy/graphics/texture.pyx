@@ -1114,13 +1114,15 @@ cdef class Texture:
                 return
 
             mipmap = 0 if mipmap == '0' else 1
-            if count == '0':
-                if proto == 'zip':
+            if proto == 'zip':
+                if filename not in self._sequenced_textures:
                     from kivy.core.image import ImageLoader
                     image = ImageLoader.load(
                         filename, nocache=True, mipmap=mipmap)
                     self._sequenced_textures[filename] = image.textures
-                elif filename.endswith('.gif'):
+                texture = self._sequenced_textures[filename][int(count)]
+            elif count == '0':
+                if filename.endswith('.gif'):
                     from kivy.core.image import ImageLoader
                     image = ImageLoader.load(filename, nocache=True, mipmap=mipmap)
 
@@ -1135,16 +1137,8 @@ cdef class Texture:
                     image = Image(filename, nocache=True, mipmap=mipmap)
                 texture = image.texture
             else:
-                if proto == 'zip':
-                    if filename not in self._sequenced_textures:
-                        from kivy.core.image import ImageLoader
-                        image = ImageLoader.load(
-                            filename, nocache=True, mipmap=mipmap)
-                        self._sequenced_textures[filename] = image.textures
-                    texture = self._sequenced_textures[filename][int(count)]
-                else:
-                    item_no = int(count) - 1
-                    texture = self._sequenced_textures[filename][item_no]
+                item_no = int(count) - 1
+                texture = self._sequenced_textures[filename][item_no]
 
 
         self._reload_propagate(texture)
