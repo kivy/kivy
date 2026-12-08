@@ -681,6 +681,10 @@ class TestZipLazyLoading:
         assert Cache.get("kv.texture", f"{zip_path}|0|1") is None
 
         # Second pass should not retry or emit another warning
+        zip_warns = [
+            w for w in warnings if "Unable to load image<frame_1.png>" in w
+        ]
+        assert len(zip_warns) == 1
         warn_count = sum("frame_1.png" in w for w in warnings)
         assert warn_count >= 1
         assert img.image.textures[1] is t0
@@ -879,6 +883,19 @@ class TestZipLazyLoading:
         textures = img.textures
         assert len(textures) == 3
         assert textures[1].pixels == textures[0].pixels
+
+    def test_zip_sequence_closes_without_frame_zero(
+        self, multi_frame_zip_path, kivy_window
+    ):
+        """Archive closes once frames 1..N-1 are shown even without frame 0."""
+        from kivy.core.image import Image as CoreImage
+
+        img = CoreImage(
+            multi_frame_zip_path, anim_delay=-1, nocache=True, keep_data=False
+        )
+        assert img.image.textures[1] is not None
+        assert img.image.textures[2] is not None
+        assert img.image.textures._zip is None
 
 
 if __name__ == '__main__':

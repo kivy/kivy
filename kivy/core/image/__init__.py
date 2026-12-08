@@ -608,7 +608,7 @@ def _decode_zip_entry(zfile, zfilename, archive_name, image_provider=None,
     try:
         tmpfile = BytesIO(zfile.read(zfilename))
         ext = zfilename.split('.')[-1].lower()
-        return ImageLoader._load_single(
+        im = ImageLoader._load_single(
             zfilename, ext,
             image_provider=image_provider,
             rawdata=tmpfile,
@@ -616,6 +616,8 @@ def _decode_zip_entry(zfile, zfilename, archive_name, image_provider=None,
             require_memory=True,
             **kwargs
         )
+        if im is not None:
+            return im
     except ValueError:
         if raise_value_error:
             raise
@@ -683,7 +685,8 @@ class _LazyZipTextures(Sequence):
             self._load_imagedata(index)
         self._textures[index] = texture
 
-        if self._zip is not None and all(t is not None for t in self._textures):
+        if (self._zip is not None and
+                all(t is not None for t in self._textures[1:])):
             self._zip.close()
             self._zip = None
 
