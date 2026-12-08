@@ -41,15 +41,12 @@ EXTENSIONS = ('wav', 'flac', 'mp3', 'ogg', 'opus', 'aiff', 'm4a', 'aac', 'caf')
 # match is marked xfail(strict=True), so a fix fails the run until its
 # entry is removed. Each provider's contract work removes its entries.
 _KNOWN_FAILURES = {
-    # No on_eos, pause, SoundLoadError or on_error yet, and loop and
-    # restarting aren't implemented.
+    # No on_eos, pause, SoundLoadError or on_error yet.
     ('avplayer', '*', '*', 'test_play_to_end'),
-    ('avplayer', '*', '*', 'test_loop'),
     ('avplayer', '*', '*', 'test_pause'),
     ('avplayer', '*', '*', 'test_seek_paused'),
     ('avplayer', '*', '*', 'test_notaudio'),
     ('avplayer', '*', '*', 'test_source_notaudio'),
-    ('avplayer', '*', '*', 'test_restart'),
     ('avplayer', '*', '*', 'test_restart_from_pause'),
     ('avplayer', '*', '*', 'test_damaged'),
     # AVAudioPlayer accepts random bytes that contain a false MP3 frame
