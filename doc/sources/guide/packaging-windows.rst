@@ -66,7 +66,7 @@ to the examples as ``examples-path``. The touchtracer example is in
    the exe. Open the spec file with your favorite editor and add these lines
    at the beginning of the spec (assuming sdl3 is used, the default now)::
 
-    from kivy_deps import sdl3, glew
+    from kivy_deps import sdl3
 
    Then, find ``COLLECT()`` and add the data for touchtracer
    (`touchtracer.kv`, `particle.png`, ...): Change the line to add a ``Tree()``
@@ -76,14 +76,14 @@ to the examples as ``examples-path``. The touchtracer example is in
 
    To add the dependencies, before the first keyword argument in COLLECT add a
    Tree object for every path of the dependencies. E.g.
-   ``*[Tree(p) for p in (sdl3.dep_bins + glew.dep_bins)]`` so it'll look
+   ``*[Tree(p) for p in sdl3.dep_bins]`` so it'll look
    something like::
 
     coll = COLLECT(exe, Tree('examples-path\\demo\\touchtracer\\'),
                    a.binaries,
                    a.zipfiles,
                    a.datas,
-                   *[Tree(p) for p in (sdl3.dep_bins + glew.dep_bins)],
+                   *[Tree(p) for p in sdl3.dep_bins],
                    strip=False,
                    upx=True,
                    name='touchtracer')
@@ -108,7 +108,7 @@ Next, we will modify the example above to package the **touchtracer** example pr
           a.binaries,
           a.zipfiles,
           a.datas,
-          *[Tree(p) for p in (sdl3.dep_bins + glew.dep_bins)],
+          *[Tree(p) for p in sdl3.dep_bins],
           upx=True,
           name='touchtracer')
 
@@ -250,7 +250,7 @@ Alternate installations
 -----------------------
 
 The previous examples used e.g.
-``*[Tree(p) for p in (sdl3.dep_bins + glew.dep_bins)],``
+``*[Tree(p) for p in sdl3.dep_bins],``
 to make PyInstaller add all the dlls used by these dependencies. If kivy
 was not installed using the wheels method these commands will not work and e.g.
 ``kivy_deps.sdl3`` will fail to import. Instead, one must find the location

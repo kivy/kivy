@@ -1442,6 +1442,41 @@ result, build each transformation from a new
 result of ``Matrix().translate(x, y, 0).rotate(angle, 0, 0, 1)`` is
 ``Matrix().translate(x, y, 0).multiply(Matrix().rotate(angle, 0, 0, 1))``.
 
+=================
+OpenGL on Windows
+=================
+
+*The glew GL backend is removed; sdl3 is the default*
+
+Kivy 2.x.x drew on Windows through GLEW by default: the ``glew`` GL backend,
+from ``kivy_deps.glew``. Kivy 3.x.x removes it. SDL3, which already runs the
+window, loads OpenGL instead, through the ``sdl3`` backend, now the default on
+Windows. ``angle_sdl3`` stays available for machines whose OpenGL driver is
+missing or older than 2.0.
+
+**Behavior Changes**
+
+- ``sdl3`` is the default GL backend on Windows. It uses the same graphics
+  driver as ``glew`` did, and renders the same.
+- ``KIVY_GL_BACKEND=glew`` logs a warning and uses the default backend.
+- ``kivy_deps.glew`` and ``kivy_deps.glew_dev`` are no longer installed with
+  Kivy or needed to build it, and the ``glew`` selector (``kivy[glew]``) is
+  gone. If ``kivy_deps.glew`` is still installed, Kivy no longer imports it
+  and logs a warning at startup.
+
+**Migration Impact**
+
+Most apps need no changes. Apps that set ``KIVY_GL_BACKEND=glew`` can remove
+it, or set it to ``sdl3``. Remove the old packages with
+``python -m pip uninstall kivy_deps.glew kivy_deps.glew_dev``. In PyInstaller
+spec files, import only ``sdl3`` from ``kivy_deps`` and drop
+``glew.dep_bins`` from the ``Tree()`` list (see :ref:`packaging-win`).
+Cython extensions built against Kivy's headers on Windows no longer need the
+GLEW headers.
+
+See :mod:`kivy.graphics.cgl` for the GL backends.
+
+
 =====
 Video
 =====
@@ -1499,8 +1534,8 @@ installed by the ``media`` or ``full`` selector) or ffpyplayer.
 
 - Video plays with a plain ``pip install kivy``. No extra package is needed.
 - Decoded frames go straight from the GPU decoder into an OpenGL texture,
-  with no copy through the CPU, on every Windows GL backend (``glew``,
-  ``sdl3`` and ``angle_sdl3``). If the graphics driver can't share textures
+  with no copy through the CPU, on both Windows GL backends (``sdl3``
+  and ``angle_sdl3``). If the graphics driver can't share textures
   that way, the provider copies each frame through the CPU instead, and
   playback still works.
 - Which formats play depends on the decoders installed in Windows, not on
