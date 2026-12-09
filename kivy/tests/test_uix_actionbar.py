@@ -132,7 +132,7 @@ class ActionBarTestCase(GraphicUnitTest):
         self.assertIs(separator.parent, view)
 
         view.width = 1
-        view.width = 2  # still narrow; this pass raised WidgetException (#8738)
+        view.width = 2  # still narrow; raised WidgetException (#8738)
 
         overflow = view.overflow_group
         self.assertIs(overflow.parent, view)
