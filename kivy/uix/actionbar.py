@@ -738,6 +738,10 @@ class ActionView(BoxLayout):
         for group in hidden_groups:
             extend_hidden(group.list_action_item)
 
+        hidden_items = [
+            item for item in hidden_items
+            if not isinstance(item, ActionSeparator)
+        ]
         overflow_group = self.overflow_group
 
         if hidden_items != []:
@@ -749,6 +753,8 @@ class ActionView(BoxLayout):
             overflow_group.show_group()
             if not self.overflow_group.parent:
                 super_add(overflow_group)
+        else:
+            overflow_group.show_default_items(self)
 
     def on_width(self, width, *args):
         # determine the layout to use
