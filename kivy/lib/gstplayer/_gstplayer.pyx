@@ -95,6 +95,8 @@ cdef extern from "_gst_loader.h" nogil:
     const char *kgst_loaded_path()
     int kgst_gl_current(void **ctx, void **dpy)
     int kgst_wgl_make_current(void *dc, void *ctx)
+    void kgst_refuse_hw_decoders(kGstElement *playbin)
+    int kgst_is_hw_decoder(kGstElement *element)
     int KGST_LIB_GSTPBUTILS
     int KGST_LIB_GSTGL
     int KGST_GLP_NONE
@@ -130,6 +132,7 @@ cdef extern from "_gst_loader.h" nogil:
     kgboolean gst_element_query_position "kgst_api.gst_element_query_position"(kGstElement *element, int format, int64_t *cur)
     kgboolean gst_element_query_duration "kgst_api.gst_element_query_duration"(kGstElement *element, int format, int64_t *duration)
     kgboolean gst_element_seek_simple "kgst_api.gst_element_seek_simple"(kGstElement *element, int format, int flags, int64_t pos)
+    kgboolean gst_element_seek "kgst_api.gst_element_seek"(kGstElement *element, double rate, int format, int flags, int start_type, int64_t start, int stop_type, int64_t stop)
     void gst_element_set_context "kgst_api.gst_element_set_context"(kGstElement *element, kGstContext *context)
     kGstPad *gst_element_get_static_pad "kgst_api.gst_element_get_static_pad"(kGstElement *element, const char *name)
     kGstCaps *gst_pad_get_current_caps "kgst_api.gst_pad_get_current_caps"(kGstPad *pad)
@@ -222,6 +225,7 @@ cdef unsigned int MSG_BUFFERING = 1 << 5
 cdef unsigned int MSG_STATE_CHANGED = 1 << 6
 cdef unsigned int MSG_CLOCK_LOST = 1 << 10
 cdef unsigned int MSG_ELEMENT = 1 << 15
+cdef unsigned int MSG_SEGMENT_DONE = 1 << 17
 cdef unsigned int MSG_DURATION_CHANGED = 1 << 18
 cdef unsigned int MSG_LATENCY = 1 << 19
 cdef unsigned int MSG_ASYNC_DONE = 1 << 21
@@ -232,7 +236,10 @@ cdef int MAP_GL = (1 << 16) << 1
 cdef int SEEK_FLUSH = 1 << 0
 cdef int SEEK_ACCURATE = 1 << 1
 cdef int SEEK_KEY_UNIT = 1 << 2
+cdef int SEEK_SEGMENT = 1 << 3
 cdef int SEEK_SNAP_BEFORE = 1 << 5
+cdef int SEEK_TYPE_NONE = 0
+cdef int SEEK_TYPE_SET = 1
 
 cdef unsigned int PLAY_VIDEO = 1 << 0
 cdef unsigned int PLAY_AUDIO = 1 << 1
@@ -618,7 +625,12 @@ cdef class GstPlayer:
         `audio`: bool
             Decode and play audio.
         `force_sw_decoders`: bool
-            Set ``playbin3``'s ``force-sw-decoders`` flag.
+            Never use a hardware decoder. ``playbin3`` ignores its own
+            ``force-sw-decoders`` flag (GStreamer 1.22 to 1.28), so each
+            hardware decoder decodebin3 tries is made to refuse the
+            stream and the next decoder is tried (see
+            ``_gst_loader.h``). With no software decoder for the format,
+            the stream fails with a missing-plugin error.
         `gl`: :class:`GLShare`
             Required for the ``'gl'`` sink.
         `flip`: bool
@@ -720,7 +732,10 @@ cdef class GstPlayer:
         if self.audio:
             flags |= PLAY_AUDIO
         if self.force_sw_decoders:
+            # Set for a GStreamer that one day honours it; the probe does
+            # the work today.
             flags |= PLAY_FORCE_SW_DECODERS
+            kgst_refuse_hw_decoders(self.pipeline)
         g_object_set(self.pipeline, b'flags', flags, NULL)
 
         if self.sink is not None:
@@ -766,6 +781,7 @@ cdef class GstPlayer:
         * ``('warning', message, source)``
         * ``('eos',)``, ``('async-done',)``, ``('duration-changed',)``,
           ``('clock-lost',)``
+        * ``('segment-done',)``: the end of a :meth:`segment_seek` range
         * ``('buffering', percent)``
         * ``('missing-plugin', description)``
         * ``('state', old, new)`` for the pipeline itself
@@ -791,6 +807,8 @@ cdef class GstPlayer:
                 out.append(self._warning_tuple(m))
             elif t == MSG_EOS:
                 out.append(('eos',))
+            elif t == MSG_SEGMENT_DONE:
+                out.append(('segment-done',))
             elif t == MSG_BUFFERING:
                 out.append(('buffering', self._buffering_percent(m)))
             elif t == MSG_ASYNC_DONE:
@@ -1057,13 +1075,32 @@ cdef class GstPlayer:
             self.pipeline, GST_FORMAT_TIME, flags,
             <int64_t>(max(0.0, seconds) * GST_SECOND)))
 
+    def segment_seek(self, double start=0.0, double rate=1.0,
+                     bint flush=True, bint segment=True):
+        '''An accurate seek from `start` to the end at `rate`, which changes
+        the speed and the pitch with it. With `segment`, the end posts
+        ``('segment-done',)`` instead of EOS; a non-flushing segment seek
+        back to 0 then loops without draining the pipeline. Returns whether
+        GStreamer accepted it.'''
+        cdef int flags = SEEK_ACCURATE
+        if self.pipeline == NULL:
+            return False
+        if flush:
+            flags |= SEEK_FLUSH
+        if segment:
+            flags |= SEEK_SEGMENT
+        return bool(gst_element_seek(
+            self.pipeline, rate, GST_FORMAT_TIME, flags, SEEK_TYPE_SET,
+            <int64_t>(max(0.0, start) * GST_SECOND), SEEK_TYPE_NONE, -1))
+
     def set_volume(self, double volume):
         if self.pipeline != NULL:
             g_object_set(self.pipeline, b'volume', volume, NULL)
 
     def describe(self):
         '''What GStreamer chose: ``{'decoder', 'decoder_caps',
-        'glupload_caps'}`` (None where not found). For logs.'''
+        'decoder_hardware', 'glupload_caps'}`` (None where not found).
+        For logs.'''
         cdef kGstIterator *it
         cdef kGValue v
         cdef kGstElement *el
@@ -1071,7 +1108,8 @@ cdef class GstPlayer:
         cdef const char *klass
         cdef kGstPad *pad
         cdef kGstCaps *caps
-        info = {'decoder': None, 'decoder_caps': None, 'glupload_caps': None}
+        info = {'decoder': None, 'decoder_caps': None,
+                'decoder_hardware': None, 'glupload_caps': None}
         if self.pipeline == NULL:
             return info
         it = gst_bin_iterate_recurse(self.pipeline)
@@ -1090,6 +1128,7 @@ cdef class GstPlayer:
                 if b'Decoder' in kl and b'Video' in kl:
                     info['decoder'] = name
                     info['decoder_caps'] = _pad_caps(el, b'src')
+                    info['decoder_hardware'] = bool(kgst_is_hw_decoder(el))
                 elif name == 'glupload':
                     info['glupload_caps'] = _pad_caps(el, b'sink')
             g_value_unset(&v)

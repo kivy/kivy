@@ -46,9 +46,16 @@ display size: the texture's size is the size to show the video at.
 
 * ``render``: ``'auto'`` (default), ``'gl'``, ``'nv12'`` or ``'rgba'``.
   ``'gl'`` falls back to ``'nv12'`` when sharing fails.
-* ``force_sw_decoders``: ``True`` to never use hardware decoders.
+* ``force_sw_decoders``: ``True`` to never use hardware decoders, for
+  example to work around a driver bug. A format with no software decoder
+  installed then fails with ``missing GStreamer plugin``. ``playbin3``
+  ignores its own ``force-sw-decoders`` flag, so Kivy makes each hardware
+  decoder refuse the stream instead.
 
 Unknown keys are logged once and ignored.
+
+**Live streams** (RTSP, UDP) can't be seeked: ``seek()`` does nothing,
+``stop()`` pauses them, and ``play()`` resumes at the live edge.
 
 **Errors.** A file or stream GStreamer can't play stops playback and fires
 ``on_error`` once, with GStreamer's reason, or ``missing GStreamer plugin:
@@ -73,7 +80,8 @@ from kivy.lib.gstplayer._policy import (
     BusError, HARDWARE_DECODER_PREFIXES, RENDER_PATHS, SeekQueue,
     cpu_frames_cheaper_on_nv12,
     display_size, error_text,
-    orientation_corners, reorient_tex_coords, yuv_conversion)
+    orientation_corners, reorient_tex_coords, runtime_known_issue,
+    yuv_conversion)
 from kivy.clock import Clock
 from kivy.core.video import VideoBase
 from kivy.graphics import BindTexture, Fbo, Rectangle
@@ -83,6 +91,8 @@ from kivy.logger import Logger
 _version, _library, _source = get_runtime_info()
 Logger.info('VideoGstplayer: GStreamer {} from {} ({})'.format(
     '.'.join(map(str, _version[:3])), _source, _library))
+if _known_issue := runtime_known_issue(_version):
+    Logger.warning('VideoGstplayer: ' + _known_issue)
 
 # Initialize now, in the background, rather than on the first load(): this
 # module is imported when the app selects its video provider, so the
@@ -347,6 +357,14 @@ class VideoGstplayer(VideoBase):
         # already on the bus and _update() reports it.
 
     def _request_seek(self, seconds, accurate):
+        if self._live:
+            # A live source (RTSP, UDP) has no earlier position to go to:
+            # stop() just pauses it and play() resumes at the live edge.
+            # A flushing seek would also restart decoding mid-GOP, which
+            # v4l2slh265dec before GStreamer 1.26.10 (Raspberry Pi OS)
+            # can't survive: it crashes when the first frame's references
+            # are missing (raspberrypi/linux#7612, gstreamer!10421).
+            return
         target = self._seeks.request((seconds, accurate), time.monotonic(),
                                      ready=self._prerolled)
         if target is not None:

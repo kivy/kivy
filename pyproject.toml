@@ -63,6 +63,7 @@ dependencies = [
     'kivy_deps.sdl3~=0.1.0; sys_platform == "win32"',
     'kivy_deps.glew~=0.3.1; sys_platform == "win32"',
     'pypiwin32; sys_platform == "win32"',
+    'rubicon-objc>=0.5; sys_platform == "darwin" or sys_platform == "ios"',
 ]
 
 [project.urls]
@@ -101,30 +102,30 @@ base = ["pillow>=13,<14"]
 # needed by most HLS streams, and MPEG-PS, for .mpg files, among them); it is
 # only installed on request.
 gstreamer = [
-    'gstreamer-libs==1.28.7; sys_platform == "win32"',
-    'gstreamer-plugins==1.28.7; sys_platform == "win32"',
-    'gstreamer-plugins-libs==1.28.7; sys_platform == "win32"',
-    'gstreamer-ext-runtime==1.28.7; sys_platform == "win32"',
+    'gstreamer-libs==1.28.9; sys_platform == "win32"',
+    'gstreamer-plugins==1.28.9; sys_platform == "win32"',
+    'gstreamer-plugins-libs==1.28.9; sys_platform == "win32"',
+    'gstreamer-ext-runtime==1.28.9; sys_platform == "win32"',
 ]
 gstreamer-restricted = [
-    'gstreamer-libs==1.28.7; sys_platform == "win32"',
-    'gstreamer-plugins==1.28.7; sys_platform == "win32"',
-    'gstreamer-plugins-libs==1.28.7; sys_platform == "win32"',
-    'gstreamer-ext-runtime==1.28.7; sys_platform == "win32"',
-    'gstreamer-plugins-restricted==1.28.7; sys_platform == "win32"',
+    'gstreamer-libs==1.28.9; sys_platform == "win32"',
+    'gstreamer-plugins==1.28.9; sys_platform == "win32"',
+    'gstreamer-plugins-libs==1.28.9; sys_platform == "win32"',
+    'gstreamer-ext-runtime==1.28.9; sys_platform == "win32"',
+    'gstreamer-plugins-restricted==1.28.9; sys_platform == "win32"',
 ]
 media = [
-    'gstreamer-libs==1.28.7; sys_platform == "win32"',
-    'gstreamer-plugins==1.28.7; sys_platform == "win32"',
-    'gstreamer-plugins-libs==1.28.7; sys_platform == "win32"',
-    'gstreamer-ext-runtime==1.28.7; sys_platform == "win32"',
+    'gstreamer-libs==1.28.9; sys_platform == "win32"',
+    'gstreamer-plugins==1.28.9; sys_platform == "win32"',
+    'gstreamer-plugins-libs==1.28.9; sys_platform == "win32"',
+    'gstreamer-ext-runtime==1.28.9; sys_platform == "win32"',
 ]
 full = [
     "pillow>=13,<14",
-    'gstreamer-libs==1.28.7; sys_platform == "win32"',
-    'gstreamer-plugins==1.28.7; sys_platform == "win32"',
-    'gstreamer-plugins-libs==1.28.7; sys_platform == "win32"',
-    'gstreamer-ext-runtime==1.28.7; sys_platform == "win32"',
+    'gstreamer-libs==1.28.9; sys_platform == "win32"',
+    'gstreamer-plugins==1.28.9; sys_platform == "win32"',
+    'gstreamer-plugins-libs==1.28.9; sys_platform == "win32"',
+    'gstreamer-ext-runtime==1.28.9; sys_platform == "win32"',
 ]
 angle = ['kivy_deps.angle~=0.5.0; sys_platform == "win32"']
 glew = ['kivy_deps.glew~=0.3.1; sys_platform == "win32"']

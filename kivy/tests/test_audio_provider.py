@@ -186,8 +186,80 @@ class TestInvalidProviderHandling:
             SoundLoader.load(fake_file, audio_output_provider=provider)
 
 
-def _fake_provider(name, extensions=("mp3", "ogg")):
+class TestProviderOrder:
+    """sdl3 first, then the platform's provider, then gstplayer."""
+
+    def test_provider_configs_order(self):
+        from kivy.core import PROVIDER_CONFIGS
+
+        assert PROVIDER_CONFIGS['audio_output'] == [
+            ('sdl3', 'audio_sdl3'),
+            ('avplayer', 'audio_avplayer'),
+            ('mediafoundation', 'audio_mediafoundation'),
+            ('android', 'audio_android'),
+            ('gstplayer', 'audio_gstplayer'),
+        ]
+
+    def test_registration_follows_kivy_options(self, monkeypatch):
+        import types
+        import kivy
+        import kivy.core
+        from kivy.core import PROVIDER_CONFIGS
+
+        imported = []
+
+        def fake_import(name, *args, **kwargs):
+            imported.append(name.rsplit('.', 1)[-1])
+
+        monkeypatch.setattr(kivy.core, 'importlib',
+                            types.SimpleNamespace(__import__=fake_import))
+        monkeypatch.delenv('KIVY_DOC', raising=False)
+        configs = PROVIDER_CONFIGS['audio_output']
+        monkeypatch.setitem(kivy.kivy_options, 'audio_output',
+                            tuple(name for name, _ in configs))
+
+        kivy.core.core_register_libs('audio_output', list(reversed(configs)))
+
+        assert imported == [module for _, module in configs]
+
+
+class TestSDL3DecoderExtensions:
+
+    @pytest.fixture
+    def sdl3(self):
+        return pytest.importorskip('kivy.core.audio_output.audio_sdl3')
+
+    def test_every_decoder_is_mapped(self, sdl3):
+        names = ['WAV', 'VORBIS', 'STBVORBIS', 'OPUS', 'FLAC', 'DRFLAC',
+                 'MPG123', 'DRMP3', 'AIFF', 'AU', 'VOC', 'WAVPACK', 'XMP',
+                 'GME']
+        assert set(sdl3.DECODER_EXTENSIONS) == set(names)
+        for name in names:
+            assert sdl3.decoder_extensions([name], 3002004), name
+
+    def test_midi_and_generators_are_not_mapped(self, sdl3):
+        names = ['TIMIDITY', 'FLUIDSYNTH', 'SINEWAVE', 'RAW']
+        assert sdl3.decoder_extensions(names, 3002004) == []
+        assert not set(names) & set(sdl3.DECODER_EXTENSIONS)
+        for ext in ('mid', 'midi'):
+            assert not any(ext in exts
+                           for exts in sdl3.DECODER_EXTENSIONS.values())
+
+    def test_aiff_needs_mixer_3_2_2(self, sdl3):
+        assert sdl3.decoder_extensions(['AIFF'], 3002000) == []
+        assert sdl3.decoder_extensions(['AIFF'], 3002001) == []
+        assert sdl3.decoder_extensions(['AIFF'], 3002002) == ['aif', 'aiff']
+
+    def test_apple_build(self, sdl3):
+        names = ['WAV', 'STBVORBIS', 'DRFLAC', 'DRMP3', 'SINEWAVE', 'RAW']
+        assert sdl3.decoder_extensions(names, 3002004) == [
+            'flac', 'mp3', 'oga', 'ogg', 'wav']
+
+
+def _fake_provider(name, extensions=("mp3", "ogg"), schemes=None):
     """A provider that records construction instead of loading audio."""
+    if schemes is None:
+        schemes = ("content",) if name == "android" else ()
 
     class _FakeProvider:
         _provider_name = name
@@ -200,6 +272,10 @@ def _fake_provider(name, extensions=("mp3", "ogg")):
         @classmethod
         def extensions(cls):
             return extensions
+
+        @classmethod
+        def schemes(cls):
+            return schemes
 
     _FakeProvider.__name__ = "FakeProvider_" + name
     return _FakeProvider

@@ -12,7 +12,7 @@ MANYLINUX__SDL3_IMAGE__URL="https://github.com/libsdl-org/SDL_image/releases/dow
 MANYLINUX__SDL3_IMAGE__FOLDER="SDL3_image-$MANYLINUX__SDL3_IMAGE__VERSION"
 
 # manylinux SDL3_mixer
-MANYLINUX__SDL3_MIXER__VERSION="3.2.0"
+MANYLINUX__SDL3_MIXER__VERSION="3.2.4"
 MANYLINUX__SDL3_MIXER__URL="https://github.com/libsdl-org/SDL_mixer/releases/download/release-$MANYLINUX__SDL3_MIXER__VERSION/SDL3_mixer-$MANYLINUX__SDL3_MIXER__VERSION.tar.gz"
 MANYLINUX__SDL3_MIXER__FOLDER="SDL3_mixer-$MANYLINUX__SDL3_MIXER__VERSION"
 
@@ -108,6 +108,10 @@ pushd $MANYLINUX__SDL3_MIXER__FOLDER
     -DCMAKE_INSTALL_PREFIX="../../dist"
     -DSDLMIXER_VENDORED="ON"
     -DSDLMIXER_MP3_MPG123="OFF"
+    # libFLAC drops the last block (about 85 ms) of a FLAC file; dr_flac
+    # plays it whole.
+    -DSDLMIXER_FLAC_LIBFLAC="OFF"
+    -DSDLMIXER_FLAC_DRFLAC="ON"
     -GNinja
   )
 

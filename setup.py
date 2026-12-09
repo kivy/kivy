@@ -1531,6 +1531,16 @@ if c_options['use_mediafoundation']:
     }, gl_flags)
     sources['core/video/video_mediafoundation.pyx'] = merge(
         base_flags, mf_flags)
+    # Same separate-translation-unit rule as the video provider above;
+    # audio-only, so no Direct3D or GL.
+    sources['core/audio_output/audio_mediafoundation.pyx'] = merge(
+        base_flags, {
+            'libraries': ['mfplat', 'mf', 'mfuuid', 'ole32', 'oleaut32'],
+            'depends': [
+                'core/audio_output/audio_mediafoundation_implem.h',
+                'core/audio_output/audio_mediafoundation_implem.cpp',
+            ],
+        })
 
 
 if c_options["use_angle_gl_backend"]:

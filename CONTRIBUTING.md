@@ -157,7 +157,7 @@ To raise the issue:
 [python-for-android](https://github.com/kivy/python-for-android/issues/),
 [kivy-ios](https://github.com/kivy/kivy-ios/issues/),
 etc.
-2. Set the title of your issue - use it to describe the problem succintly.
+2. Set the title of your issue - use it to describe the problem succinctly.
 3. Explain exactly what to do to reproduce the issue and paste the link of the
    output posted on [GitHub's gist](http://gist.github.com/).
 4. Use the Preview tab to check how it looks - if you've pasted logs straight in
@@ -210,7 +210,7 @@ code history (you can opt out if you don't want that).
   The checker used is [pre-commit](https://pre-commit.com/). If you need to
   skip a particular check see its
   [documentation](https://pre-commit.com/#temporarily-disabling-hooks),
-  but, in summmary, on Linux, putting `SKIP=hookname` in front of `git commit`
+  but, in summary, on Linux, putting `SKIP=hookname` in front of `git commit`
   will skip that hook. The name of the offending hook is shown when it fails.
 
 ### Performance
@@ -418,7 +418,7 @@ These instructions are specific to the Kivy framework (i.e. kivy/kivy in GitHub)
 
 Tests are located in the `kivy/tests` folder. If you find a bug in Kivy, a good
 thing to do is to write a minimal case showing the issue and to ask on the
-support chnnels if the behaviour shown is intended or a real bug. If you
+support channels if the behaviour shown is intended or a real bug. If you
 contribute your code as a
 [unittest](https://docs.python.org/3/library/unittest.html), it will prevent the
 bug from coming back unnoticed in the future (a "regression"), and will

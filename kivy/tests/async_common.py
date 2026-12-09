@@ -317,7 +317,7 @@ class UnitKivyApp(object):
 
         When ``widget`` and/or ``target_widget`` are specified, ``widget_loc``
         and ``target_widget_loc``, respectively, indicate where on the widget
-        the drag starts/ends. It is a a tuple with property names of the widget
+        the drag starts/ends. It is a tuple with property names of the widget
         to loop up to get the value. The default is
         ``('center_x', 'center_y')`` so the drag would start/end in the
         widget's center.
@@ -407,7 +407,7 @@ class UnitKivyApp(object):
 
         When ``widget`` and/or ``target_widget`` are specified, ``widget_loc``
         and ``target_widget_loc``, respectively, indicate where on the widget
-        the drag starts/ends. It is a a tuple with property names of the widget
+        the drag starts/ends. It is a tuple with property names of the widget
         to loop up to get the value. The default is
         ``('center_x', 'center_y')`` so the drag would start/end in the
         widget's center.

@@ -546,7 +546,7 @@ def texture_create(size=None, colorfmt=None, bufferfmt=None, mipmap=False,
             'uint', 'bute', 'short', 'int' or 'float'.
         `mipmap`: bool, defaults to False
             If True, it will automatically generate the mipmap texture.
-        `callback`: callable(), defaults to False
+        `callback`: callable(), defaults to None
             If a function is provided, it will be called when data is
             needed in the texture.
 
@@ -1114,8 +1114,15 @@ cdef class Texture:
                 return
 
             mipmap = 0 if mipmap == '0' else 1
-            if count == '0':
-                if proto =='zip' or filename.endswith('.gif'):
+            if proto == 'zip':
+                if filename not in self._sequenced_textures:
+                    from kivy.core.image import ImageLoader
+                    image = ImageLoader.load(
+                        filename, nocache=True, mipmap=mipmap)
+                    self._sequenced_textures[filename] = image.textures
+                texture = self._sequenced_textures[filename][int(count)]
+            elif count == '0':
+                if filename.endswith('.gif'):
                     from kivy.core.image import ImageLoader
                     image = ImageLoader.load(filename, nocache=True, mipmap=mipmap)
 

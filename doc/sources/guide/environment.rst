@@ -53,7 +53,7 @@ KIVY_DESKTOP_PATH_ID
     Kivy applications to have isolated configuration and log directories.
 
     When set, the identifier is normalized for filesystem safety (invalid
-    characters like /\\:*?"<>| are replaced with underscores) and used to
+    characters like /\\:\*?"<>| are replaced with underscores) and used to
     construct KIVY_HOME, user_data_dir, and user_cache_dir paths.
 
     Use this to display a clear, recognizable name like "My Photo Editor" or
@@ -233,10 +233,19 @@ KIVY_VIDEO
 KIVY_AUDIO_OUTPUT
     Implementation to use for playing audio
 
-    Values: sdl3, gstplayer, avplayer, android
+    Values: sdl3, avplayer, mediafoundation, android, gstplayer
+
+    Default order, where each provider is available:
+
+    - macOS: sdl3, avplayer
+    - iOS: sdl3, avplayer
+    - Windows: sdl3, mediafoundation, gstplayer
+    - Linux, Raspberry Pi: sdl3, gstplayer
+    - Android: sdl3, android
 
     .. versionchanged:: 3.0.0
-        ``gstplayer`` is tried after ``sdl3``. ``ffpyplayer`` was removed.
+        ``sdl3`` is tried first on every platform. ``mediafoundation``
+        (Windows) was added. ``ffpyplayer`` was removed.
 
 KIVY_IMAGE
     Implementation to use for reading image
@@ -282,6 +291,26 @@ KIVY_METRICS_FONTSCALE
     If set, the value will be used for :attr:`Metrics.fontscale`.
 
     .. versionadded:: 1.5.0
+
+Audio
+-----
+
+KIVY_AUDIO_CATEGORY
+    iOS only. The audio session category the `sdl3` audio provider sets when
+    it opens the audio device. Set it before the first sound is loaded.
+
+    Values: ambient, soloambient, playback, playandrecord
+
+    - `ambient`: silenced by the silent switch, mixes with other apps' audio.
+    - `soloambient`: silenced by the silent switch, stops other apps' audio.
+    - `playback`: the same as unset (below). SDL asks iOS to lower other
+      apps' audio, and iOS then also mixes with it.
+    - `playandrecord`: for apps that also record audio.
+
+    If unset, SDL uses `playback` but mixes with other apps' audio and lowers
+    its volume while Kivy plays.
+
+    .. versionadded:: 3.0.0
 
 Graphics
 --------
