@@ -528,10 +528,6 @@ class TestRegisterProvider:
             LabelBase.register_provider(LabelNoName)
 
 
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
-
-
 class TestResolveFontNameCache:
     """resolve_font_name() should cache under the name the caller used."""
 
@@ -549,3 +545,7 @@ class TestResolveFontNameCache:
         LabelBase.resolve_font_name(fake)
         assert fake.options["font_name_r"].endswith("Roboto-Regular.ttf")
         assert "fonts/Roboto-Regular" in cache
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])
