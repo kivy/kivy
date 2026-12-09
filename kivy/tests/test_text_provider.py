@@ -530,3 +530,22 @@ class TestRegisterProvider:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+class TestResolveFontNameCache:
+    """resolve_font_name() should cache under the name the caller used."""
+
+    def test_font_name_without_extension_hits_cache(self):
+        from types import SimpleNamespace
+        from kivy.core.text import LabelBase
+
+        cache = {}
+        fake = SimpleNamespace(
+            options={"font_name": "fonts/Roboto-Regular", "font_family": None},
+            _fonts={},
+            _fonts_cache=cache,
+            _font_family_support=False,
+        )
+        LabelBase.resolve_font_name(fake)
+        assert fake.options["font_name_r"].endswith("Roboto-Regular.ttf")
+        assert "fonts/Roboto-Regular" in cache
