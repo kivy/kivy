@@ -25,6 +25,7 @@ Files in ``audio_fixtures/``, each in every format of ``EXTENSIONS``:
 """
 
 import os
+import random
 import shutil
 import sys
 import time
@@ -41,17 +42,10 @@ EXTENSIONS = ('wav', 'flac', 'mp3', 'ogg', 'opus', 'aiff', 'm4a', 'aac', 'caf')
 # match is marked xfail(strict=True), so a fix fails the run until its
 # entry is removed. Each provider's contract work removes its entries.
 _KNOWN_FAILURES = {
-    # No on_eos, pause, SoundLoadError or on_error yet.
-    ('avplayer', '*', '*', 'test_play_to_end'),
-    ('avplayer', '*', '*', 'test_pause'),
-    ('avplayer', '*', '*', 'test_seek_paused'),
-    ('avplayer', '*', '*', 'test_notaudio'),
-    ('avplayer', '*', '*', 'test_source_notaudio'),
-    ('avplayer', '*', '*', 'test_restart_from_pause'),
-    ('avplayer', '*', '*', 'test_damaged'),
     # AVAudioPlayer accepts random bytes that contain a false MP3 frame
     # sync, and plays 26 ms of noise.
     ('avplayer', '*', 'mp3', 'test_notaudio'),
+    ('avplayer', '*', 'mp3', 'test_source_notaudio'),
 }
 
 # Cases that crash the test process, in the same format. They are reported
@@ -454,6 +448,44 @@ def test_unload_cycles(audio):
         _pump(audio.clock)
     audio.wait(0.5)
     assert recorded == [['on_play', 'on_stop']] * 50
+
+
+_OPERATIONS = (
+    lambda sound, rng: sound.play(),
+    lambda sound, rng: sound.pause(),
+    lambda sound, rng: sound.resume(),
+    lambda sound, rng: sound.stop(),
+    lambda sound, rng: sound.seek(rng.uniform(0, 0.8)),
+    lambda sound, rng: setattr(sound, 'volume', VOLUME * rng.random()),
+    lambda sound, rng: setattr(sound, 'pitch', rng.uniform(0.5, 2)),
+)
+
+
+def test_random_operations(audio):
+    # Faster than some players carry commands out.
+    rng = random.Random(9)
+    sound, events = audio.load()
+    for _ in range(200):
+        rng.choice(_OPERATIONS)(sound, rng)
+        audio.wait(rng.uniform(0, 0.02))
+    sound.pitch = 1.
+    sound.stop()
+    audio.wait(0.5)
+    assert sound.state == 'stop'
+    playing = False
+    for event in events:
+        assert event != 'on_error'
+        if event == 'on_play':
+            assert not playing
+            playing = True
+        elif event == 'on_stop':
+            assert playing
+            playing = False
+    del events[:]
+    sound.play()
+    assert _play_to_end(audio, sound)
+    audio.wait(0.2)
+    assert events == ['on_play', 'on_eos', 'on_stop']
 
 
 def test_damaged(audio):

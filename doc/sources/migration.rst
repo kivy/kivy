@@ -1792,9 +1792,9 @@ respect the silent switch and mix with music from other apps:
     import kivy
 
 The device now opens when the first ``sdl3`` sound is created, rather than
-when Kivy checks which formats ``sdl3`` supports, so an app that only plays
-files handled by ``avplayer`` keeps iOS's default category. See
-:ref:`environment` for all values.
+when Kivy checks which formats ``sdl3`` supports. If an ``avplayer`` sound
+is created first, it sets the same category, so the category doesn't depend
+on which provider is used first. See :ref:`environment` for all values.
 
 *New on_eos and on_error events, and pausing*
 
@@ -2031,8 +2031,16 @@ wasn't.
   speed but keeps the pitch, and is limited to 0.5-2.
 - :meth:`~kivy.core.audio_output.Sound.stop` rewinds to the start. In
   Kivy 2.x.x the next ``play()`` continued from where the sound stopped.
-- If AVFoundation can't play a file (for example Ogg on iOS), ``play()``
-  logs a warning and the sound stays stopped.
+- If AVFoundation can't open a file (for example Ogg on iOS), the next
+  provider is tried, as for every provider. If it opens the file but can't
+  play it, ``on_error`` is dispatched.
+- :meth:`~kivy.core.audio_output.Sound.pause` and
+  :meth:`~kivy.core.audio_output.Sound.resume` work, and ``on_eos`` is
+  dispatched at the end.
+- ``play()``, ``pause()`` and the other playback calls return at once;
+  AVFoundation carries them out on a background thread a few tens of
+  milliseconds later. :attr:`~kivy.core.audio_output.Sound.state` changes
+  at once.
 
 **Migration Impact**
 
