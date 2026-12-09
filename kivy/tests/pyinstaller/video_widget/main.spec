@@ -1,12 +1,12 @@
 # -*- mode: python -*-
 
 block_cipher = None
-from kivy_deps import sdl3, glew
+from kivy_deps import sdl3
 from kivy.tools.packaging.pyinstaller_hooks import (
     runtime_hooks, hookspath, get_gstreamer_datas)
 import os
 
-deps = list(sdl3.dep_bins + glew.dep_bins)
+deps = list(sdl3.dep_bins)
 print('deps are: ', deps)
 # GStreamer's official wheels (kivy[gstreamer]), for the gstplayer provider.
 gst_datas = get_gstreamer_datas()

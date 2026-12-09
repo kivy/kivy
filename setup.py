@@ -1081,7 +1081,7 @@ def determine_gl_flags():
         return determine_angle_flags(), base_flags
 
     if platform == 'win32':
-        flags['libraries'] = ['opengl32', 'glew32']
+        flags['libraries'] = ['opengl32']
     elif platform == 'ios':
         ios_data = plat_options['ios']
         ios_frameworks = ios_data['frameworks']
@@ -1271,7 +1271,6 @@ graphics_dependencies = {
     'cgl_mock.pyx': ['cgl.pxd'],
     'cgl_sdl3.pyx': ['cgl.pxd'],
     'cgl_gl.pyx': ['cgl.pxd'],
-    'cgl_glew.pyx': ['cgl.pxd'],
     'context_instructions.pxd': [
         'transformation.pxd', 'instructions.pxd', 'texture.pxd'],
     'fbo.pxd': ['cgl.pxd', 'instructions.pxd', 'texture.pxd'],
@@ -1344,7 +1343,6 @@ sources = {
     'graphics/cgl.pyx': merge(base_flags, gl_flags_base),
     'graphics/cgl_backend/cgl_mock.pyx': merge(base_flags, gl_flags_base),
     'graphics/cgl_backend/cgl_gl.pyx': merge(base_flags, gl_flags),
-    'graphics/cgl_backend/cgl_glew.pyx': merge(base_flags, gl_flags),
     'graphics/cgl_backend/cgl_sdl3.pyx': merge(base_flags, gl_flags_base),
     'graphics/cgl_backend/cgl_angle.pyx': merge(base_flags, gl_flags),
     'graphics/cgl_backend/cgl_debug.pyx': merge(base_flags, gl_flags_base),

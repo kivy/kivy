@@ -339,8 +339,8 @@ Do not use ``pip`` to install kivy if you're using Anaconda, unless you're insta
 Installing Kivy's dependencies
 ------------------------------
 
-Kivy supports one or more backends for its core providers. E.g. it supports glew, angle,
-and sdl3 for the graphics backend on Windows. For each category (window, graphics, video,
+Kivy supports one or more backends for its core providers. E.g. it supports sdl3 and
+angle_sdl3 for the graphics backend on Windows. For each category (window, graphics, video,
 audio, etc.), at least one backend must be installed to be able to use the category.
 
 To facilitate easy installation, we provide ``extras_require``
@@ -385,7 +385,6 @@ version).
         (currently only on Windows)
     `sdl3`: The window/image/audio backend, if it's available (currently only on Windows,
         on macOS, Linux and \*BSD Unix is already included in the main Kivy wheel).
-    `glew`: A alternate OpenGL backend, if it's available (currently only on Windows)
 
 Following are the ``kivy_deps`` dependency wheels and GStreamer:
 
@@ -400,17 +399,17 @@ Following are the ``kivy_deps`` dependency wheels and GStreamer:
   ``kivy_deps.gstreamer`` wheels are no longer used. GStreamer 1.22 or newer is needed
   on Linux and 1.24 or newer on Windows.
 
-* `glew <https://glew.sourceforge.net/>`_ and/or
-  `angle <https://github.com/Microsoft/angle>`_
+* `angle <https://chromium.googlesource.com/angle/angle>`_
 
-  ``kivy_deps.glew`` and ``kivy_deps.angle`` are for `OpenGL <https://en.wikipedia.org/wiki/OpenGL>`_.
-  You can install both, that is no problem. It is only available on Windows. On other
-  platforms it is not required externally.
+  ``kivy_deps.angle`` provides ANGLE, which runs `OpenGL ES <https://en.wikipedia.org/wiki/OpenGL_ES>`_
+  on Direct3D 11. It is installed with Kivy, and only on Windows: on other platforms it is
+  not required externally.
 
-  One can select which of these to use for OpenGL using the
-  ``KIVY_GL_BACKEND`` environment variable: By setting it to ``glew``
-  (the default), ``angle_sdl3``, or ``sdl3``. Here, ``angle_sdl3`` is a substitute for
-  ``glew`` but requires ``kivy_deps.sdl3`` to be installed as well.
+  The ``KIVY_GL_BACKEND`` environment variable selects how Kivy gets OpenGL on Windows:
+  ``sdl3`` (the default) uses the graphics driver's OpenGL, and ``angle_sdl3`` uses ANGLE,
+  for machines whose OpenGL driver is missing or older than 2.0 (virtual machines, Remote
+  Desktop). See :mod:`kivy.graphics.cgl`. Kivy 2's ``glew`` backend and ``kivy_deps.glew``
+  are no longer used.
 
 * `sdl3 <https://libsdl.org>`_
 
