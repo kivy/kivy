@@ -220,24 +220,25 @@ for _patch in "$_SCRIPT_DIR"/thorvg-patches/*.patch; do
 done
 
 # ---------------------------------------------------------------------------
-# 2. Windows: hide Git-for-Windows's GNU link.exe so Meson picks up MSVC's.
+# 2. Windows: put MSVC's link.exe ahead of Git-for-Windows's GNU link.exe.
 #
-# ``ilammy/msvc-dev-cmd`` prepends MSVC's link.exe to cmd/pwsh PATH, but
-# steps that run under ``shell: bash`` (including this script) resolve
-# Git-for-Windows's ``/usr/bin/link.exe`` (GNU ld-wrapper) first. Meson
-# probes link.exe during MSVC detection and bails with
-# ``Found GNU link.exe instead of MSVC link.exe``.
+# ``vcvarsall.bat`` / ``ilammy/msvc-dev-cmd`` put MSVC's tools on PATH, but
+# under Git Bash (including this script) ``/usr/bin`` comes first, so
+# Git-for-Windows's ``/usr/bin/link.exe`` (GNU coreutils) wins. Meson probes
+# link.exe during MSVC detection and bails with ``Found GNU link.exe instead
+# of MSVC link.exe``. MSVC's link.exe sits next to cl.exe, so that folder
+# goes first on PATH for this script. (Renaming Git's link.exe instead needs
+# admin rights on a normal Git install.)
 # ---------------------------------------------------------------------------
 if [ "$IS_WINDOWS" = "1" ]; then
-  for candidate in \
-    "/c/Program Files/Git/usr/bin/link.exe" \
-    "/usr/bin/link.exe" \
-    "/usr/bin/link"; do
-    if [ -f "$candidate" ] && [ ! -f "${candidate}.disabled" ]; then
-      mv "$candidate" "${candidate}.disabled"
-      echo "Disabled $candidate"
-    fi
-  done
+  _MSVC_CL="$(command -v cl || true)"
+  if [ -z "$_MSVC_CL" ]; then
+    echo "cl.exe not found: run from an MSVC developer environment" \
+      "(vcvarsall.bat, or ilammy/msvc-dev-cmd in CI)" >&2
+    exit 1
+  fi
+  export PATH="$(dirname "$_MSVC_CL"):$PATH"
+  echo "Using $(command -v link) for linking"
 fi
 
 # ---------------------------------------------------------------------------

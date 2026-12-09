@@ -41,7 +41,25 @@ function Generate-sdist {
 }
 
 function Generate-windows-wheels {
-    pip wheel --no-deps . -w dist/
+    # Build into dist-raw, then let delvewheel copy the DLLs the extensions
+    # link against (SDL3 and friends, from $env:KIVY_DEPS_ROOT\dist\bin) into
+    # the wheel's kivy.libs folder. ANGLE and the licenses are already in the
+    # wheel (setup.py copies them into kivy\binary_deps).
+    #
+    # SDL3.dll keeps its name: the Media Foundation video provider finds SDL
+    # with GetModuleHandle("SDL3.dll"). msvcp140.dll (ThorVG is C++) comes
+    # from the VC redist folder, which goes first on the search path so that
+    # no other copy on PATH (a JDK's, say) is vendored.
+    python -m pip install -c .ci/cicd-requirements.txt delvewheel
+    pip wheel --no-deps . -w dist-raw/
+    Handle-NonZero-ExitCode -ExitCode $LastExitCode
+    $crt = (Get-ChildItem "$env:VCToolsRedistDir\$env:VSCMD_ARG_TGT_ARCH" -Directory -Filter 'Microsoft.VC*.CRT' | Select-Object -First 1).FullName
+    if (-not $crt) {
+        throw "No VC redist CRT folder under $env:VCToolsRedistDir; run from an MSVC developer environment"
+    }
+    $wheels = (Get-ChildItem dist-raw\kivy-*.whl).FullName
+    python -m delvewheel repair --add-path "$crt;$env:KIVY_DEPS_ROOT\dist\bin" --no-mangle SDL3.dll -w dist $wheels
+    Handle-NonZero-ExitCode -ExitCode $LastExitCode
 }
 
 function Rename-windows-wheels {

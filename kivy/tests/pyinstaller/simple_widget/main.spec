@@ -1,7 +1,6 @@
 # -*- mode: python -*-
 
 block_cipher = None
-from kivy_deps import sdl3
 from kivy.tools.packaging.pyinstaller_hooks import runtime_hooks, hookspath
 import os
 
@@ -31,7 +30,6 @@ coll = COLLECT(exe,
                a.binaries,
                a.zipfiles,
                a.datas,
-               *[Tree(p) for p in sdl3.dep_bins],
                strip=False,
                upx=True,
                name='main')
