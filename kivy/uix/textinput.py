@@ -3064,28 +3064,48 @@ class TextInput(FocusBehavior, Widget):
             text = text_lines[pcr]
             len_ime = len(self._ime_composition)
             if text[pcc - len_ime:pcc] == self._ime_composition:  # always?
+                self.cancel_selection()
                 remove_old_ime_text = text[:pcc - len_ime] + text[pcc:]
-                ci = self.cursor_index()
+                end_ci = self.cursor_index(self._ime_cursor)
                 self._refresh_text_from_property(
                     "insert",
                     *self._get_line_from_cursor(pcr, remove_old_ime_text)
                 )
-                self.cursor = self.get_cursor_from_index(ci - len_ime)
+                self.cursor = self.get_cursor_from_index(end_ci - len_ime)
 
         if ime_input:
             if self._selection:
                 self.delete_selection()
             cc, cr = self.cursor
+            comp_start_ci = self.cursor_index()
             text = text_lines[cr]
             new_text = text[:cc] + ime_input + text[cc:]
             self._refresh_text_from_property(
                 "insert", *self._get_line_from_cursor(cr, new_text)
             )
-            self.cursor = self.get_cursor_from_index(
-                self.cursor_index() + len(ime_input)
+            comp_end_cursor = self.get_cursor_from_index(
+                comp_start_ci + len(ime_input)
             )
-        self._ime_composition = ime_input
-        self._ime_cursor = self.cursor
+            start = getattr(window, 'textedit_start', None)
+            length = getattr(window, 'textedit_length', 0)
+            if start is None:
+                self.cursor = comp_end_cursor
+            else:
+                start = max(0, min(int(start), len(ime_input)))
+                length = max(0, min(int(length), len(ime_input) - start))
+                self.cursor = self.get_cursor_from_index(
+                    comp_start_ci + start
+                )
+                if length > 0:
+                    self.select_text(
+                        comp_start_ci + start,
+                        comp_start_ci + start + length
+                    )
+            self._ime_composition = ime_input
+            self._ime_cursor = comp_end_cursor
+        else:
+            self._ime_composition = ''
+            self._ime_cursor = None
 
     def on__hint_text(self, instance, value):
         self._refresh_hint_text()

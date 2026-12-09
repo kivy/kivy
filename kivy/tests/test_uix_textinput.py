@@ -64,6 +64,67 @@ class TextInputIMETest(unittest.TestCase):
         Window.dispatch('on_textedit', '세')
         self.assertEqual(ti.text, 'abc하세')
 
+    def test_ime_composition_range(self):
+        ti = TextInput(text='abc')
+        ti.focused = True
+        self.assertEqual(ti.cursor_index(), 3)
+        try:
+            Window.textedit_start = 1
+            Window.textedit_length = 2
+            Window.dispatch('on_textedit', 'はなよ')
+            self.assertEqual(ti.text, 'abcはなよ')
+            self.assertEqual(ti.cursor_index(), 4)
+            self.assertEqual(ti.selection_text, 'なよ')
+
+            # Updating composition replaces full phrase even with inner cursor
+            Window.textedit_start = 0
+            Window.textedit_length = 1
+            Window.dispatch('on_textedit', '花')
+            self.assertEqual(ti.text, 'abc花')
+            self.assertEqual(ti.cursor_index(), 3)
+            self.assertEqual(ti.selection_text, '花')
+
+            # Out-of-bounds start/length are clamped safely
+            Window.textedit_start = 99
+            Window.textedit_length = 99
+            Window.dispatch('on_textedit', '木')
+            self.assertEqual(ti.text, 'abc木')
+            self.assertEqual(ti.cursor_index(), 4)
+            self.assertEqual(ti.selection_text, '')
+
+            # Cancelling composition clears text and selection
+            Window.textedit_start = None
+            Window.textedit_length = 0
+            Window.dispatch('on_textedit', '')
+            self.assertEqual(ti.text, 'abc')
+            self.assertEqual(ti.cursor_index(), 3)
+            self.assertEqual(ti.selection_text, '')
+
+            Window.dispatch('on_textinput', '花')
+            self.assertEqual(ti.text, 'abc花')
+            self.assertEqual(ti.cursor_index(), 4)
+        finally:
+            Window.textedit_start = None
+            Window.textedit_length = 0
+            ti.focused = False
+
+    def test_ime_listener_signature_unchanged(self):
+        received = []
+
+        def listener(win, text):
+            received.append((text, win.textedit_start, win.textedit_length))
+
+        Window.bind(on_textedit=listener)
+        try:
+            Window.textedit_start = 1
+            Window.textedit_length = 1
+            Window.dispatch('on_textedit', 'はな')
+            self.assertEqual(received, [('はな', 1, 1)])
+        finally:
+            Window.unbind(on_textedit=listener)
+            Window.textedit_start = None
+            Window.textedit_length = 0
+
 
 class TextInputGraphicTest(GraphicUnitTest):
     def test_text_validate(self):

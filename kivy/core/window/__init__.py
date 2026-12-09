@@ -2319,11 +2319,31 @@ class WindowBase(EventDispatcher):
     def on_textedit(self, text):
         '''Event called when inputting with IME.
         The string inputting with IME is set as the parameter of
-        this event.
+        this event. :attr:`textedit_start` and :attr:`textedit_length`
+        provide the composition cursor position and selected clause length
+        within ``text``.
 
         .. versionadded:: 1.10.1
+
+        .. versionchanged:: 3.0.0
+            Added :attr:`textedit_start` and :attr:`textedit_length`.
         '''
         pass
+
+    textedit_start = NumericProperty(None, allownone=True)
+    '''Start index (in characters) of the IME composition cursor/clause
+    within the text passed to :meth:`on_textedit`, or ``None`` if not
+    specified.
+
+    .. versionadded:: 3.0.0
+    '''
+
+    textedit_length = NumericProperty(0)
+    '''Length (in characters) of the selected/converting IME composition
+    clause starting at :attr:`textedit_start`.
+
+    .. versionadded:: 3.0.0
+    '''
 
     dpi = NumericProperty(96.)
     '''Return the DPI of the screen as computed by the window. If the

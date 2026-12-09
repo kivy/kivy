@@ -731,10 +731,14 @@ class WindowSDL(WindowBase):
 
             elif action == 'textinput':
                 text = args[0]
+                self.textedit_start = None
+                self.textedit_length = 0
                 self.dispatch('on_textinput', text)
 
             elif action == 'textedit':
-                text = args[0]
+                text, start, length = args
+                self.textedit_start = start if start >= 0 else None
+                self.textedit_length = max(0, length)
                 self.dispatch('on_textedit', text)
 
             # unhandled event !
