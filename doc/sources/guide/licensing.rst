@@ -34,7 +34,6 @@ code.
 * |dcutil|_
 * `pygments <https://github.com/pygments/pygments/blob/master/LICENSE>`_
 * `sdl3 <https://www.libsdl.org/license.php>`_
-* `glew <https://glew.sourceforge.net/glew.txt>`_
 * `gstreamer <https://github.com/GStreamer/gstreamer/blob/master/COPYING>`_
   (if used)
 * image & audio libraries(e.g. |mixer|_)

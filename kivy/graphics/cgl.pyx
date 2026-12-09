@@ -2,39 +2,40 @@
 CGL: standard C interface for OpenGL
 ====================================
 
-Kivy uses OpenGL and therefore requires a backend that provides it.
-The backend used is controlled through the ``USE_OPENGL_MOCK`` and ``USE_SDL3``
-compile-time variables and through the ``KIVY_GL_BACKEND`` runtime
-environmental variable.
+Kivy uses OpenGL and therefore requires a backend that provides it. The
+backend is chosen at run time, from the ones the build includes, and can be
+set with the ``KIVY_GL_BACKEND`` environment variable.
 
-Currently, OpenGL is used through direct linking (gl/glew), sdl3,
-or by mocking it. Setting ``USE_OPENGL_MOCK`` disables gl/glew.
-Similarly, setting ``USE_SDL3`` to ``0`` will disable sdl3. Mocking
-is always available.
+Backends:
 
-At runtime the following backends are available and can be set using
-``KIVY_GL_BACKEND``:
+* ``sdl3`` -- Loads OpenGL through SDL3. The default on Windows and Linux.
+  Unavailable when Kivy is built with ``USE_SDL3=0``.
+* ``angle_sdl3`` -- Windows only. Loads OpenGL ES 2 from ANGLE, which runs
+  it on Direct3D 11, through SDL3. Use it where the OpenGL driver is missing
+  or older than 2.0: virtual machines, Remote Desktop, CI runners. ANGLE is
+  installed with Kivy, but this backend is never chosen automatically.
+  Unavailable when Kivy is built with ``USE_SDL3=0``.
+* ``angle`` -- macOS and iOS (the default there). Kivy is built against
+  ANGLE's ``libEGL`` and ``libGLESv2``, which render with Metal.
+* ``gl`` -- Linux and other Unix systems. Links the system's OpenGL library
+  directly. Used by the window providers that don't use SDL3 (``x11``,
+  ``egl_rpi``). Unavailable when Kivy is built with
+  ``USE_OPENGL_MOCK=1``.
+* ``mock`` -- Always available. Doesn't draw anything: for headless builds,
+  tests and the documentation build.
 
-* ``gl`` -- Available on unix (the default backend). Unavailable when
-  ``USE_OPENGL_MOCK=0``. Requires gl be installed.
-* ``glew`` -- Available on Windows (the default backend). Unavailable when
-  ``USE_OPENGL_MOCK=0``. Requires glew be installed.
-* ``sdl3`` -- Available on Windows/unix (the default when gl/glew is disabled).
-  Unavailable when ``USE_SDL3=0``. Requires ``kivy_deps.sdl3`` be installed.
-* ``angle_sdl3`` -- Available on Windows with Python 3.5+.
-  Unavailable when ``USE_SDL3=0``. Requires ``kivy_deps.sdl3`` and
-  ``kivy_deps.angle`` be installed.
-* ``angle`` -- Available on macOS and iOS. Unavailable when ``USE_SDL3=0``.
-    Requires ``angle`` libEGL and libGLESv2 libraries (and includes) during Kivy build.
-* ``mock`` -- Always available. Doesn't actually do anything.
+Without ``KIVY_GL_BACKEND``, Kivy takes the first of ``angle``, ``sdl3``,
+``gl`` and ``mock`` that the build supports and the window provider allows.
 
+.. versionchanged:: 3.0.0
+    The ``glew`` backend was removed, and ``sdl3`` is the default on Windows.
+    ``KIVY_GL_BACKEND=glew`` logs a warning and uses the default backend.
 
-Additionally, the following environmental runtime variables control the graphics
-system:
+The following environment variables also control the graphics system:
 
-* ``KIVY_GL_DEBUG`` -- Logs al gl calls when ``1``.
-* ``KIVY_GRAPHICS`` -- Forces OpenGL ES2 when it is ``gles``. OpenGL ES2 is always
-  used on the android, ios, rpi, and mali OSs.
+* ``KIVY_GL_DEBUG`` -- Logs all GL calls when ``1``.
+* ``KIVY_GRAPHICS`` -- Forces OpenGL ES 2 when it is ``gles``. OpenGL ES 2 is
+  always used on Android, iOS, macOS, Raspberry Pi and Mali.
 """
 
 include "../include/config.pxi"
@@ -70,14 +71,27 @@ cpdef cgl_get_initialized_backend_name():
     return cgl_name
 
 
+cdef bint glew_warning_logged = False
+
+
 cpdef cgl_get_backend_name(allowed=[], ignored=[]):
+    global glew_warning_logged
     if cgl_name:
         return cgl_name
-    name = environ.get("KIVY_GL_BACKEND")
-    if name:
-        return name.lower()
+    name = environ.get("KIVY_GL_BACKEND", "").lower()
+    if name == "glew":
+        # Kivy 3.0 removed the glew backend: use the default backend instead
+        # (sdl3 on Windows, which renders the same).
+        if not glew_warning_logged:
+            glew_warning_logged = True
+            Logger.warning(
+                'GL: KIVY_GL_BACKEND=glew is deprecated: Kivy 3.0 removed '
+                'the glew backend. Using the default backend instead; unset '
+                'KIVY_GL_BACKEND or set it to "sdl3".')
+    elif name:
+        return name
 
-    for name in ('glew', 'angle', 'sdl3', 'gl', 'mock'):
+    for name in ('angle', 'sdl3', 'gl', 'mock'):
         if allowed and name not in allowed:
             continue
         if name in ignored:
@@ -111,7 +125,7 @@ cpdef cgl_init(allowed=[], ignored=[]):
             raise Exception("CGL: ANGLE backend can be used only on Windows")
         backend = "sdl3"
 
-    if cgl_name not in {'glew', 'angle', 'sdl3', 'angle_sdl3', 'mock', 'gl'}:
+    if cgl_name not in {'angle', 'sdl3', 'angle_sdl3', 'mock', 'gl'}:
         raise ValueError('{} is not a recognized GL backend'.format(backend))
 
     mod = importlib.import_module("kivy.graphics.cgl_backend.cgl_{}".format(backend))

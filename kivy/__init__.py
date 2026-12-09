@@ -268,11 +268,13 @@ for examples_dir in (
         break
 
 
-# Kivy 2's GStreamer packages (GStreamer 1.18), no longer used. Importing one
-# would put its libraries on PATH and set GST_PLUGIN_PATH and GST_REGISTRY,
-# which a newer GStreamer found another way (the official installer,
-# KIVY_GSTREAMER_ROOT) also reads: its 1.18 plugins would load into it.
-_OBSOLETE_DEPS = ('gstreamer', 'gstreamer_dev')
+# kivy_deps packages Kivy 3 no longer uses, left over from Kivy 2:
+# - gstreamer, gstreamer_dev (GStreamer 1.18). Importing one would put its
+#   libraries on PATH and set GST_PLUGIN_PATH and GST_REGISTRY, which a newer
+#   GStreamer found another way (the official installer,
+#   KIVY_GSTREAMER_ROOT) also reads: its 1.18 plugins would load into it.
+# - glew, glew_dev. Kivy 3 has no glew backend.
+_OBSOLETE_DEPS = ('gstreamer', 'gstreamer_dev', 'glew', 'glew_dev')
 
 # if there are deps, import them so they can do their magic.
 _packages = []
