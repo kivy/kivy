@@ -147,6 +147,19 @@ class SDL3MotionEventProvider(MotionEventProvider):
                 dispatch_fn('update', me)
 
 
+def _utf16_range_to_chars(text, start, length):
+    """Convert UTF-16 code-unit (start, length) to Python character counts."""
+    if start < 0:
+        return None, 0
+    encoded = text.encode('utf-16-le')
+    max_units = len(encoded) // 2
+    u_start = min(start, max_units)
+    u_end = min(u_start + max(0, length), max_units)
+    char_start = len(encoded[:u_start * 2].decode('utf-16-le'))
+    char_end = len(encoded[:u_end * 2].decode('utf-16-le'))
+    return char_start, char_end - char_start
+
+
 class WindowSDL(WindowBase):
 
     _do_resize_ev = None
@@ -731,15 +744,25 @@ class WindowSDL(WindowBase):
 
             elif action == 'textinput':
                 text = args[0]
-                self.textedit_start = None
-                self.textedit_length = 0
                 self.dispatch('on_textinput', text)
 
             elif action == 'textedit':
                 text, start, length = args
-                self.textedit_start = start if start >= 0 else None
-                self.textedit_length = max(0, length)
-                self.dispatch('on_textedit', text)
+                if not text or start < 0:
+                    self.textedit_start = None
+                    self.textedit_length = 0
+                elif platform == 'win':
+                    self.textedit_start, self.textedit_length = (
+                        _utf16_range_to_chars(text, start, length)
+                    )
+                else:
+                    self.textedit_start = start
+                    self.textedit_length = max(0, length)
+                try:
+                    self.dispatch('on_textedit', text)
+                finally:
+                    self.textedit_start = None
+                    self.textedit_length = 0
 
             # unhandled event !
             else:
