@@ -84,7 +84,7 @@ KV = '''
         index: root.index
         title: root.title
     CheckBox:
-        active: app.get_active_value(root.index, False)
+        activated: app.get_active_value(root.index, False)
         on_activated: app.handle_update(self.activated, root.index)
 
 <RVSpinnerLine>:

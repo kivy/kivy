@@ -983,6 +983,43 @@ You no longer need to manually clean up groups:
 +---------------------------+---------------------------+----------------------------------------+
 
 
+===================
+CheckBox and Switch
+===================
+
+*`active` is renamed to `activated`*
+
+`CheckBox` is built on `ToggleButtonBehavior`, so its `active` property and
+`on_active` event became `activated` and `on_activated`. `Switch` is not a
+`ToggleButtonBehavior` widget, but its `active` property and `on_active` event
+are renamed the same way, so both on/off widgets use one name. No deprecated
+aliases are kept: `active` and `on_active` no longer exist on these widgets.
+
+.. code-block:: python
+
+    # Kivy 2.x.x
+    checkbox = CheckBox(active=True)
+    switch = Switch(active=True)
+    switch.bind(active=callback)
+
+    # Kivy 3.x.x
+    checkbox = CheckBox(activated=True)
+    switch = Switch(activated=True)
+    switch.bind(activated=callback)
+
+.. code-block:: kv
+
+    # Kivy 2.x.x
+    Switch:
+        active: True
+        on_active: app.power(self.active)
+
+    # Kivy 3.x.x
+    Switch:
+        activated: True
+        on_activated: app.power(self.activated)
+
+
 =========
 Clipboard
 =========
