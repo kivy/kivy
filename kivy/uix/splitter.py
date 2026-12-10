@@ -71,6 +71,32 @@ class Splitter(BoxLayout):
     .. versionchanged:: 1.6.0
         Added `on_press` and `on_release` events.
 
+    .. note::
+
+        :attr:`min_size` and :attr:`max_size` limit how far the strip can be
+        dragged. They don't limit the size a parent layout gives the
+        Splitter. To control the Splitter's size, turn off ``size_hint`` on
+        the axis it resizes along and give it a starting size::
+
+            Splitter(sizable_from='right', size_hint_x=None, width=300,
+                     min_size=100, max_size=300)
+
+        or in kv:
+
+        .. code-block:: kv
+
+            Splitter:
+                sizable_from: 'bottom'
+                size_hint_y: None
+                height: 300
+                min_size: 100
+                max_size: 300
+
+        If ``size_hint`` is left on, the Splitter follows its parent layout,
+        whatever ``min_size`` and ``max_size`` are, until the strip is first
+        dragged. If its size is outside the range at that point, the first
+        drag snaps it to the nearest limit.
+
     '''
 
     border = ListProperty([4, 4, 4, 4])
