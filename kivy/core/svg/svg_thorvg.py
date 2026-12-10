@@ -156,6 +156,8 @@ class SvgProviderThorvg(SvgProviderBase):
 
         :returns: ``True`` on success.
         '''
+        if not _thorvg_available:
+            return False
         try:
             with open(source, 'rb') as fh:
                 data = fh.read()
@@ -174,6 +176,8 @@ class SvgProviderThorvg(SvgProviderBase):
 
         :returns: ``True`` on success.
         '''
+        if not _thorvg_available:
+            return False
         if not data:
             Logger.error('SvgThorvg: load_data() called with empty data')
             return False
@@ -375,5 +379,11 @@ class SvgProviderThorvg(SvgProviderBase):
         return canvas
 
 
-# Self-register when this module is imported.
+try:
+    from kivy.lib import thorvg as _thorvg
+except ImportError:
+    _thorvg_available = False
+else:
+    _thorvg_available = True
+
 SvgLoader.register(SvgProviderThorvg)
