@@ -71,6 +71,32 @@ class Splitter(BoxLayout):
     .. versionchanged:: 1.6.0
         Added `on_press` and `on_release` events.
 
+    .. note::
+
+        :attr:`min_size` and :attr:`max_size` limit how far the strip can be
+        dragged. They don't limit the size a parent layout gives the
+        Splitter. To control the Splitter's size, turn off ``size_hint`` on
+        the axis it resizes along and give it a starting size::
+
+            Splitter(sizable_from='right', size_hint_x=None, width=300,
+                     min_size=100, max_size=300)
+
+        or in kv:
+
+        .. code-block:: kv
+
+            Splitter:
+                sizable_from: 'bottom'
+                size_hint_y: None
+                height: 300
+                min_size: 100
+                max_size: 300
+
+        If ``size_hint`` is left on, the Splitter follows its parent layout,
+        whatever ``min_size`` and ``max_size`` are, until the strip is first
+        dragged. If its size is outside the range at that point, the first
+        drag snaps it to the nearest limit.
+
     '''
 
     border = ListProperty([4, 4, 4, 4])
@@ -120,9 +146,6 @@ class Splitter(BoxLayout):
 
     :attr:`min_size` is a :class:`~kivy.properties.NumericProperty` and
     defaults to `100pt`.
-
-    .. versionchanged:: 3.0.0
-        Also applied while the size is set by the parent layout.
     '''
 
     max_size = NumericProperty('500pt')
@@ -130,9 +153,6 @@ class Splitter(BoxLayout):
 
     :attr:`max_size` is a :class:`~kivy.properties.NumericProperty`
     and defaults to `500pt`.
-
-    .. versionchanged:: 3.0.0
-        Also applied while the size is set by the parent layout.
     '''
 
     _parent_proportion = NumericProperty(0.)
@@ -183,7 +203,6 @@ class Splitter(BoxLayout):
     def __init__(self, **kwargs):
         self._container = None
         self._strip = None
-        self._bounds_axis = None
         super(Splitter, self).__init__(**kwargs)
 
         do_size = self._do_size
@@ -191,12 +210,6 @@ class Splitter(BoxLayout):
         fbind('max_size', do_size)
         fbind('min_size', do_size)
         fbind('parent', self._rebind_parent)
-
-        update_bounds = self._update_size_hint_bounds
-        fbind('max_size', update_bounds)
-        fbind('min_size', update_bounds)
-        fbind('sizable_from', update_bounds)
-        update_bounds()
 
     def on_sizable_from(self, instance, sizable_from):
         if not instance._container:
@@ -297,22 +310,6 @@ class Splitter(BoxLayout):
             else:
                 new_width = parent_proportion * self.parent.width
                 self.width = max(self.min_size, min(new_width, self.max_size))
-
-    def _update_size_hint_bounds(self, *args):
-        # keep min_size/max_size applied while the size comes from the
-        # parent layout, i.e. before the strip was dragged
-        if self.sizable_from[0] in ('l', 'r'):
-            if self._bounds_axis == 'y':
-                self.size_hint_min_y = self.size_hint_max_y = None
-            self.size_hint_min_x = self.min_size
-            self.size_hint_max_x = self.max_size
-            self._bounds_axis = 'x'
-        else:
-            if self._bounds_axis == 'x':
-                self.size_hint_min_x = self.size_hint_max_x = None
-            self.size_hint_min_y = self.min_size
-            self.size_hint_max_y = self.max_size
-            self._bounds_axis = 'y'
 
     def _do_size(self, instance, value):
         if self.sizable_from[0] in ('l', 'r'):
