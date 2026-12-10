@@ -92,6 +92,16 @@ class Switch(Widget):
     and defaults to 0.
     '''
 
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.fbind('activated', self._cancel_settle)
+
+    def _cancel_settle(self, *args):
+        # The kv rule moves the knob when activated changes. Stop the settle
+        # animation of an earlier release, so it cannot move the knob back
+        # to the old state.
+        Animation.cancel_all(self, 'active_norm_pos')
+
     def on_touch_down(self, touch):
         if self.disabled or self.touch_control is not None:
             return

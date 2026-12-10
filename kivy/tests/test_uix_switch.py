@@ -117,3 +117,18 @@ class SwitchTestCase(GraphicUnitTest):
         self.settle()
         self.assertEqual(switch.active_norm_pos, 0)
         self.assertEqual(switch.touch_distance, 0)
+
+    def test_set_from_code_during_settle_animation(self):
+        # the settle animation from a release must not override a state
+        # set from code before it finishes
+        from kivy.metrics import sp
+
+        switch, events = self.make_switch()
+        self.drag(switch, sp(41) * .75)
+        self.assertTrue(switch.activated)
+
+        switch.activated = False
+        self.assertEqual(switch.active_norm_pos, 0)
+        self.settle()
+        self.assertEqual(switch.active_norm_pos, 0)
+        self.assertFalse(switch.activated)
