@@ -86,6 +86,9 @@ LENGTH = 1.0
 # docstring).
 EARLY_END = 0.3
 LATE_END = 1.0
+# After a restart, the position may be ahead of the time since play() by
+# this much (audio the provider has already buffered).
+RESTART_AHEAD = 0.18
 VOLUME = 0.1
 
 
@@ -247,6 +250,14 @@ def _play_to_end(audio, sound):
     return audio.wait_for(lambda: sound.state == 'stop', LENGTH + LATE_END)
 
 
+def _assert_restarted(sound, restarted):
+    # A busy runner can stall the test well past a short wait while the
+    # sound plays on, so compare with the time that actually passed. A
+    # sound that kept its old position (about 0.5 s) is still caught.
+    pos = sound.get_pos()
+    assert pos < time.monotonic() - restarted + RESTART_AHEAD
+
+
 def test_load(audio):
     sound, events = audio.load()
     assert isinstance(sound, audio.provider)
@@ -370,11 +381,12 @@ def test_restart(audio):
     sound, events = audio.load()
     sound.play()
     audio.wait(0.5)
+    restarted = time.monotonic()
     sound.play()
     assert sound.state == 'play'
     assert events == ['on_play', 'on_stop', 'on_play']
     audio.wait(0.02)
-    assert sound.get_pos() < 0.2
+    _assert_restarted(sound, restarted)
 
 
 def test_restart_from_pause(audio):
@@ -383,11 +395,12 @@ def test_restart_from_pause(audio):
     audio.wait(0.5)
     sound.pause()
     assert sound.state == 'pause'
+    restarted = time.monotonic()
     sound.play()
     assert sound.state == 'play'
     assert events == ['on_play', 'on_stop', 'on_play']
     audio.wait(0.02)
-    assert sound.get_pos() < 0.2
+    _assert_restarted(sound, restarted)
 
 
 def test_stop_when_stopped(audio):
