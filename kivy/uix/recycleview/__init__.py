@@ -190,10 +190,10 @@ An example::
 
     Builder.load_string('''
     <StatefulLabel>:
-        active: stored_state.active
+        active: stored_state.activated
         CheckBox:
             id: stored_state
-            active: root.active
+            activated: root.active
             on_release: root.store_checkbox_state()
         Label:
             text: root.text
