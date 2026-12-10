@@ -114,9 +114,18 @@ class Switch(Widget):
         touch.ungrab(self)
         # depending of the distance, activate by norm pos or invert
         if abs(touch.ox - touch.x) < 5:
-            self.activated = not self.activated
+            activated = not self.activated
         else:
-            self.activated = self.active_norm_pos > 0.5
+            activated = self.active_norm_pos > 0.5
+        # The kv rule computes active_norm_pos from activated and
+        # touch_distance. Reset the distance so later changes of activated
+        # move the knob fully, but keep the knob where it was released so
+        # the animation below settles it from there.
+        norm_pos = self.active_norm_pos
+        self.touch_distance = 0
+        self.activated = activated
+        self.active_norm_pos = norm_pos
+        Animation.cancel_all(self, 'active_norm_pos')
         Animation(active_norm_pos=int(self.activated), t='out_quad',
                   d=.2).start(self)
         self.touch_control = None
