@@ -5,7 +5,7 @@ RootWidget:
         orientation: 'vertical'
         Switch:
             id: my_switch
-            on_active: root.first_function(self.active)
+            on_activated: root.first_function(self.activated)
         Label:
             id: my_label
             text: 'This text will be changed by the python file'
