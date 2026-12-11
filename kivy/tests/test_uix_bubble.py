@@ -5,7 +5,7 @@ author: Anthony Zimmermann (Anthony.Zimmermann@protonmail.com)
 '''
 
 import pytest
-from kivy.tests.common import GraphicUnitTest
+from kivy.tests.common import GraphicUnitTest, UnitTestTouch
 
 from kivy.base import EventLoop
 
@@ -423,3 +423,80 @@ class BubbleTest(GraphicUnitTest):
                         (flex_arrow_pos[0], haw),
                         delta=haw,
                     )
+
+
+class BubbleAutoDismissTest(GraphicUnitTest):
+
+    def _show_bubble(self, **kwargs):
+        win = EventLoop.window
+        bubble = Bubble(
+            size_hint=(None, None),
+            size=(100, 100),
+            pos=(0, 0),
+            **kwargs
+        )
+        win.add_widget(bubble)
+        EventLoop.idle()
+        return win, bubble
+
+    def _tap(self, x, y):
+        touch = UnitTestTouch(x, y)
+        touch.touch_down()
+        touch.touch_up()
+        EventLoop.idle()
+
+    def test_auto_dismiss_defaults_to_false(self):
+        EventLoop.ensure_window()
+        win, bubble = self._show_bubble()
+        self.assertFalse(bubble.auto_dismiss)
+
+        self._tap(win.width - 1, win.height - 1)
+
+        self.assertIs(bubble.parent, win)
+        win.remove_widget(bubble)
+
+    def test_auto_dismiss_false_keeps_bubble(self):
+        EventLoop.ensure_window()
+        win, bubble = self._show_bubble(auto_dismiss=False)
+        dismissed = []
+        bubble.bind(on_dismiss=lambda *args: dismissed.append(True))
+
+        self._tap(win.width - 1, win.height - 1)
+
+        self.assertIs(bubble.parent, win)
+        self.assertEqual(dismissed, [])
+        win.remove_widget(bubble)
+
+    def test_auto_dismiss_true_dismisses_on_outside_touch(self):
+        EventLoop.ensure_window()
+        win, bubble = self._show_bubble(auto_dismiss=True)
+        dismissed = []
+        bubble.bind(on_dismiss=lambda *args: dismissed.append(True))
+
+        self._tap(win.width - 1, win.height - 1)
+
+        self.assertIsNone(bubble.parent)
+        self.assertEqual(dismissed, [True])
+
+    def test_auto_dismiss_true_keeps_bubble_on_inside_touch(self):
+        EventLoop.ensure_window()
+        win, bubble = self._show_bubble(auto_dismiss=True)
+        dismissed = []
+        bubble.bind(on_dismiss=lambda *args: dismissed.append(True))
+
+        self._tap(*bubble.center)
+
+        self.assertIs(bubble.parent, win)
+        self.assertEqual(dismissed, [])
+        win.remove_widget(bubble)
+
+    def test_dismiss_from_code(self):
+        EventLoop.ensure_window()
+        win, bubble = self._show_bubble()
+        dismissed = []
+        bubble.bind(on_dismiss=lambda *args: dismissed.append(True))
+
+        bubble.dismiss()
+
+        self.assertIsNone(bubble.parent)
+        self.assertEqual(dismissed, [True])
