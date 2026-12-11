@@ -120,6 +120,32 @@ def test_picture_load_data_svg_and_size():
     assert (w, h) == (64.0, 32.0)
 
 
+_SVG_NS = b'xmlns="http://www.w3.org/2000/svg"'
+
+
+@pytest.mark.parametrize('svg, expected', [
+    # Neither viewBox nor width/height, and no drawable content: ThorVG
+    # sizes the picture from the content bounds, which do not exist.
+    (b'<svg ' + _SVG_NS + b'/>', (0.0, 0.0)),
+    (b'<svg ' + _SVG_NS + b'><g/></svg>', (0.0, 0.0)),
+    # Only one explicit dimension: the other one comes from the bounds.
+    (b'<svg ' + _SVG_NS + b' width="30"/>', (30.0, 0.0)),
+    (b'<svg ' + _SVG_NS + b' height="40"/>', (0.0, 40.0)),
+    # Control: with content, the size is the content bounds.
+    (b'<svg ' + _SVG_NS + b'><rect width="10" height="20"/></svg>',
+     (10.0, 20.0)),
+])
+def test_picture_get_size_without_viewbox_or_content(svg, expected):
+    # Unpatched ThorVG returned uninitialized floats here (e.g. 2.3e25 or
+    # -1.6e26) because it ignores a failed bounds computation; see
+    # tools/thorvg-patches/svg-empty-content-bounds.patch.
+    p = tvg.Picture()
+    assert p.load_data(svg, 'svg') == tvg.Result.SUCCESS
+    r, w, h = p.get_size()
+    assert r == tvg.Result.SUCCESS
+    assert (w, h) == expected
+
+
 def test_picture_set_size_overrides_intrinsic_size():
     p = tvg.Picture()
     p.load_data(_SVG_TWO_RECTS, 'svg')

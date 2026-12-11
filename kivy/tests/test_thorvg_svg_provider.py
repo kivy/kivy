@@ -148,6 +148,22 @@ class TestThorvgSvgLoad:
         assert frame.height > 0
         assert frame.fmt == 'rgba'
 
+    @pytest.mark.parametrize('svg', [
+        b'<svg xmlns="http://www.w3.org/2000/svg"/>',
+        b'<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>',
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="30"/>',
+    ])
+    def test_resolve_size_without_size_or_content_uses_floor(
+            self, thorvg, svg):
+        """No viewBox, no full width/height and nothing drawable: ThorVG
+        reports a zero dimension, so the floor size is used as a square
+        instead of a random size."""
+        from kivy.core.image.img_thorvg_svg import ImageLoaderThorvgSvg
+        from kivy.lib.thorvg import Picture, Result
+        picture = Picture()
+        assert picture.load_data(svg, 'svg') == Result.SUCCESS
+        assert ImageLoaderThorvgSvg._resolve_size(picture, 100) == (100, 100)
+
     def test_default_size_applied_when_svg_is_small(
             self, thorvg, kivy_window):
         """An SVG with tiny native dimensions must be upscaled to default_size."""
