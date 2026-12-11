@@ -50,11 +50,11 @@ _LOTTIE_SINGLE_LAYER = (
 # ---- engine --------------------------------------------------------------
 
 
-def test_engine_version_is_1_0_4():
+def test_engine_version_is_1_0_7():
     res, major, minor, micro, ver = tvg.engine_version()
     assert res == tvg.Result.SUCCESS
-    assert (major, minor, micro) == (1, 0, 4)
-    assert ver == '1.0.4'
+    assert (major, minor, micro) == (1, 0, 7)
+    assert ver == '1.0.7'
 
 
 def test_result_enum_values():
@@ -136,6 +136,35 @@ def test_picture_rejects_unknown_mimetype():
 def test_picture_load_nonexistent_file():
     p = tvg.Picture()
     assert p.load('definitely/does/not/exist.svg') != tvg.Result.SUCCESS
+
+
+# Load a document with the compiled extension in a fresh interpreter. The
+# module is loaded straight from its file so this also works in the CI
+# wrapper gate, where ``kivy`` is a stub package.
+_LOAD_SVG_FROM_STDIN = (
+    'import importlib.util, sys\n'
+    'spec = importlib.util.spec_from_file_location("_thorvg", sys.argv[1])\n'
+    'mod = importlib.util.module_from_spec(spec)\n'
+    'spec.loader.exec_module(mod)\n'
+    'mod.Picture().load_data(sys.stdin.buffer.read(), "svg", None, True)\n')
+
+
+@pytest.mark.parametrize('svg', [
+    b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect',
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect',
+], ids=['size', 'viewbox'])
+def test_picture_load_truncated_svg_does_not_crash(svg):
+    # ThorVG < 1.0.5 dereferenced a null scene when the SVG parser hit an
+    # unterminated element tag, killing the process (GHSA-f863-8ghq-7h64).
+    # Run it in a subprocess so a regression fails this test instead of
+    # taking down the whole test run.
+    import subprocess
+    import sys
+    ext_path = sys.modules['kivy.lib.thorvg._thorvg'].__file__
+    proc = subprocess.run(
+        [sys.executable, '-c', _LOAD_SVG_FROM_STDIN, ext_path],
+        input=svg, capture_output=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr.decode(errors='replace')
 
 
 # ---- Accessor ------------------------------------------------------------

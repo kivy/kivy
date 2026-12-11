@@ -13,7 +13,7 @@
 #     that we previously had to duplicate in multiple CI workflows.
 #
 # Inputs (all optional):
-#   THORVG_VERSION              ThorVG git tag to build (default 1.0.4)
+#   THORVG_VERSION              ThorVG git tag to build (default 1.0.7)
 #   THORVG_BUILD_ROOT           Source/build scratch dir
 #                               (default: $(pwd)/kivy-dependencies/build/thorvg)
 #   THORVG_INSTALL_PREFIX       Final install prefix
@@ -115,7 +115,7 @@ set -e -x
 # (tools/meson-cross-ios-*.ini) regardless of CWD.
 _SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-THORVG_VERSION="${THORVG_VERSION:-1.0.4}"
+THORVG_VERSION="${THORVG_VERSION:-1.0.7}"
 THORVG_BUILD_ROOT="${THORVG_BUILD_ROOT:-$(pwd)/kivy-dependencies/build/thorvg}"
 THORVG_INSTALL_PREFIX="${THORVG_INSTALL_PREFIX:-$(pwd)/kivy-dependencies/dist}"
 THORVG_SHARED="${THORVG_SHARED:-0}"
