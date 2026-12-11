@@ -50,11 +50,11 @@ _LOTTIE_SINGLE_LAYER = (
 # ---- engine --------------------------------------------------------------
 
 
-def test_engine_version_is_1_0_7():
+def test_engine_version_is_1_1_4():
     res, major, minor, micro, ver = tvg.engine_version()
     assert res == tvg.Result.SUCCESS
-    assert (major, minor, micro) == (1, 0, 7)
-    assert ver == '1.0.7'
+    assert (major, minor, micro) == (1, 1, 4)
+    assert ver == '1.1.4'
 
 
 def test_result_enum_values():

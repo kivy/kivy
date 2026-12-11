@@ -13,7 +13,7 @@
 #     that we previously had to duplicate in multiple CI workflows.
 #
 # Inputs (all optional):
-#   THORVG_VERSION              ThorVG git tag to build (default 1.0.7)
+#   THORVG_VERSION              ThorVG git tag to build (default 1.1.4)
 #   THORVG_BUILD_ROOT           Source/build scratch dir
 #                               (default: $(pwd)/kivy-dependencies/build/thorvg)
 #   THORVG_INSTALL_PREFIX       Final install prefix
@@ -115,7 +115,7 @@ set -e -x
 # (tools/meson-cross-ios-*.ini) regardless of CWD.
 _SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-THORVG_VERSION="${THORVG_VERSION:-1.0.7}"
+THORVG_VERSION="${THORVG_VERSION:-1.1.4}"
 THORVG_BUILD_ROOT="${THORVG_BUILD_ROOT:-$(pwd)/kivy-dependencies/build/thorvg}"
 THORVG_INSTALL_PREFIX="${THORVG_INSTALL_PREFIX:-$(pwd)/kivy-dependencies/dist}"
 THORVG_SHARED="${THORVG_SHARED:-0}"
@@ -234,7 +234,7 @@ fi
 #                      Combined with ``-Dstatic=true`` below, ThorVG
 #                      links its **bundled** self-contained codecs
 #                      (LodePNG for PNG, JPGd for JPEG, in
-#                      ``src/loaders/{png,jpg}/``) directly into
+#                      ``src/modules/{png,jpg}/static/``) directly into
 #                      libthorvg on every platform - no external
 #                      ``libpng`` / ``libturbojpeg`` runtime
 #                      dependency, no pkg-config / Homebrew detection
@@ -244,11 +244,10 @@ fi
 #   -Dstatic=true      Loader-plugin bundling switch (poorly named:
 #                      this is *not* the same as
 #                      ``--default-library=static``). When ``true``,
-#                      ``src/loaders/meson.build`` skips
-#                      ``subdir('external_png')`` /
-#                      ``subdir('external_jpg')`` and unconditionally
+#                      ``src/modules/{png,jpg}/meson.build`` skips
+#                      ``subdir('external')`` and unconditionally
 #                      compiles the bundled codecs in
-#                      ``src/loaders/{png,jpg}/``. When ``false`` (the
+#                      ``src/modules/{png,jpg}/static/``. When ``false`` (the
 #                      ThorVG default), Meson tries pkg-config and
 #                      then falls back to ``cc.find_library('turbojpeg')``
 #                      / ``cc.find_library('png')``, which uses the
@@ -263,6 +262,21 @@ fi
 #                      We always force ``true`` below, regardless of
 #                      ``THORVG_SHARED``, so libthorvg is fully
 #                      self-contained on Linux / macOS / Windows.
+#   -Dsimd=false       ThorVG 1.1 flipped this default to ``true``
+#                      (AVX2 on x86, NEON on ARM). Keep the scalar CPU
+#                      rasterizer that ThorVG 1.0.x shipped by default:
+#                      Meson picks the SIMD flavour from a single compile
+#                      check against the *host* CPU family and writes one
+#                      shared ``config.h``, which does not fit the
+#                      multi-arch macOS universal2 and iOS simulator
+#                      builds (``-arch x86_64 -arch arm64`` in one
+#                      invocation) - the result would depend on the
+#                      runner's CPU. The x86 AVX2 path is also compiled
+#                      with ``/arch:AVX2`` / ``-mavx2`` into a translation
+#                      unit that shares inline header code with the
+#                      scalar path, so enabling it on Windows / Linux
+#                      wheels needs testing on pre-AVX2 CPUs first.
+#                      Turning SIMD on per platform is a separate change.
 #   --libdir=lib       Meson on Debian/Ubuntu defaults to
 #                      ``lib/x86_64-linux-gnu/`` multiarch, which setup.py
 #                      does not probe. Force a flat install.
@@ -307,6 +321,7 @@ _thorvg_configure_and_install() {
     -Dloaders=svg,lottie,png,jpg,ttf \
     -Dengines=cpu \
     -Dextra= \
+    -Dsimd=false \
     "$@"
 
   meson compile -C "$build_dir"
