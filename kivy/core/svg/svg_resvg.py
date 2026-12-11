@@ -79,10 +79,11 @@ class SvgProviderResvg(SvgProviderBase):
                 markup = bytes(data).decode('utf-8-sig', errors='replace')
                 if '\ufffd' in markup or '\0' in markup:
                     markup = ET.tostring(root, encoding='unicode')
-            # Confirm that resvg can parse the document with a bounded target.
+            # Reject documents resvg cannot parse before SvgLoader selects
+            # this provider. The discarded render does not need system fonts.
             svg_to_bytes(
                 svg_string=markup, width=1, height=1, dpi=96,
-                resources_dir=resources_dir)
+                resources_dir=resources_dir, skip_system_fonts=True)
         except (ET.ParseError, LookupError, TypeError, ValueError) as exc:
             Logger.debug(f'SvgResvg: cannot load SVG: {exc}')
             return False
@@ -117,7 +118,10 @@ class SvgProviderResvg(SvgProviderBase):
                     opacity = 0
                 opacity = max(0, min(1, opacity))
                 style = element.get('style', '')
-                element.set('style', f'{style};opacity:{opacity} !important')
+                declaration = f'opacity:{opacity} !important'
+                element.set(
+                    'style', f'{style};{declaration}' if style.strip()
+                    else declaration)
             markup = ET.tostring(root, encoding='unicode')
 
         if current_color is not None:
@@ -132,9 +136,11 @@ class SvgProviderResvg(SvgProviderBase):
                 rgba = image.convert('RGBA')
             if rgba.size != (width, height):
                 # resvg fits the document inside the requested dimensions.
-                # Pad the result to match the texture's dimensions.
+                # Center the result in a canvas matching the texture size.
                 canvas = Image.new('RGBA', (width, height))
-                canvas.paste(rgba, (0, 0))
+                offset = ((width - rgba.width) // 2,
+                          (height - rgba.height) // 2)
+                canvas.paste(rgba, offset)
                 rgba = canvas
             return rgba.tobytes()
         except (OSError, OverflowError, ValueError,
