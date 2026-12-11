@@ -1,4 +1,4 @@
-Kivy patch against ThorVG 1.0.4 (applied by tools/build_thorvg.sh).
+Kivy patch against ThorVG 1.1.4 (applied by tools/build_thorvg.sh).
 
 svg: report an empty box when content bounds cannot be computed
 
@@ -13,9 +13,9 @@ as "no intrinsic size" and fall back from.
 
 Drop this patch once the pinned ThorVG release carries an equivalent fix.
 
---- a/src/loaders/svg/tvgSvgBuilder.cpp
-+++ b/src/loaders/svg/tvgSvgBuilder.cpp
-@@ -49,8 +49,10 @@
+--- a/src/modules/svg/tvgSvgBuilder.cpp
++++ b/src/modules/svg/tvgSvgBuilder.cpp
+@@ -51,8 +51,10 @@
  //a stroke width should be ignored for bounding box calculations
  static Box _bounds(Paint* paint)
  {
