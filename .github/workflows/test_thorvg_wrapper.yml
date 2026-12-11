@@ -10,6 +10,7 @@ on:
       - '.ci/thorvg_wrapper_bootstrap.py'
       - '.ci/thorvg_wrapper_conftest.py'
       - '.ci/thorvg_wrapper_build.py'
+      - 'tools/thorvg-patches/**'
       - 'setup.py'
   pull_request:
     paths:
@@ -20,6 +21,7 @@ on:
       - '.ci/thorvg_wrapper_bootstrap.py'
       - '.ci/thorvg_wrapper_conftest.py'
       - '.ci/thorvg_wrapper_build.py'
+      - 'tools/thorvg-patches/**'
       - 'setup.py'
   workflow_dispatch:
 
@@ -112,6 +114,15 @@ jobs:
             "https://github.com/thorvg/thorvg/archive/refs/tags/v${THORVG_VERSION}.tar.gz"
           tar -xzf thorvg_build/thorvg.tar.gz -C thorvg_build
           mv "thorvg_build/thorvg-${THORVG_VERSION}" thorvg_build/src
+
+      - name: Apply Kivy's ThorVG source patches
+        shell: bash
+        run: |
+          # The same patches tools/build_thorvg.sh applies to production
+          # builds (see the header of each patch file).
+          for p in tools/thorvg-patches/*.patch; do
+            patch -d thorvg_build/src -p1 -N -s < "$p"
+          done
 
       - name: Configure ThorVG (static, CPU engine, SVG+Lottie loaders)
         shell: bash

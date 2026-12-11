@@ -1,0 +1,30 @@
+Kivy patch against ThorVG 1.0.4 (applied by tools/build_thorvg.sh).
+
+svg: report an empty box when content bounds cannot be computed
+
+For an <svg> root with no viewBox and a missing width and/or height,
+the SVG loader sizes the picture from the bounds of its content. When
+there is no drawable content (<svg/>, <svg><g/></svg>, <svg width="30"/>),
+Paint::bounds() fails and leaves its outputs untouched, so _bounds()
+returned uninitialized floats and tvg_picture_get_size() reported
+TVG_RESULT_SUCCESS with random sizes (e.g. 2.3e25 or -1.6e26). With
+this patch the missing dimension is 0, which Kivy's SVG providers treat
+as "no intrinsic size" and fall back from.
+
+Drop this patch once the pinned ThorVG release carries an equivalent fix.
+
+--- a/src/loaders/svg/tvgSvgBuilder.cpp
++++ b/src/loaders/svg/tvgSvgBuilder.cpp
+@@ -49,8 +49,10 @@
+ //a stroke width should be ignored for bounding box calculations
+ static Box _bounds(Paint* paint)
+ {
+-    float x, y, w, h;
+-    paint->bounds(&x, &y, &w, &h);
++    //Paint::bounds() leaves the outputs untouched when it fails (e.g. a
++    //document with no drawable content), so report an empty box instead.
++    float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
++    if (paint->bounds(&x, &y, &w, &h) != Result::Success) return {0.0f, 0.0f, 0.0f, 0.0f};
+     return {x, y, w, h};
+ }
+ 
