@@ -374,6 +374,23 @@ class TestSvgProviderThorvg(unittest.TestCase):
         self.assertGreater(w, 0)
         self.assertGreater(h, 0)
 
+    def test_load_data_without_size_or_content_falls_back_to_xml(self):
+        # ThorVG reports a zero size for a document with no viewBox, no
+        # width/height and nothing drawable, so the provider falls back to
+        # the XML attributes instead of using a random size.
+        cases = [
+            (b'<svg xmlns="http://www.w3.org/2000/svg"/>', (0.0, 0.0)),
+            (b'<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>',
+             (0.0, 0.0)),
+            (b'<svg xmlns="http://www.w3.org/2000/svg" width="30"/>',
+             (30.0, 30.0)),
+        ]
+        for svg, expected in cases:
+            with self.subTest(svg=svg):
+                p = self._make_provider()
+                self.assertTrue(p.load_data(svg))
+                self.assertEqual(p.get_document_size(), expected)
+
     # -- render --
 
     def test_render_invalid_width_returns_none(self):

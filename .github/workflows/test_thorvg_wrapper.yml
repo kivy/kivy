@@ -10,6 +10,7 @@ on:
       - '.ci/thorvg_wrapper_bootstrap.py'
       - '.ci/thorvg_wrapper_conftest.py'
       - '.ci/thorvg_wrapper_build.py'
+      - 'tools/thorvg-patches/**'
       - 'setup.py'
   pull_request:
     paths:
@@ -20,6 +21,7 @@ on:
       - '.ci/thorvg_wrapper_bootstrap.py'
       - '.ci/thorvg_wrapper_conftest.py'
       - '.ci/thorvg_wrapper_build.py'
+      - 'tools/thorvg-patches/**'
       - 'setup.py'
   workflow_dispatch:
 
@@ -31,7 +33,7 @@ on:
 # all three desktop OSes.
 #
 # Flow:
-#   1. Build ThorVG v1.0.4 as a static library (Meson + Ninja, CPU engine,
+#   1. Build ThorVG v1.1.4 as a static library (Meson + Ninja, CPU engine,
 #      SVG + Lottie + TTF loaders, no threads - see ``-Dloaders`` comment
 #      below for why this gate drops png + jpg).
 #   2. Build the ``kivy.lib.thorvg._thorvg`` Cython extension in-place via
@@ -46,7 +48,7 @@ on:
 # ``test_{ubuntu,osx,windows}_python.yml`` workflows.
 
 env:
-  THORVG_VERSION: '1.0.4'
+  THORVG_VERSION: '1.1.4'
 
 jobs:
   wrapper_tests:
@@ -113,6 +115,15 @@ jobs:
           tar -xzf thorvg_build/thorvg.tar.gz -C thorvg_build
           mv "thorvg_build/thorvg-${THORVG_VERSION}" thorvg_build/src
 
+      - name: Apply Kivy's ThorVG source patches
+        shell: bash
+        run: |
+          # The same patches tools/build_thorvg.sh applies to production
+          # builds (see the header of each patch file).
+          for p in tools/thorvg-patches/*.patch; do
+            patch -d thorvg_build/src -p1 -N -s < "$p"
+          done
+
       - name: Configure ThorVG (static, CPU engine, SVG+Lottie loaders)
         shell: bash
         working-directory: thorvg_build/src
@@ -140,6 +151,8 @@ jobs:
           #     gate firmly under a 5-minute feedback budget. Raster
           #     loading is exercised end-to-end in the full-provider
           #     test suites (kivy/tests/test_*_svg*.py + test_lottie.py).
+          #   -Dsimd=false keeps the scalar CPU rasterizer. ThorVG 1.1
+          #     defaults it to true; see tools/build_thorvg.sh for why.
           meson setup build \
             --buildtype=release \
             --default-library=static \
@@ -152,7 +165,8 @@ jobs:
             -Dbindings=capi \
             -Dloaders=svg,lottie,ttf \
             -Dengines=cpu \
-            -Dextra=''
+            -Dextra='' \
+            -Dsimd=false
 
       - name: Build + install ThorVG
         shell: bash
