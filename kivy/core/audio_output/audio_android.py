@@ -28,18 +28,25 @@ AudioAndroid: Kivy audio implementation for Android using native API
   A stream that stalls stays in the ``'play'`` state while ExoPlayer
   retries. Without Media3, ``SoundLoader`` finds no provider for these
   URLs. See "Playing audio" in the Android packaging guide.
+- A sound doesn't need Kivy's event loop: it plays, seeks and loops in a
+  background service, or before ``App.run()``. Without the event loop,
+  ``on_eos`` and ``on_error`` (and the ``on_stop`` after ``on_eos``) are
+  dispatched on a thread of the provider; while it runs, on Kivy's thread.
 
 .. versionchanged:: 3.0.0
     Pause, ``on_eos``, ``on_error``, ``pitch``, gapless loops, and
     ``SoundLoadError`` from :meth:`~kivy.core.audio_output.Sound.load`;
     :meth:`stop` and the end of a sound dispatch ``on_stop``. ``http`` and
-    ``https`` streams through Media3.
+    ``https`` streams through Media3. Works without Kivy's event loop.
 """
 
 __all__ = ("SoundAndroidPlayer", )
 
 import collections
+import functools
+import heapq
 import os
+import sys
 import threading
 import time
 import weakref
@@ -141,6 +148,101 @@ def _ask(fn):
     if error is not None:
         raise error
     return result
+
+
+# A sound's own work (a seek completing, the next pass of a loop, a held
+# seek, a stream's state) runs on Kivy's thread through the Clock while
+# Kivy's event loop runs. Without it, in a background service or before
+# App.run(), nothing ticks the Clock, and that work runs on the events
+# thread instead. Either way it holds _lock, as every public method of a
+# sound does. The players' thread never takes _lock, so a holder can still
+# wait for that thread (_ask).
+_lock = threading.RLock()
+
+
+def _loop_running():
+    '''Whether Kivy's event loop runs in this process.'''
+    base = sys.modules.get("kivy.base")
+    return base is not None and base.EventLoop.status == "started"
+
+
+def _locked(method):
+    @functools.wraps(method)
+    def locked(self, *args, **kwargs):
+        with _lock:
+            return method(self, *args, **kwargs)
+    return locked
+
+
+class _Call:
+    '''A call _call_later() scheduled. Runs once, holding _lock, unless
+    cancel() came first.'''
+
+    def __init__(self, fn):
+        self._fn = fn
+        self._event = None
+
+    def cancel(self):
+        self._fn = None
+        if self._event is not None:
+            self._event.cancel()
+
+    def __call__(self, *args):
+        with _lock:
+            fn, self._fn = self._fn, None
+            if fn is not None:
+                fn()
+
+
+class _EventsThread:
+    '''Runs calls when they are due, in the order they were added, on one
+    daemon thread started on first use.'''
+
+    def __init__(self):
+        self._condition = threading.Condition()
+        # (due, count, call), count keeping the order of calls due together.
+        self._queue = []
+        self._count = 0
+        self._thread = None
+
+    def add(self, delay, call):
+        with self._condition:
+            if self._thread is None:
+                self._thread = threading.Thread(
+                    target=self._loop, name="KivyAudioEvents", daemon=True)
+                self._thread.start()
+            self._count += 1
+            heapq.heappush(
+                self._queue, (time.monotonic() + delay, self._count, call))
+            self._condition.notify()
+
+    def _loop(self):
+        condition, queue = self._condition, self._queue
+        while True:
+            with condition:
+                while not queue or queue[0][0] > time.monotonic():
+                    condition.wait(
+                        queue[0][0] - time.monotonic() if queue else None)
+                call = heapq.heappop(queue)[2]
+            try:
+                call()
+            except Exception:
+                Logger.exception("AudioAndroid: a callback failed")
+
+
+_events = _EventsThread()
+
+
+def _call_later(fn, delay=0.):
+    '''Runs ``fn()`` holding _lock, ``delay`` seconds from now: on Kivy's
+    thread while its event loop runs, else on the events thread. Returns a
+    _Call, to cancel it. Safe to call from any thread.'''
+    call = _Call(fn)
+    if _loop_running():
+        call._event = Clock.schedule_once(call, delay)
+    else:
+        _events.add(delay, call)
+    return call
 
 
 # A player's decoder starts with its first start(). A seekTo() that lands
@@ -437,7 +539,7 @@ def _rewind_stream(player):
 class _Listener(PythonJavaClass):
     '''Completion, errors, asynchronous preparation and seeks of one of a
     sound's players, called on the players' thread. Holds the sound weakly;
-    the sound handles them on Kivy's thread.'''
+    the sound handles them through _call_later().'''
 
     __javainterfaces__ = ["android/media/MediaPlayer$OnCompletionListener",
                           "android/media/MediaPlayer$OnErrorListener",
@@ -565,7 +667,7 @@ class SoundAndroidPlayer(Sound):
         self._unstarted = False
         self._fresh_since = None
         self._first_pos = 0
-        # A seek held until then (Clock event).
+        # A seek held until then (_Call).
         self._held_seek = None
         self._reset_transport()
         super(SoundAndroidPlayer, self).__init__(**kwargs)
@@ -576,6 +678,7 @@ class SoundAndroidPlayer(Sound):
             return self._players[self._cur]
         return None
 
+    @_locked
     def load(self):
         self.unload()
         source = self.source
@@ -623,6 +726,7 @@ class SoundAndroidPlayer(Sound):
         if self.loop:
             self._arm()
 
+    @_locked
     def unload(self):
         if self._stream is not None:
             self._stream_event.cancel()
@@ -641,6 +745,7 @@ class SoundAndroidPlayer(Sound):
         self._reset_transport()
         super(SoundAndroidPlayer, self).unload()
 
+    @_locked
     def play(self):
         if self._open_failed:
             return
@@ -661,6 +766,7 @@ class SoundAndroidPlayer(Sound):
         self._mark_start(0.)
         self._count_passes_from_now()
 
+    @_locked
     def stop(self):
         if self.state == 'stop':
             return
@@ -670,6 +776,7 @@ class SoundAndroidPlayer(Sound):
             self._rewind()
         super(SoundAndroidPlayer, self).stop()
 
+    @_locked
     def pause(self):
         if self.state != 'play':
             return
@@ -694,6 +801,7 @@ class SoundAndroidPlayer(Sound):
             self._halt()
         super(SoundAndroidPlayer, self).pause()
 
+    @_locked
     def resume(self):
         if self.state != 'pause':
             return
@@ -708,6 +816,7 @@ class SoundAndroidPlayer(Sound):
         super(SoundAndroidPlayer, self).resume()
         self._count_passes_from_now()
 
+    @_locked
     def seek(self, position):
         if self._stream is not None:
             self._stream_seek(max(0., float(position)))
@@ -725,6 +834,7 @@ class SoundAndroidPlayer(Sound):
         self._mark_start(position)
         self._count_passes_from_now()
 
+    @_locked
     def get_pos(self):
         if self._stream is not None:
             return self._stream_pos()
@@ -749,6 +859,7 @@ class SoundAndroidPlayer(Sound):
         self._anchor = (now, position)
         return position
 
+    @_locked
     def on_volume(self, instance, volume):
         volume = float(volume)
         if self._stream is not None:
@@ -766,6 +877,7 @@ class SoundAndroidPlayer(Sound):
 
         _run(set_volume)
 
+    @_locked
     def on_pitch(self, instance, pitch):
         if self._stream is not None:
             position = self.get_pos()
@@ -781,6 +893,7 @@ class SoundAndroidPlayer(Sound):
             self._anchor = (time.monotonic(), self.get_pos())
             self._apply_speed()
 
+    @_locked
     def on_loop(self, instance, loop):
         if self._stream is not None:
             mode = (_media3.REPEAT_MODE_ONE if loop
@@ -796,6 +909,7 @@ class SoundAndroidPlayer(Sound):
                  player.setNextMediaPlayer(None))
             self._next = None
 
+    @_locked
     def _get_length(self):
         if self._stream is not None:
             snapshot, _ = self._stream.read()
@@ -805,6 +919,17 @@ class SoundAndroidPlayer(Sound):
         if self._players:
             return max(0., self._duration)
         return super(SoundAndroidPlayer, self)._get_length()
+
+    def _post(self, callback, *args):
+        # Like Sound._post(), which needs the Clock to tick; see
+        # _call_later().
+        generation = self._generation
+
+        def run():
+            if self._generation == generation:
+                callback(*args)
+
+        _call_later(run)
 
     # http and https, through Media3
 
@@ -818,13 +943,26 @@ class SoundAndroidPlayer(Sound):
         self._play_seq = 0
         self._override = None
         stream.request_poll()
-        self._stream_event = Clock.schedule_interval(
-            self._check_stream, 1 / 20.)
+        self._poll_stream()
 
-    def _check_stream(self, dt):
+    def _poll_stream(self):
+        # Every 1/20 s until unload(). Holds the sound weakly, so a sound
+        # dropped without unload() is still collected, releasing its stream.
+        ref, stream = weakref.ref(self), self._stream
+
+        def poll():
+            sound = ref()
+            if sound is not None and sound._stream is stream:
+                # Before _check_stream(), which may unload the sound.
+                sound._poll_stream()
+                sound._check_stream()
+
+        self._stream_event = _call_later(poll, 1 / 20.)
+
+    def _check_stream(self, dt=None):
         stream = self._stream
         if stream is None:
-            return False
+            return
         stream.request_poll()
         snapshot, error = stream.read()
         if (error is None and snapshot is not None
@@ -1023,7 +1161,7 @@ class SoundAndroidPlayer(Sound):
         wait = self._seek_wait()
         if wait > 0:
             self._seek_queued = target
-            self._held_seek = Clock.schedule_once(self._release_seek, wait)
+            self._held_seek = _call_later(self._release_seek, wait)
             return
         _run(lambda player=self._mediaplayer: player.seekTo(target))
 
@@ -1040,7 +1178,7 @@ class SoundAndroidPlayer(Sound):
             return 0.
         return wait
 
-    def _release_seek(self, dt):
+    def _release_seek(self, dt=None):
         self._held_seek = None
         self._fresh_since = None
         target, self._seek_queued = self._seek_queued, None
