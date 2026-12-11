@@ -138,13 +138,72 @@ class TextInputIMETest(unittest.TestCase):
             ti.focused = False
 
     def test_ime_non_bmp_utf16_conversion(self):
-        from kivy.core.window.window_sdl3 import _utf16_range_to_chars
+        from kivy.core.window import _utf16_range_to_chars
 
         # 'a𠮷b' -> UTF-16 units: 'a' (1), '𠮷' (2), 'b' (1)
         self.assertEqual(_utf16_range_to_chars('a𠮷b', 1, 2), (1, 1))
         self.assertEqual(_utf16_range_to_chars('a𠮷b', 3, 1), (2, 1))
         self.assertEqual(_utf16_range_to_chars('𠮷😀c', 4, 1), (2, 1))
         self.assertEqual(_utf16_range_to_chars('a𠮷b', -1, 0), (None, 0))
+        # Offset inside a surrogate pair must not raise UnicodeDecodeError
+        self.assertEqual(_utf16_range_to_chars('a\U00020BB7', 2, 0), (1, 0))
+        self.assertEqual(_utf16_range_to_chars('a\U00020BB7', 2, 1), (1, 1))
+
+    def test_ime_focus_change_resets_state(self):
+        ti_a = TextInput(text='')
+        ti_b = TextInput(text='')
+        ti_a.focused = True
+        try:
+            Window.dispatch('on_textedit', 'はな')
+            self.assertEqual(ti_a.text, 'はな')
+
+            # Focus moves away before composition is cleared
+            ti_b.focused = True
+            self.assertEqual(ti_a._ime_composition, '')
+            self.assertIsNone(ti_a._ime_cursor)
+            self.assertIsNone(ti_a._ime_selection)
+
+            # Returning to ti_a and typing/backspacing keeps committed text
+            ti_a.focused = True
+            Window.dispatch('on_textinput', 'x')
+            self.assertEqual(ti_a.text, 'はなx')
+            ti_a.do_backspace()
+            self.assertEqual(ti_a.text, 'はな')
+        finally:
+            ti_a.focused = False
+            ti_b.focused = False
+
+    def test_ime_insert_text_during_composition(self):
+        ti = TextInput(text='abc')
+        ti.focused = True
+        try:
+            Window.textedit_start = 0
+            Window.textedit_length = 3
+            Window.dispatch('on_textedit', 'はなよ')
+            self.assertEqual(ti.text, 'abcはなよ')
+
+            ti.insert_text('!')
+            Window.textedit_start = 0
+            Window.textedit_length = 2
+            Window.dispatch('on_textedit', '花よ')
+            self.assertEqual(ti.text, 'abc!花よ')
+        finally:
+            Window.textedit_start = None
+            Window.textedit_length = 0
+            ti.focused = False
+
+    def test_ime_wrapped_multiline_composition(self):
+        ti = TextInput(text='abcdefghij ', width=120, multiline=True)
+        ti.focused = True
+        try:
+            Window.dispatch('on_textedit', 'はなよはなよはなよ')
+            self.assertGreater(len(ti._lines), 1)
+            Window.dispatch('on_textedit', '花よ')
+            self.assertEqual(ti.text, 'abcdefghij 花よ')
+            Window.dispatch('on_textedit', '')
+            self.assertEqual(ti.text, 'abcdefghij ')
+        finally:
+            ti.focused = False
 
     def test_ime_listener_signature_unchanged(self):
         received = []

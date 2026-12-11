@@ -22,7 +22,7 @@ from kivy.logger import Logger
 from kivy.base import EventLoop
 from kivy.clock import Clock
 from kivy.config import Config
-from kivy.core.window import WindowBase
+from kivy.core.window import WindowBase, _utf16_range_to_chars
 try:
     from kivy.core.window._window_sdl3 import _WindowSDL3Storage
 except ImportError:
@@ -145,19 +145,6 @@ class SDL3MotionEventProvider(MotionEventProvider):
                 del touchmap[fid]
             else:
                 dispatch_fn('update', me)
-
-
-def _utf16_range_to_chars(text, start, length):
-    """Convert UTF-16 code-unit (start, length) to Python character counts."""
-    if start < 0:
-        return None, 0
-    encoded = text.encode('utf-16-le')
-    max_units = len(encoded) // 2
-    u_start = min(start, max_units)
-    u_end = min(u_start + max(0, length), max_units)
-    char_start = len(encoded[:u_start * 2].decode('utf-16-le'))
-    char_end = len(encoded[:u_end * 2].decode('utf-16-le'))
-    return char_start, char_end - char_start
 
 
 class WindowSDL(WindowBase):
@@ -751,7 +738,7 @@ class WindowSDL(WindowBase):
                 if not text or start < 0:
                     self.textedit_start = None
                     self.textedit_length = 0
-                elif platform == 'win':
+                elif platform in ('win', 'macosx', 'ios'):
                     self.textedit_start, self.textedit_length = (
                         _utf16_range_to_chars(text, start, length)
                     )

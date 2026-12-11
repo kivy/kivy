@@ -760,6 +760,11 @@ class TextInput(FocusBehavior, Widget):
         if self.readonly or not substring or not self._lines:
             return
 
+        if self._ime_composition:
+            self._remove_ime_composition()
+            _lines = self._lines
+            _lines_flags = self._lines_flags
+
         if isinstance(substring, bytes):
             substring = substring.decode('utf8')
 
@@ -1452,6 +1457,8 @@ class TextInput(FocusBehavior, Widget):
         '''
         if self.readonly:
             return
+        if self._ime_composition:
+            self._remove_ime_composition()
         self._hide_handles(EventLoop.window)
         scroll_x = self.scroll_x
         scroll_y = self.scroll_y
@@ -1520,8 +1527,6 @@ class TextInput(FocusBehavior, Widget):
             # allows smoother scrolling, noticeably
             # faster when dealing with large text.
             self._update_graphics_selection()
-        self._update_graphics_ime()
-            # self._trigger_update_graphics()
 
     #
     # Touch control
@@ -2362,7 +2367,8 @@ class TextInput(FocusBehavior, Widget):
             self._visible_lines_range = 0, 0
 
         self._update_graphics_selection()
-        self._update_graphics_ime()
+        if self._ime_selection:
+            self._update_graphics_ime()
 
     def _draw_line(
         self,
@@ -2483,7 +2489,7 @@ class TextInput(FocusBehavior, Widget):
             self._ime_selection[0],
             self._ime_selection[1],
             'ime_selection',
-            self.selection_color
+            self.ime_selection_color
         )
 
     def _draw_selection_range(self, start_idx, end_idx, group, color):
@@ -3080,6 +3086,8 @@ class TextInput(FocusBehavior, Widget):
     def _unbind_keyboard(self):
         super()._unbind_keyboard()
         Window.unbind(on_textedit=self.window_on_textedit)
+        self._ime_composition = ''
+        self._ime_cursor = None
         self._ime_selection = None
         self.canvas.remove_group('ime_selection')
 
@@ -3088,20 +3096,31 @@ class TextInput(FocusBehavior, Widget):
         self.canvas.remove_group('ime_selection')
         if not self._ime_composition:
             return
-        text_lines = self._lines or ['']
-        pcc, pcr = self._ime_cursor
-        if pcr < len(text_lines):
-            text = text_lines[pcr]
-            len_ime = len(self._ime_composition)
-            if (pcc >= len_ime and
-                    text[pcc - len_ime:pcc] == self._ime_composition):
-                remove_old_ime_text = text[:pcc - len_ime] + text[pcc:]
-                end_ci = self.cursor_index(self._ime_cursor)
-                self._refresh_text_from_property(
-                    "insert",
-                    *self._get_line_from_cursor(pcr, remove_old_ime_text)
+        end_ci = self.cursor_index(self._ime_cursor)
+        len_ime = len(self._ime_composition)
+        start_ci = end_ci - len_ime
+        if start_ci >= 0 and self.text[start_ci:end_ci] == self._ime_composition:
+            start = self.get_cursor_from_index(start_ci)
+            finish = self.get_cursor_from_index(end_ci)
+            cur_line = (
+                self._lines[start[1]][:start[0]] +
+                self._lines[finish[1]][finish[0]:]
+            )
+            self._set_line_text(start[1], cur_line)
+            start_del, finish_del, lines, lines_flags, len_lines = \
+                self._get_line_from_cursor(
+                    start[1], cur_line,
+                    lines=(self._lines[:start[1] + 1] +
+                           self._lines[finish[1] + 1:]),
+                    lines_flags=(self._lines_flags[:start[1] + 1] +
+                                 self._lines_flags[finish[1] + 1:])
                 )
-                self.cursor = self.get_cursor_from_index(end_ci - len_ime)
+            self._refresh_text_from_property(
+                'del', start_del,
+                finish_del + (finish[1] - start[1]),
+                lines, lines_flags, len_lines
+            )
+            self.cursor = self.get_cursor_from_index(start_ci)
         self._ime_composition = ''
         self._ime_cursor = None
 
@@ -3457,6 +3476,17 @@ class TextInput(FocusBehavior, Widget):
 
     :attr:`scroll_y` is a :class:`~kivy.properties.NumericProperty` and
     defaults to 0.
+    '''
+
+    ime_selection_color = ColorProperty([0.1843, 0.6549, 0.8313, .3])
+    '''Color of the highlighted IME composition clause, in (r, g, b, a)
+    format.
+
+    .. versionadded:: 3.0.0
+
+    :attr:`ime_selection_color` is a
+    :class:`~kivy.properties.ColorProperty` and defaults to
+    ``[0.1843, 0.6549, 0.8313, .3]``.
     '''
 
     selection_color = ColorProperty([0.1843, 0.6549, 0.8313, .5])
