@@ -702,6 +702,83 @@ class TestSoundAndroidPlayerTransport:
                 assert ("setOnCompletionListener", None) in player.calls
 
 
+def _next_pass(sound):
+    """The other player takes over as the current pass ends, without a
+    gap."""
+    current, other = sound._cur, 1 - sound._cur
+    sound._on_prepared(other)
+    sound._players[current].playing = False
+    sound._players[other].playing = True
+    playing = [False, False]
+    playing[other] = True
+    sound._on_completion(current, sound._start_seq, playing)
+
+
+class TestSoundAndroidPlayerLoopPasses:
+    """The damaged-loop check counts passes against the time played."""
+
+    SOURCE = "/sdcard/Music/a.wav"
+
+    @contextmanager
+    def _looping(self, seconds):
+        with _fake_environment(lambda: object()) as module, \
+                mock.patch.object(_FakeMediaPlayer, "getDuration",
+                                  lambda self: int(seconds * 1000)):
+            sound = module.SoundAndroidPlayer(source=self.SOURCE, loop=True)
+            sound.events = []
+            for name in ("on_eos", "on_error"):
+                sound.fbind(name, lambda *args, name=name:
+                            sound.events.append(name))
+            try:
+                yield sound
+            finally:
+                sound.unload()
+
+    def test_seek_near_the_end_then_the_next_pass(self):
+        with self._looping(60) as sound:
+            assert sound.length == 60
+            _play_until_heard(sound)
+            sound.seek(57)
+            sound._on_seek_complete(0)
+            _next_pass(sound)
+            assert sound._mediaplayer is sound._players[1]
+            assert sound.state == "play"
+            assert sound.events == []
+
+    def test_resume_late_in_a_pass_then_the_next_pass(self):
+        with self._looping(60) as sound:
+            _play_until_heard(sound)
+            sound._mediaplayer.position = 57000
+            sound.pause()
+            assert sound.get_pos() == 57
+            sound.resume()
+            _next_pass(sound)
+            assert sound.state == "play"
+            assert sound.events == []
+
+    def test_passes_that_end_at_once_after_a_seek_fail(self):
+        with self._looping(60) as sound:
+            _play_until_heard(sound)
+            sound.seek(57)
+            sound._on_seek_complete(0)
+            _next_pass(sound)
+            assert sound.events == []
+            # 120 s of passes, about 57 s of them played.
+            _next_pass(sound)
+            assert sound.events == ["on_error"]
+            assert sound._players == []
+
+    def test_passes_that_end_at_once_fail(self):
+        with self._looping(1) as sound:
+            _play_until_heard(sound)
+            for _ in range(5):
+                _next_pass(sound)
+            assert sound.events == []
+            _next_pass(sound)
+            assert sound.events == ["on_error"]
+            assert sound._players == []
+
+
 class TestSoundAndroidPlayerStreams:
     URL = "https://example.com/a.mp3"
 

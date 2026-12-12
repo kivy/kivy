@@ -706,7 +706,7 @@ class SoundAndroidPlayer(Sound):
                 self._anchor = (now, self._paused_at)
             self._start()
         super(SoundAndroidPlayer, self).resume()
-        self._count_passes_from_now()
+        self._count_passes_from_now(self._paused_at)
 
     def seek(self, position):
         if self._stream is not None:
@@ -723,7 +723,7 @@ class SoundAndroidPlayer(Sound):
         if self.state == 'pause':
             self._paused_at = position
         self._mark_start(position)
-        self._count_passes_from_now()
+        self._count_passes_from_now(position)
 
     def get_pos(self):
         if self._stream is not None:
@@ -1062,9 +1062,11 @@ class SoundAndroidPlayer(Sound):
         _run(set_speed)
         self._speed = speed
 
-    def _count_passes_from_now(self):
+    def _count_passes_from_now(self, position=0.):
+        # Counted as if the current pass had played from 0: from position,
+        # it has only the rest of the pass left to play.
         self._passes = 0
-        self._passes_since = time.monotonic()
+        self._passes_since = time.monotonic() - position / self._pass_speed()
 
     def _settle(self):
         # The new pass is heard once the rest of the previous one has
@@ -1083,11 +1085,13 @@ class SoundAndroidPlayer(Sound):
         # Looping a damaged file: each pass ends at once, so the passes
         # add up to far more than the time played.
         self._passes += 1
-        speed = float(self.pitch) if api_version >= 23 else 1.
-        expected = self._passes * max(self.length, 0.05) / max(speed, 0.01)
+        expected = self._passes * max(self.length, 0.05) / self._pass_speed()
         if expected > time.monotonic() - self._passes_since + 5:
             self._fail("each pass of the loop ends at once; the file may be "
                        "damaged")
+
+    def _pass_speed(self):
+        return max(float(self.pitch) if api_version >= 23 else 1., 0.01)
 
     def _fail(self, text):
         if self._release is not None:
