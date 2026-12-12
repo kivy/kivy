@@ -1545,19 +1545,14 @@ Kivy 2.x.x, playing video on macOS needed ffpyplayer (installed by the
 
 **Migration Impact**
 
-Most apps need no changes. Apps that installed ffpyplayer or GStreamer only
-to play video on macOS can remove them. Keep them if the app also uses them
-for audio.
+Most apps need no changes. Apps that installed ffpyplayer or GStreamer to
+play video on macOS can remove them: Kivy 3.x.x has no ffpyplayer providers
+(see *ffpyplayer and ffmpeg providers removed* below), and the ``gstplayer``
+provider is no longer built for macOS.
 
-To keep the Kivy 2.x.x behavior, for example to play a format AVFoundation
-can't open, select the previous provider before importing Kivy:
-
-.. code-block:: python
-
-    import os
-
-    os.environ['KIVY_VIDEO'] = 'ffpyplayer'  # or 'gstplayer'
-    import kivy
+There is no other video provider on macOS. Formats AVFoundation can't open,
+such as WebM, MKV, VP9 and MPEG-2, need converting, for example to MP4 with
+H.264 or HEVC video.
 
 
 *New default video provider on Windows: Media Foundation*
@@ -1582,8 +1577,8 @@ installed by the ``media`` or ``full`` selector) or ffpyplayer.
   free on every PC. Formats that GStreamer or ffpyplayer decoded with their
   own codecs, and that Windows has no decoder for, no longer play by default.
 - Windows "N" and "KN" editions ship without Media Foundation. There, Kivy
-  skips this provider and uses the next one installed (``gstplayer`` or
-  ``ffpyplayer``), or plays no video if neither is. Installing the Media
+  skips this provider and uses ``gstplayer`` if GStreamer is installed, or
+  plays no video. Installing the Media
   Feature Pack (Settings > Apps > Optional features) makes Media Foundation
   available.
 
@@ -1609,7 +1604,7 @@ decode, select the previous provider before importing Kivy:
 
     import os
 
-    os.environ['KIVY_VIDEO'] = 'gstplayer'  # or 'ffpyplayer'
+    os.environ['KIVY_VIDEO'] = 'gstplayer'
     import kivy
 
 See :ref:`environment` for the full list of ``KIVY_VIDEO`` values.
@@ -1725,6 +1720,45 @@ release builds run R8 need a keep rule for Media3; see
 :ref:`packaging_android_video`.
 
 
+*ffpyplayer and ffmpeg providers removed*
+
+Kivy 3.x.x removes the ``ffpyplayer`` video, audio and image providers, and
+the ``ffmpeg`` video provider. The ``media`` and ``full`` selectors no longer
+install ffpyplayer. ffpyplayer bundles its own FFmpeg, which Kivy's providers
+now avoid in favour of each platform's own media framework, and it is no
+longer actively developed. The ``ffmpeg`` provider needed an FFmpeg extension
+for Android that no longer exists, so it couldn't work.
+
+**Behavior Changes**
+
+- ``ffpyplayer`` and ``ffmpeg`` are no longer values of ``KIVY_VIDEO``;
+  ``ffpyplayer`` is no longer a value of ``KIVY_AUDIO_OUTPUT``, nor ``ffpy``
+  of ``KIVY_IMAGE``. Kivy logs a warning for a provider name it doesn't know.
+- Video plays through the providers described above: Media Foundation on
+  Windows, AVFoundation on macOS and iOS, ExoPlayer on Android, and GStreamer
+  on Linux, the Raspberry Pi and, optionally, Windows.
+- Sounds that ffpyplayer played, where it was installed, now play through the
+  platform's provider (``avplayer`` on macOS and iOS, ``mediafoundation`` on
+  Windows, ``android`` on Android), ``sdl3`` (WAV, OGG, FLAC and MP3), or
+  ``gstplayer`` where GStreamer is installed.
+- Images that ffpyplayer loaded load through PIL, SDL3_image or, on macOS and
+  iOS, ImageIO.
+- On macOS and iOS, RTSP streams and the formats AVFoundation can't open
+  (WebM, MKV, VP9, MPEG-2) no longer play. On Android, ExoPlayer plays WebM,
+  MKV and VP9, but MPEG-2 plays only on devices that have an MPEG-2 decoder.
+  On Linux and Windows, GStreamer plays them all.
+
+**Migration Impact**
+
+Remove ffpyplayer from the app's requirements, along with any
+``KIVY_VIDEO=ffpyplayer``, ``KIVY_AUDIO_OUTPUT=ffpyplayer`` or
+``audio_output_provider='ffpyplayer'``. On Linux, install GStreamer's runtime
+packages (see :ref:`install-gstreamer-linux`); on Windows, install
+``kivy[gstreamer]`` if the app needs formats Media Foundation can't decode.
+Android and iOS builds that added the ``ffpyplayer`` and ``ffmpeg`` recipes
+only for Kivy's providers can drop them.
+
+
 *New on_error event for videos that can't play*
 
 Kivy 3.x.x adds an ``on_error`` event to :class:`~kivy.core.video.VideoBase`,
@@ -1746,9 +1780,8 @@ couldn't tell a failed video from one that was still loading.
 - A missing local file is now reported too. In Kivy 2.x.x
   :class:`~kivy.uix.video.Video` passed no filename to the provider when the
   file couldn't be found, and nothing reported it.
-- The Media Foundation (Windows), AVFoundation (macOS, iOS), Android and
-  GStreamer providers fire ``on_error``. The ``ffpyplayer`` provider doesn't
-  yet: with it, only a missing local file is reported.
+- Every video provider fires ``on_error``: Media Foundation (Windows),
+  AVFoundation (macOS, iOS), Android and GStreamer.
 
 **Migration Impact**
 
@@ -1778,9 +1811,8 @@ In Kivy 2.x.x the default audio order was ``gstplayer``, ``ffpyplayer``,
 ``sdl2``, ``avplayer``, and the ``android`` provider was only used if the app
 selected it. Kivy 3.x.x tries ``sdl3`` first on every platform, then the
 platform's own provider (``avplayer`` on macOS and iOS, ``mediafoundation``
-on Windows, ``android`` on Android), then ``gstplayer``, then
-``ffpyplayer``. A file goes to the first
-of these that claims its extension.
+on Windows, ``android`` on Android), then ``gstplayer``. A file goes to the
+first of these that claims its extension.
 
 **Behavior Changes**
 
@@ -1790,8 +1822,8 @@ of these that claims its extension.
   ``sdl3`` also plays opus, tracker modules (mod, xm, it, s3m and others)
   and game music formats (spc, nsf, vgm and others).
 - Desktop apps with ffpyplayer installed: ffpyplayer came before SDL2 and
-  played every format it reads. It is now tried last, for formats no other
-  provider claims.
+  played every format it reads. The provider is removed; those files play
+  through the providers above.
 - macOS: wav, ogg, flac and mp3 already played through SDL2 ahead of
   AVFoundation, so nothing changes unless ffpyplayer was installed.
 - iOS: Kivy 2.x.x played everything through SDL2 (kivy-ios sets
@@ -1800,8 +1832,8 @@ of these that claims its extension.
 - Android: apps without ffpyplayer played everything through SDL2. m4a, aac,
   opus and MIDI now play through the ``android`` provider. Apps that bundled
   ffpyplayer had all their audio played by it; in Kivy 3.x.x they get
-  ``sdl3`` unless they select ffpyplayer, whose recipe must then be built
-  against SDL3.
+  ``sdl3`` for the formats it plays and the ``android`` provider for the
+  rest.
 
 **Migration Impact**
 
@@ -1813,7 +1845,7 @@ to :meth:`~kivy.core.audio_output.SoundLoader.load` for one sound:
 
     import os
 
-    os.environ['KIVY_AUDIO_OUTPUT'] = 'gstplayer,sdl3'  # or 'ffpyplayer,sdl3'
+    os.environ['KIVY_AUDIO_OUTPUT'] = 'gstplayer,sdl3'
     import kivy
 
 *Looping and events with the sdl3 audio provider*
@@ -1980,10 +2012,7 @@ What changes, depending on the provider a Kivy 2.3.1 app used:
   neither. ``stop()`` on a stopped sound no longer dispatches ``on_stop``.
 - AVFoundation (``avplayer``): ``unload()`` and ``source`` changes no longer
   dispatch ``on_stop`` when the sound was already stopped.
-- ffpyplayer: ``unload()`` now dispatches ``on_stop`` when the sound was
-  playing (2.3.1 set ``state`` without an event) and closes the player.
-  ``play()`` on a playing sound restarts it, instead of only dispatching
-  ``on_play``.
+- ffpyplayer: removed. See *ffpyplayer and ffmpeg providers removed* above.
 
 **Migration Impact**
 
@@ -2003,7 +2032,7 @@ only with GStreamer (``kivy_deps.gstreamer``) or ffpyplayer installed.
   ``pip install kivy``. So do wma files and the audio of mp4, 3gp and 3g2
   files.
 - ``sdl3`` still plays the formats it supports. ``mediafoundation`` is tried
-  after it and before ``gstplayer`` and ffpyplayer.
+  after it and before ``gstplayer``.
 - :attr:`~kivy.core.audio_output.Sound.pitch` changes the speed and keeps the
   pitch, except for flac files. Changing it while a sound plays pauses the
   sound for about 60 ms.
@@ -2025,7 +2054,7 @@ importing Kivy:
 
     import os
 
-    os.environ['KIVY_AUDIO_OUTPUT'] = 'gstplayer'  # or 'ffpyplayer'
+    os.environ['KIVY_AUDIO_OUTPUT'] = 'gstplayer'
     import kivy
 
 *Looping, pause and errors with the gstplayer audio provider*

@@ -187,7 +187,7 @@ class TestInvalidProviderHandling:
 
 
 class TestProviderOrder:
-    """sdl3 first, then the platform's provider, gstplayer, ffpyplayer."""
+    """sdl3 first, then the platform's provider, then gstplayer."""
 
     def test_provider_configs_order(self):
         from kivy.core import PROVIDER_CONFIGS
@@ -198,7 +198,6 @@ class TestProviderOrder:
             ('mediafoundation', 'audio_mediafoundation'),
             ('android', 'audio_android'),
             ('gstplayer', 'audio_gstplayer'),
-            ('ffpyplayer', 'audio_ffpyplayer'),
         ]
 
     def test_registration_follows_kivy_options(self, monkeypatch):

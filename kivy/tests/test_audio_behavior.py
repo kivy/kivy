@@ -56,12 +56,7 @@ _KNOWN_FAILURES = {
 
 # Cases that crash the test process, in the same format. They are reported
 # as xfail without running; remove the entry with the fix.
-_KNOWN_CRASHES = {
-    # unload() leaves each MediaPlayer running until garbage collection,
-    # and after a few dozen tests ffpyplayer segfaults in load() or
-    # get_pts(); with damaged.ogg, whose duration never arrives, every time.
-    ('ffpyplayer', '*', '*', '*'),
-}
+_KNOWN_CRASHES = {}
 
 # Damaged files a provider must report through on_error: its native play
 # fails, or playback ends having played nothing. Other damaged files may
