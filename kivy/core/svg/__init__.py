@@ -17,6 +17,18 @@ This module is the backend used by :class:`~kivy.uix.svg.SvgWidget` and
 :class:`~kivy.uix.svg.AsyncSvgWidget`.  Application code should use those
 widgets rather than calling :class:`SvgLoader` directly.
 
+Install ``kivy[resvg]`` to enable the optional resvg provider. Set
+``KIVY_SVG=resvg,thorvg`` before importing Kivy to give resvg priority for
+``SvgWidget`` and ``AsyncSvgWidget``.
+
+:class:`~kivy.uix.image.Image` and ``CoreImage`` use the separate
+``KIVY_IMAGE`` provider order. Place ``resvg_svg`` before ``thorvg_svg`` in
+that list to give resvg priority, or use
+``@image_provider:resvg_svg(icons/house.svg)`` for an individual image.
+
+The first resvg render that uses system fonts can incur a one-time font
+loading delay. With ``SvgWidget``, that render runs on the main thread.
+
 .. versionadded:: 3.0.0
 '''
 
@@ -199,5 +211,5 @@ class SvgLoader:
 
 
 _svg_providers = get_provider_modules('svg')
-svg_libs = [make_provider_tuple('thorvg', _svg_providers)]
+svg_libs = [make_provider_tuple(name, _svg_providers) for name in _svg_providers]
 libs_loaded = core_register_libs('svg', svg_libs)

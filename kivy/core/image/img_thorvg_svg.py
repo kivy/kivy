@@ -79,21 +79,8 @@ except ImportError:
 from kivy.logger import Logger
 from kivy.resources import resource_find
 from kivy.core.image import ImageLoaderBase, ImageData, ImageLoader
+from kivy.core.image import _apply_min_raster_size as _apply_min_raster_size
 from kivy.config import Config
-
-def _apply_min_raster_size(w, h, min_size=512):
-    """Return *(w', h')* with no dimension below *min_size*, aspect ratio preserved.
-
-    If both dimensions already meet *min_size* the values are returned
-    unchanged (cast to ``int``).  If either dimension is zero or negative,
-    ``(min_size, min_size)`` is returned.
-    """
-    if w <= 0 or h <= 0:
-        return min_size, min_size
-    if w >= min_size and h >= min_size:
-        return int(w), int(h)
-    scale = max(min_size / w, min_size / h)
-    return int(w * scale), int(h * scale)
 
 def _render_svg_to_rgba(canvas, picture, width, height, source=None):
     """Rasterize the loaded *picture* to RGBA bytes at (*width*, *height*).

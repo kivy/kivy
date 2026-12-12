@@ -257,6 +257,11 @@ class SvgWidget(Widget):
     Absent keys fall back to SVG defaults.  Changing this property triggers
     a re-render at the current raster size.
 
+    With the resvg provider, each render with overrides copies and serializes
+    the SVG tree, rasterizes the SVG to PNG, and decodes the PNG on the UI
+    thread. Frequent updates such as opacity animations can drop frames,
+    especially with large SVGs or textures.
+
     Example::
 
         svg.element_overrides = {
@@ -272,6 +277,9 @@ class SvgWidget(Widget):
     '''Intrinsic SVG dimensions from the ``viewBox`` or ``width``/``height``
     attributes.  Set at load time, before rasterization; ``[0, 0]`` before
     any source is loaded.
+
+    When resvg can measure only the aspect ratio, it reports proportional
+    dimensions with a shorter side of one.
 
     This is the correct property to use when you want the widget to display
     at the SVG's natural pixel size.  Because ``viewbox_size`` is populated

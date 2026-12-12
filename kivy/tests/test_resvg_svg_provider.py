@@ -1,0 +1,160 @@
+from io import BytesIO
+import os
+import subprocess
+import sys
+
+import pytest
+
+
+@pytest.fixture
+def resvg():
+    pytest.importorskip('resvg_py')
+    pytest.importorskip('PIL')
+
+
+@pytest.fixture
+def provider(resvg):
+    from kivy.core.svg.svg_resvg import SvgProviderResvg
+    return SvgProviderResvg()
+
+
+def svg(attributes, content=''):
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" {attributes}>'
+        f'{content}</svg>'
+    )
+
+
+@pytest.mark.parametrize(('attributes', 'size'), [
+    ('width="1in" height="72pt"', (96, 96)),
+    ('width="1IN" height="72PT"', (96, 96)),
+    ('width="10em" height="5em"', (160, 80)),
+    ('width="10EX" height="5em" font-size="24"', (120, 120)),
+    ('viewBox="0 0 20 10"', (20, 10)),
+    ('width="40" viewBox="0 0 20 10"', (40, 20)),
+])
+def test_document_size(provider, attributes, size):
+    assert provider.load_data(svg(attributes))
+    assert provider.get_document_size() == size
+
+
+@pytest.mark.parametrize(('attributes', 'size'), [
+    ('width="50%" height="25%"', (2, 1)),
+    ('width="40" height="25%"', (40, 20)),
+    ('width="10em" height="80" style="font-size:24px"', (240, 80)),
+])
+def test_document_size_from_bounded_probe(provider, attributes, size):
+    assert provider.load_data(svg(
+        attributes, '<rect width="40" height="20"/>'))
+    assert provider.get_document_size() == pytest.approx(size, rel=0.002)
+
+
+def test_non_utf8_svg(provider):
+    markup = '<?xml version="1.0" encoding="iso-8859-1"?>' + svg(
+        'width="10" height="10"', '<g id="café"/>')
+    assert provider.load_data(markup.encode('iso-8859-1'))
+    assert provider.get_element_ids() == ['café']
+
+
+@pytest.mark.parametrize('style', ['', 'style="fill:red"'])
+def test_element_overrides(provider, style):
+    assert provider.load_data(svg(
+        'width="4" height="4"',
+        f'<rect id="layer" width="4" height="4" {style}/>'))
+    render = provider.render
+    assert render(4, 4)[3] == 255
+    assert render(4, 4, element_overrides={'layer': {'visible': False}})[3] == 0
+    assert render(4, 4, element_overrides={'layer': {'opacity': 0.5}})[3] == 128
+    assert render(4, 4)[3] == 255
+
+
+def test_current_color(provider):
+    assert provider.load_data(svg(
+        'width="4" height="4"',
+        '<rect width="4" height="4" fill="currentColor"/>'))
+    assert provider.render(4, 4, current_color=(0, 1, 0, 1))[:4] == bytes(
+        (0, 255, 0, 255))
+
+
+def test_render_centers_padding(provider):
+    from PIL import Image
+
+    assert provider.load_data(svg(
+        'width="10em" height="5em"', '<rect width="100%" height="100%"/>'))
+    image = Image.frombytes('RGBA', (16, 16), provider.render(16, 16))
+    assert image.getbbox() == (0, 4, 16, 12)
+
+
+def test_render_ignores_pillow_limit_for_generated_png(provider, monkeypatch):
+    from PIL import Image
+
+    assert provider.load_data(svg(
+        'width="4" height="4"', '<rect width="4" height="4"/>'))
+    monkeypatch.setattr(Image, 'MAX_IMAGE_PIXELS', 4)
+    assert provider.render(4, 4) == bytes((0, 0, 0, 255)) * 16
+    assert Image.MAX_IMAGE_PIXELS == 4
+
+
+def test_load_resolves_relative_image(provider, tmp_path):
+    from PIL import Image
+
+    Image.new('RGBA', (4, 4), 'red').save(tmp_path / 'tile.png')
+    source = tmp_path / 'icon.svg'
+    source.write_text(svg(
+        'width="4" height="4"',
+        '<image xmlns:xlink="http://www.w3.org/1999/xlink" '
+        'xlink:href="tile.png" width="4" height="4"/>'), encoding='utf-8')
+    assert provider.load(source)
+    assert provider.render(4, 4) == bytes((255, 0, 0, 255)) * 16
+
+
+def test_image_loader_uri_size(resvg, tmp_path):
+    from kivy.core.image import ImageLoader
+
+    source = tmp_path / 'icon.svg'
+    source.write_text(svg('width="10em" height="5em"'), encoding='utf-8')
+    image = ImageLoader.load(
+        f'@image_provider:resvg_svg[size=128]({source.as_posix()})',
+        _lazy=False)
+    assert image.size == (256, 128)
+
+
+def test_core_image_loads_svg_from_memory(resvg):
+    from kivy.core.image import Image as CoreImage
+
+    source = svg('width="50%" height="25%"', '<rect width="40" height="20"/>')
+    image = CoreImage(
+        BytesIO(source.encode()), ext='svg', image_provider='resvg_svg')
+    assert image.width > image.height > 0
+    assert image.width / image.height == 2
+
+
+@pytest.mark.parametrize('failure', ['load', 'render'])
+def test_image_loader_raises_value_error(resvg, monkeypatch, failure):
+    from kivy.core.image.img_resvg_svg import ImageLoaderResvgSvg
+    from kivy.core.svg.svg_resvg import SvgProviderResvg
+
+    source = b'invalid SVG'
+    message = 'Unable to load SVG'
+    if failure == 'render':
+        source = svg('width="4" height="4"').encode()
+        monkeypatch.setattr(SvgProviderResvg, 'render', lambda *args: None)
+        message = 'Unable to rasterize SVG'
+    with pytest.raises(ValueError, match=message):
+        ImageLoaderResvgSvg(
+            '__inline__', inline=True, rawdata=BytesIO(source))
+
+
+def test_resvg_image_import_respects_disabled_svg_provider(resvg):
+    # A fresh interpreter keeps both categories' registries isolated.
+    env = dict(os.environ, KIVY_SVG='thorvg', KIVY_IMAGE='resvg_svg',
+               KIVY_NO_ARGS='1')
+    env.pop('KIVY_DOC', None)
+    script = '''
+from kivy.core.image import ImageLoader
+from kivy.core.svg import SvgLoader
+
+assert any(loader._provider_name == 'resvg_svg' for loader in ImageLoader.loaders)
+assert all(provider._provider_name != 'resvg' for provider in SvgLoader.providers)
+'''
+    subprocess.run([sys.executable, '-c', script], env=env, check=True)
