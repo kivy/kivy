@@ -1,10 +1,19 @@
+from io import BytesIO
+import os
+import subprocess
+import sys
+
 import pytest
 
 
 @pytest.fixture
-def provider():
+def resvg():
     pytest.importorskip('resvg_py')
     pytest.importorskip('PIL')
+
+
+@pytest.fixture
+def provider(resvg):
     from kivy.core.svg.svg_resvg import SvgProviderResvg
     return SvgProviderResvg()
 
@@ -84,3 +93,68 @@ def test_render_ignores_pillow_limit_for_generated_png(provider, monkeypatch):
     monkeypatch.setattr(Image, 'MAX_IMAGE_PIXELS', 4)
     assert provider.render(4, 4) == bytes((0, 0, 0, 255)) * 16
     assert Image.MAX_IMAGE_PIXELS == 4
+
+
+def test_load_resolves_relative_image(provider, tmp_path):
+    from PIL import Image
+
+    Image.new('RGBA', (4, 4), 'red').save(tmp_path / 'tile.png')
+    source = tmp_path / 'icon.svg'
+    source.write_text(svg(
+        'width="4" height="4"',
+        '<image xmlns:xlink="http://www.w3.org/1999/xlink" '
+        'xlink:href="tile.png" width="4" height="4"/>'), encoding='utf-8')
+    assert provider.load(source)
+    assert provider.render(4, 4) == bytes((255, 0, 0, 255)) * 16
+
+
+def test_image_loader_uri_size(resvg, tmp_path):
+    from kivy.core.image import ImageLoader
+
+    source = tmp_path / 'icon.svg'
+    source.write_text(svg('width="10em" height="5em"'), encoding='utf-8')
+    image = ImageLoader.load(
+        f'@image_provider:resvg_svg[size=128]({source.as_posix()})',
+        _lazy=False)
+    assert image.size == (256, 128)
+
+
+def test_core_image_loads_svg_from_memory(resvg):
+    from kivy.core.image import Image as CoreImage
+
+    source = svg('width="50%" height="25%"', '<rect width="40" height="20"/>')
+    image = CoreImage(
+        BytesIO(source.encode()), ext='svg', image_provider='resvg_svg')
+    assert image.width > image.height > 0
+    assert image.width / image.height == 2
+
+
+@pytest.mark.parametrize('failure', ['load', 'render'])
+def test_image_loader_raises_value_error(resvg, monkeypatch, failure):
+    from kivy.core.image.img_resvg_svg import ImageLoaderResvgSvg
+    from kivy.core.svg.svg_resvg import SvgProviderResvg
+
+    source = b'invalid SVG'
+    message = 'Unable to load SVG'
+    if failure == 'render':
+        source = svg('width="4" height="4"').encode()
+        monkeypatch.setattr(SvgProviderResvg, 'render', lambda *args: None)
+        message = 'Unable to rasterize SVG'
+    with pytest.raises(ValueError, match=message):
+        ImageLoaderResvgSvg(
+            '__inline__', inline=True, rawdata=BytesIO(source))
+
+
+def test_resvg_image_import_respects_disabled_svg_provider(resvg):
+    # A fresh interpreter keeps both categories' registries isolated.
+    env = dict(os.environ, KIVY_SVG='thorvg', KIVY_IMAGE='resvg_svg',
+               KIVY_NO_ARGS='1')
+    env.pop('KIVY_DOC', None)
+    script = '''
+from kivy.core.image import ImageLoader
+from kivy.core.svg import SvgLoader
+
+assert any(loader._provider_name == 'resvg_svg' for loader in ImageLoader.loaders)
+assert all(provider._provider_name != 'resvg' for provider in SvgLoader.providers)
+'''
+    subprocess.run([sys.executable, '-c', script], env=env, check=True)
