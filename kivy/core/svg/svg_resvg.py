@@ -22,22 +22,38 @@ _LENGTH_UNITS = {
     '': 1, 'px': 1, 'in': 96, 'cm': 96 / 2.54, 'mm': 96 / 25.4,
     'pt': 96 / 72, 'pc': 16,
 }
-_LENGTH = re.compile(r'([+-]?(?:\d*\.\d+|\d+\.?)(?:[eE][+-]?\d+)?)([a-z]*)')
+_LENGTH = re.compile(
+    r'([+-]?(?:\d*\.\d+|\d+\.?)(?:e[+-]?\d+)?)([a-z]*)', re.IGNORECASE)
 
 
-def _length(value):
+def _length(value, font_size=0):
     match = _LENGTH.fullmatch(value.strip())
-    if match is None or match[2] not in _LENGTH_UNITS:
+    if match is None:
         return 0.0
-    pixels = float(match[1]) * _LENGTH_UNITS[match[2]]
+    unit = match[2].lower()
+    if unit == 'em':
+        scale = font_size
+    elif unit == 'ex':
+        scale = font_size / 2
+    else:
+        scale = _LENGTH_UNITS.get(unit, 0)
+    pixels = float(match[1]) * scale
     return pixels if isfinite(pixels) and pixels > 0 else 0.0
 
 
 def _document_size(root):
     # resvg-py's public API only exposes dimensions after rasterization.
     # Read SVG metadata without allocating a pixmap at the intrinsic size.
-    width = _length(root.get('width', ''))
-    height = _length(root.get('height', ''))
+    # A stylesheet or inline style can change the root's font size.
+    font_size = _length(root.get('font-size', '16px'), 16)
+    if root.get('style') or any(root.iter('{http://www.w3.org/2000/svg}style')):
+        font_size = 0
+    dimensions = [root.get(name, '').strip() for name in ('width', 'height')]
+    width, height = (_length(value, font_size) for value in dimensions)
+    if not font_size and any(
+            value.lower().endswith(('em', 'ex')) for value in dimensions):
+        return width, height
+
     viewbox = root.get('viewBox', '').replace(',', ' ').split()
     if len(viewbox) == 4:
         vw, vh = map(_length, viewbox[2:])
@@ -80,17 +96,41 @@ class SvgProviderResvg(SvgProviderBase):
                 markup = bytes(data).decode('utf-8-sig', errors='replace')
                 if '\ufffd' in markup or '\0' in markup:
                     markup = ET.tostring(root, encoding='unicode')
-            # Reject documents resvg cannot parse before SvgLoader selects
-            # this provider. The discarded render does not need system fonts.
-            svg_to_bytes(
-                svg_string=markup, width=1, height=1, dpi=96,
-                resources_dir=resources_dir, skip_system_fonts=True)
-        except (ET.ParseError, LookupError, TypeError, ValueError) as exc:
+            # resvg's length parser expects lowercase unit suffixes.
+            normalized = False
+            for name in ('width', 'height', 'font-size'):
+                value = root.get(name, '').strip()
+                match = _LENGTH.fullmatch(value)
+                if match and match[2] != match[2].lower():
+                    root.set(name, match[1] + match[2].lower())
+                    normalized = True
+            if normalized:
+                markup = ET.tostring(root, encoding='unicode')
+
+            width, height = _document_size(root)
+            probe_size = 1 if width and height else 1024
+            # If the dimensions are resolved, only check that resvg can
+            # parse the document. Otherwise, text can affect the measured
+            # aspect ratio, so use the same fonts as the final render.
+            png = svg_to_bytes(
+                svg_string=markup, width=probe_size, height=probe_size, dpi=96,
+                resources_dir=resources_dir, skip_system_fonts=probe_size == 1)
+            if probe_size != 1:
+                with PngImageFile(BytesIO(png)) as image:
+                    probe_width, probe_height = image.size
+                # The probe measures the ratio. Use a known dimension as the
+                # scale, or let the caller's raster floor determine the size.
+                scale = (width / probe_width if width else
+                         height / probe_height if height else
+                         1 / min(probe_width, probe_height))
+                width, height = probe_width * scale, probe_height * scale
+        except (ET.ParseError, LookupError, OSError, SyntaxError, TypeError,
+                ValueError) as exc:
             Logger.debug(f'SvgResvg: cannot load SVG: {exc}')
             return False
 
         self._document = markup, root, resources_dir
-        self._size = _document_size(root)
+        self._size = width, height
         self._element_ids = [element_id for element in root.iter()
                              if (element_id := element.get('id'))]
         return True

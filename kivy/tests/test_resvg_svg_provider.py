@@ -18,12 +18,26 @@ def svg(attributes, content=''):
 
 @pytest.mark.parametrize(('attributes', 'size'), [
     ('width="1in" height="72pt"', (96, 96)),
+    ('width="1IN" height="72PT"', (96, 96)),
+    ('width="10em" height="5em"', (160, 80)),
+    ('width="10EX" height="5em" font-size="24"', (120, 120)),
     ('viewBox="0 0 20 10"', (20, 10)),
     ('width="40" viewBox="0 0 20 10"', (40, 20)),
 ])
 def test_document_size(provider, attributes, size):
     assert provider.load_data(svg(attributes))
     assert provider.get_document_size() == size
+
+
+@pytest.mark.parametrize(('attributes', 'size'), [
+    ('width="50%" height="25%"', (2, 1)),
+    ('width="40" height="25%"', (40, 20)),
+    ('width="10em" height="80" style="font-size:24px"', (240, 80)),
+])
+def test_document_size_from_bounded_probe(provider, attributes, size):
+    assert provider.load_data(svg(
+        attributes, '<rect width="40" height="20"/>'))
+    assert provider.get_document_size() == pytest.approx(size, rel=0.002)
 
 
 def test_non_utf8_svg(provider):
