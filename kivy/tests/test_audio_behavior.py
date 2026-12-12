@@ -22,12 +22,22 @@ Files in ``audio_fixtures/``, each in every format of ``EXTENSIONS``:
 - ``short1``: a 1.0 s 440 Hz sine, 48 kHz mono.
 - ``notaudio``: 4 KiB of random bytes.
 - ``damaged``: the header of a 10 s file, then 64 KiB of random bytes.
+
+A provider that opens ``http`` URLs (:meth:`Sound.schemes`) also runs every
+test with the MP3 files served over HTTP from this process (``STREAM``).
 """
 
+import functools
+import io
+import mimetypes
 import os
+import random
+import re
 import shutil
 import sys
+import threading
 import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
@@ -36,22 +46,20 @@ if os.environ.get('KIVY_TEST_AUDIO') == '0':
 
 FIXTURES = os.path.join(os.path.dirname(__file__), 'audio_fixtures')
 EXTENSIONS = ('wav', 'flac', 'mp3', 'ogg', 'opus', 'aiff', 'm4a', 'aac', 'caf')
+# The ext of the stream cases: the MP3 fixtures over HTTP.
+STREAM = 'http-mp3'
 
 # (provider, platform, ext, test) tuples; all but provider may be '*'. A
 # match is marked xfail(strict=True), so a fix fails the run until its
 # entry is removed. Each provider's contract work removes its entries.
 _KNOWN_FAILURES = {
-    # No on_eos, pause, SoundLoadError or on_error yet.
-    ('avplayer', '*', '*', 'test_play_to_end'),
-    ('avplayer', '*', '*', 'test_pause'),
-    ('avplayer', '*', '*', 'test_seek_paused'),
-    ('avplayer', '*', '*', 'test_notaudio'),
-    ('avplayer', '*', '*', 'test_source_notaudio'),
-    ('avplayer', '*', '*', 'test_restart_from_pause'),
-    ('avplayer', '*', '*', 'test_damaged'),
     # AVAudioPlayer accepts random bytes that contain a false MP3 frame
-    # sync, and plays 26 ms of noise.
+    # sync, and plays 26 ms of noise. AVPlayer opens the same file over
+    # HTTP, estimates a length of 2 s, and plays to the end.
     ('avplayer', '*', 'mp3', 'test_notaudio'),
+    ('avplayer', '*', 'mp3', 'test_source_notaudio'),
+    ('avplayer', '*', STREAM, 'test_notaudio'),
+    ('avplayer', '*', STREAM, 'test_source_notaudio'),
 }
 
 # Cases that crash the test process, in the same format. They are reported
@@ -106,10 +114,10 @@ def pytest_generate_tests(metafunc):
     cases = []
     for provider in SoundLoader._classes:
         name = provider._provider_name
-        claimed = provider.extensions()
-        for ext in EXTENSIONS:
-            if ext not in claimed:
-                continue
+        exts = [ext for ext in EXTENSIONS if ext in provider.extensions()]
+        if 'http' in provider.schemes():
+            exts.append(STREAM)
+        for ext in exts:
             key = (name, platform, ext, metafunc.function.__name__)
             marks = []
             if _matches(_KNOWN_CRASHES, key):
@@ -143,6 +151,58 @@ if sys.platform in ('darwin', 'ios'):
             time.sleep(max(0., seconds - (time.monotonic() - start)))
 else:
     _sleep = time.sleep
+
+
+class _RangeHandler(SimpleHTTPRequestHandler):
+    '''Serves FIXTURES, with the range requests media players make.'''
+
+    def log_message(self, format, *args):
+        pass
+
+    def end_headers(self):
+        # GStreamer's first request has no Range header; without this on
+        # that full response, it treats the file as not seekable.
+        self.send_header('Accept-Ranges', 'bytes')
+        super().end_headers()
+
+    def send_head(self):
+        match = re.fullmatch(r'bytes=(\d*)-(\d*)',
+                             self.headers.get('Range', ''))
+        if match is None:
+            return super().send_head()
+        try:
+            with open(self.translate_path(self.path), 'rb') as f:
+                data = f.read()
+        except OSError:
+            self.send_error(404)
+            return None
+        first, last = match.groups()
+        if first:
+            start = int(first)
+            end = min(int(last), len(data) - 1) if last else len(data) - 1
+        else:
+            start, end = max(0, len(data) - int(last or 0)), len(data) - 1
+        if start >= len(data) or start > end:
+            self.send_error(416)
+            return None
+        self.send_response(206)
+        self.send_header('Content-Type', mimetypes.guess_type(self.path)[0]
+                         or 'application/octet-stream')
+        self.send_header('Content-Range',
+                         'bytes %d-%d/%d' % (start, end, len(data)))
+        self.send_header('Content-Length', str(end - start + 1))
+        self.end_headers()
+        return io.BytesIO(data[start:end + 1])
+
+
+@functools.cache
+def _server_url():
+    server = ThreadingHTTPServer(
+        ('127.0.0.1', 0),
+        functools.partial(_RangeHandler, directory=FIXTURES))
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return 'http://127.0.0.1:%d/' % server.server_address[1]
 
 
 def _pump(clock):
@@ -204,18 +264,33 @@ class _Harness:
     def __init__(self, provider, ext, clock):
         self.provider = provider
         self.ext = ext
+        self.stream = ext == STREAM
         self.clock = clock
         self.sounds = []
 
     def path(self, kind='short1'):
+        if self.stream:
+            return '%s%s.mp3' % (_server_url(), kind)
         return os.path.join(FIXTURES, '%s.%s' % (kind, self.ext))
+
+    def copy(self, tmp_path):
+        '''Another source with the same audio.'''
+        if self.stream:
+            return self.path() + '?copy'
+        other = str(tmp_path / ('other.' + self.ext))
+        shutil.copy(self.path(), other)
+        return other
 
     def load(self, kind='short1', source=None):
         '''Returns the sound and its _Events.'''
         sound = self.provider(source=source or self.path(kind))
         self.sounds.append(sound)
         sound.volume = VOLUME
-        return sound, _Events(sound)
+        events = _Events(sound)
+        if self.stream:
+            # A URL opens after load() returns.
+            self.wait_for(lambda: sound.length > 0 or events, 5.0)
+        return sound, events
 
     def wait(self, seconds, each=None):
         deadline = time.monotonic() + seconds
@@ -361,6 +436,12 @@ def test_volume_pitch(audio):
 
 def test_notaudio(audio):
     from kivy.core.audio_output import SoundLoadError
+    if audio.stream:
+        # A URL's provider reports it through on_error instead.
+        sound, events = audio.load('notaudio')
+        assert events == ['on_error']
+        assert sound.state == 'stop'
+        return
     with pytest.raises(SoundLoadError):
         audio.load('notaudio')
 
@@ -434,8 +515,7 @@ def test_unload_loaded(audio):
 
 
 def test_source_change_stopped(audio, tmp_path):
-    other = str(tmp_path / ('other.' + audio.ext))
-    shutil.copy(audio.path(), other)
+    other = audio.copy(tmp_path)
     sound, events = audio.load()
     sound.source = other
     audio.wait(0.3)
@@ -444,8 +524,7 @@ def test_source_change_stopped(audio, tmp_path):
 
 
 def test_source_change_playing(audio, tmp_path):
-    other = str(tmp_path / ('other.' + audio.ext))
-    shutil.copy(audio.path(), other)
+    other = audio.copy(tmp_path)
     sound, events = audio.load()
     sound.play()
     audio.wait(0.2)
@@ -467,6 +546,44 @@ def test_unload_cycles(audio):
         _pump(audio.clock)
     audio.wait(0.5)
     assert recorded == [['on_play', 'on_stop']] * 50
+
+
+_OPERATIONS = (
+    lambda sound, rng: sound.play(),
+    lambda sound, rng: sound.pause(),
+    lambda sound, rng: sound.resume(),
+    lambda sound, rng: sound.stop(),
+    lambda sound, rng: sound.seek(rng.uniform(0, 0.8)),
+    lambda sound, rng: setattr(sound, 'volume', VOLUME * rng.random()),
+    lambda sound, rng: setattr(sound, 'pitch', rng.uniform(0.5, 2)),
+)
+
+
+def test_random_operations(audio):
+    # Faster than some players carry commands out.
+    rng = random.Random(9)
+    sound, events = audio.load()
+    for _ in range(200):
+        rng.choice(_OPERATIONS)(sound, rng)
+        audio.wait(rng.uniform(0, 0.02))
+    sound.pitch = 1.
+    sound.stop()
+    audio.wait(0.5)
+    assert sound.state == 'stop'
+    playing = False
+    for event in events:
+        assert event != 'on_error'
+        if event == 'on_play':
+            assert not playing
+            playing = True
+        elif event == 'on_stop':
+            assert playing
+            playing = False
+    del events[:]
+    sound.play()
+    assert _play_to_end(audio, sound)
+    audio.wait(0.2)
+    assert events == ['on_play', 'on_eos', 'on_stop']
 
 
 def test_damaged(audio):
