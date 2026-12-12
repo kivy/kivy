@@ -32,6 +32,8 @@ AudioAndroid: Kivy audio implementation for Android using native API
   background service, or before ``App.run()``. Without the event loop,
   ``on_eos`` and ``on_error`` (and the ``on_stop`` after ``on_eos``) are
   dispatched on a thread of the provider; while it runs, on Kivy's thread.
+  Keep those handlers short: until one returns, other sounds' events wait
+  and calls to any sound from other threads block.
 
 .. versionchanged:: 3.0.0
     Pause, ``on_eos``, ``on_error``, ``pitch``, gapless loops, and
