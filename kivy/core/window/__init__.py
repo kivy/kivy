@@ -200,6 +200,19 @@ class Keyboard(EventDispatcher):
         return ''
 
 
+def _utf16_range_to_chars(text, start, length):
+    """Convert UTF-16 code-unit (start, length) to Python character counts."""
+    if start < 0:
+        return None, 0
+    encoded = text.encode('utf-16-le')
+    max_units = len(encoded) // 2
+    u_start = min(start, max_units)
+    u_end = min(u_start + max(0, length), max_units)
+    char_start = len(encoded[:u_start * 2].decode('utf-16-le', 'ignore'))
+    char_end = len(encoded[:u_end * 2].decode('utf-16-le', 'ignore'))
+    return char_start, char_end - char_start
+
+
 class WindowBase(EventDispatcher):
     '''WindowBase is an abstract window widget for any window implementation.
 
@@ -348,9 +361,14 @@ class WindowBase(EventDispatcher):
         `on_textedit(self, text)`:
             Fired when inputting with IME.
             The string inputting with IME is set as the parameter of
-            this event.
+            this event. :attr:`textedit_start` and :attr:`textedit_length`
+            provide the composition cursor position and selected clause
+            length within ``text`` during the dispatch.
 
             .. versionadded:: 1.10.1
+
+            .. versionchanged:: 3.0.0
+                Added :attr:`textedit_start` and :attr:`textedit_length`.
     '''
 
     __instance = None
@@ -2319,11 +2337,35 @@ class WindowBase(EventDispatcher):
     def on_textedit(self, text):
         '''Event called when inputting with IME.
         The string inputting with IME is set as the parameter of
-        this event.
+        this event. :attr:`textedit_start` and :attr:`textedit_length`
+        provide the composition cursor position and selected clause length
+        within ``text``.
 
         .. versionadded:: 1.10.1
+
+        .. versionchanged:: 3.0.0
+            Added :attr:`textedit_start` and :attr:`textedit_length`.
         '''
         pass
+
+    textedit_start = NumericProperty(None, allownone=True)
+    '''Start index (in characters) of the IME composition cursor/clause
+    within the text passed to :meth:`on_textedit`, or ``None`` if not
+    specified. Resets to ``None`` immediately after :meth:`on_textedit`
+    dispatch, so reading it later (e.g. from a Clock callback) returns
+    ``None``.
+
+    .. versionadded:: 3.0.0
+    '''
+
+    textedit_length = NumericProperty(0)
+    '''Length (in characters) of the selected/converting IME composition
+    clause starting at :attr:`textedit_start`. Resets to ``0`` immediately
+    after :meth:`on_textedit` dispatch, so reading it later (e.g. from a
+    Clock callback) returns ``0``.
+
+    .. versionadded:: 3.0.0
+    '''
 
     dpi = NumericProperty(96.)
     '''Return the DPI of the screen as computed by the window. If the

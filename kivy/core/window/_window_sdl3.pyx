@@ -1056,7 +1056,7 @@ cdef class _WindowSDL3Storage:
             return ('textinput', s)
         elif event.type == SDL_EVENT_TEXT_EDITING:
             s = event.edit.text.decode('utf-8')
-            return ('textedit', s)
+            return ('textedit', s, event.edit.start, event.edit.length)
         elif event.type == SDL_EVENT_DROP_FILE:
             return ('dropfile', event.drop.data)
         elif event.type == SDL_EVENT_DROP_TEXT:

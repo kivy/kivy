@@ -64,6 +64,199 @@ class TextInputIMETest(unittest.TestCase):
         Window.dispatch('on_textedit', '세')
         self.assertEqual(ti.text, 'abc하세')
 
+    def test_ime_composition_range(self):
+        ti = TextInput(text='abc')
+        ti.focused = True
+        self.assertEqual(ti.cursor_index(), 3)
+        try:
+            Window.textedit_start = 1
+            Window.textedit_length = 2
+            Window.dispatch('on_textedit', 'はなよ')
+            self.assertEqual(ti.text, 'abcはなよ')
+            self.assertEqual(ti.cursor_index(), 4)
+            self.assertEqual(ti._ime_selection, [4, 6])
+            self.assertEqual(ti.selection_text, '')
+            self.assertFalse(ti._selection)
+
+            # Updating composition replaces full phrase even with inner cursor
+            Window.textedit_start = 0
+            Window.textedit_length = 1
+            Window.dispatch('on_textedit', '花')
+            self.assertEqual(ti.text, 'abc花')
+            self.assertEqual(ti.cursor_index(), 3)
+            self.assertEqual(ti._ime_selection, [3, 4])
+            self.assertEqual(ti.selection_text, '')
+
+            # Out-of-bounds start/length are clamped safely
+            Window.textedit_start = 99
+            Window.textedit_length = 99
+            Window.dispatch('on_textedit', '木')
+            self.assertEqual(ti.text, 'abc木')
+            self.assertEqual(ti.cursor_index(), 4)
+            self.assertIsNone(ti._ime_selection)
+
+            # Cancelling composition clears text and IME highlight
+            Window.textedit_start = None
+            Window.textedit_length = 0
+            Window.dispatch('on_textedit', '')
+            self.assertEqual(ti.text, 'abc')
+            self.assertEqual(ti.cursor_index(), 3)
+            self.assertIsNone(ti._ime_selection)
+
+            Window.dispatch('on_textinput', '花')
+            self.assertEqual(ti.text, 'abc花')
+            self.assertEqual(ti.cursor_index(), 4)
+        finally:
+            Window.textedit_start = None
+            Window.textedit_length = 0
+            ti.focused = False
+
+    def test_ime_textinput_before_textedit_clear(self):
+        ti = TextInput(text='before after')
+        ti.focused = True
+        ti.cursor = ti.get_cursor_from_index(6)
+        try:
+            Window.textedit_start = 1
+            Window.textedit_length = 2
+            Window.dispatch('on_textedit', 'はなよ')
+            self.assertEqual(ti.text, 'beforeはなよ after')
+            self.assertEqual(ti._ime_selection, [7, 9])
+
+            # Linux IBus/fcitx order: on_textinput arrives before clear
+            Window.dispatch('on_textinput', '花よ')
+            Window.textedit_start = None
+            Window.textedit_length = 0
+            Window.dispatch('on_textedit', '')
+
+            self.assertEqual(ti.text, 'before花よ after')
+            self.assertEqual(ti.cursor_index(), 8)
+            self.assertIsNone(ti._ime_selection)
+            self.assertEqual(ti.selection_text, '')
+        finally:
+            Window.textedit_start = None
+            Window.textedit_length = 0
+            ti.focused = False
+
+    def test_ime_non_bmp_utf16_conversion(self):
+        from kivy.core.window import _utf16_range_to_chars
+
+        # 'a𠮷b' -> UTF-16 units: 'a' (1), '𠮷' (2), 'b' (1)
+        self.assertEqual(_utf16_range_to_chars('a𠮷b', 1, 2), (1, 1))
+        self.assertEqual(_utf16_range_to_chars('a𠮷b', 3, 1), (2, 1))
+        self.assertEqual(_utf16_range_to_chars('𠮷😀c', 4, 1), (2, 1))
+        self.assertEqual(_utf16_range_to_chars('a𠮷b', -1, 0), (None, 0))
+        # Offset inside a surrogate pair must not raise UnicodeDecodeError
+        self.assertEqual(_utf16_range_to_chars('a\U00020BB7', 2, 0), (1, 0))
+        self.assertEqual(_utf16_range_to_chars('a\U00020BB7', 2, 1), (1, 1))
+
+    def test_ime_focus_change_resets_state(self):
+        ti_a = TextInput(text='')
+        ti_b = TextInput(text='')
+        ti_a.focused = True
+        try:
+            Window.dispatch('on_textedit', 'はな')
+            self.assertEqual(ti_a.text, 'はな')
+
+            # Focus moves away before composition is cleared -> remove preedit
+            ti_b.focused = True
+            self.assertEqual(ti_a.text, '')
+            self.assertEqual(ti_a._ime_composition, '')
+            self.assertIsNone(ti_a._ime_cursor)
+            self.assertIsNone(ti_a._ime_start_index)
+            self.assertIsNone(ti_a._ime_selection)
+
+            # Returning to ti_a and typing/backspacing works normally
+            ti_a.focused = True
+            Window.dispatch('on_textinput', 'x')
+            self.assertEqual(ti_a.text, 'x')
+            ti_a.do_backspace()
+            self.assertEqual(ti_a.text, '')
+        finally:
+            ti_a.focused = False
+            ti_b.focused = False
+
+    def test_ime_insert_text_during_composition(self):
+        ti = TextInput(text='abc')
+        ti.focused = True
+        try:
+            Window.textedit_start = 0
+            Window.textedit_length = 3
+            Window.dispatch('on_textedit', 'はなよ')
+            self.assertEqual(ti.text, 'abcはなよ')
+
+            ti.insert_text('!')
+            Window.textedit_start = 0
+            Window.textedit_length = 2
+            Window.dispatch('on_textedit', '花よ')
+            self.assertEqual(ti.text, 'abc!花よ')
+        finally:
+            Window.textedit_start = None
+            Window.textedit_length = 0
+            ti.focused = False
+
+    def test_ime_wrapped_multiline_composition(self):
+        ti = TextInput(text='abcdefghij ', width=120, multiline=True)
+        ti.focused = True
+        try:
+            Window.dispatch('on_textedit', 'はなよはなよはなよ')
+            self.assertGreater(len(ti._lines), 1)
+            Window.dispatch('on_textedit', '花よ')
+            self.assertEqual(ti.text, 'abcdefghij 花よ')
+            Window.dispatch('on_textedit', '')
+            self.assertEqual(ti.text, 'abcdefghij ')
+        finally:
+            ti.focused = False
+
+    def test_ime_selection_adjusted_on_commit(self):
+        ti = TextInput(text='abcdef')
+        ti.focused = True
+        ti.cursor = ti.get_cursor_from_index(3)
+        try:
+            Window.dispatch('on_textedit', 'はな')
+            self.assertEqual(ti.text, 'abcはなdef')
+
+            # Select 'def' (5..8) while composing
+            ti.select_text(5, 8)
+            self.assertEqual(ti.selection_text, 'def')
+
+            # Committing removes 'はな', shifts selection to 'def', replaces it
+            Window.dispatch('on_textinput', 'X')
+            self.assertEqual(ti.text, 'abcX')
+            self.assertEqual(ti.selection_text, '')
+        finally:
+            ti.focused = False
+
+    def test_ime_insert_text_filter_preserves_composition(self):
+        ti = TextInput(text='', input_filter='int')
+        ti.focused = True
+        try:
+            Window.dispatch('on_textedit', 'はな')
+            self.assertEqual(ti.text, 'はな')
+
+            # Rejected input must not remove the active composition
+            ti.insert_text('abc')
+            self.assertEqual(ti.text, 'はな')
+            self.assertEqual(ti._ime_composition, 'はな')
+        finally:
+            ti.focused = False
+
+    def test_ime_listener_signature_unchanged(self):
+        received = []
+
+        def listener(win, text):
+            received.append((text, win.textedit_start, win.textedit_length))
+
+        Window.bind(on_textedit=listener)
+        try:
+            Window.textedit_start = 1
+            Window.textedit_length = 1
+            Window.dispatch('on_textedit', 'はな')
+            self.assertEqual(received, [('はな', 1, 1)])
+        finally:
+            Window.unbind(on_textedit=listener)
+            Window.textedit_start = None
+            Window.textedit_length = 0
+
 
 class TextInputGraphicTest(GraphicUnitTest):
     def test_text_validate(self):

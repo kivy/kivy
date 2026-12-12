@@ -22,7 +22,7 @@ from kivy.logger import Logger
 from kivy.base import EventLoop
 from kivy.clock import Clock
 from kivy.config import Config
-from kivy.core.window import WindowBase
+from kivy.core.window import WindowBase, _utf16_range_to_chars
 try:
     from kivy.core.window._window_sdl3 import _WindowSDL3Storage
 except ImportError:
@@ -734,8 +734,22 @@ class WindowSDL(WindowBase):
                 self.dispatch('on_textinput', text)
 
             elif action == 'textedit':
-                text = args[0]
-                self.dispatch('on_textedit', text)
+                text, start, length = args
+                if not text or start < 0:
+                    self.textedit_start = None
+                    self.textedit_length = 0
+                elif platform in ('win', 'macosx', 'ios'):
+                    self.textedit_start, self.textedit_length = (
+                        _utf16_range_to_chars(text, start, length)
+                    )
+                else:
+                    self.textedit_start = start
+                    self.textedit_length = max(0, length)
+                try:
+                    self.dispatch('on_textedit', text)
+                finally:
+                    self.textedit_start = None
+                    self.textedit_length = 0
 
             # unhandled event !
             else:

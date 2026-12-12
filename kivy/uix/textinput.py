@@ -728,6 +728,7 @@ class TextInput(FocusBehavior, Widget):
         self._selection_finished = True
         self._update_selection(True)
         self._update_graphics_selection()
+        self._update_graphics_ime()
 
     def select_all(self):
         ''' Select all of the text displayed in this TextInput.
@@ -789,6 +790,14 @@ class TextInput(FocusBehavior, Widget):
             elif mode == 'float':
                 if not re.match(self._insert_float_pat, new_text):
                     return
+        if self._ime_composition:
+            self._remove_ime_composition()
+            _lines = self._lines
+            _lines_flags = self._lines_flags
+            col, row = self.cursor
+            cindex = self.cursor_index()
+            text = _lines[row]
+            new_text = text[:col] + substring + text[col:]
         self._set_line_text(row, new_text)
 
         if len_str > 1 or substring == u'\n' or\
@@ -1451,6 +1460,8 @@ class TextInput(FocusBehavior, Widget):
         '''
         if self.readonly:
             return
+        if self._ime_composition:
+            self._remove_ime_composition()
         self._hide_handles(EventLoop.window)
         scroll_x = self.scroll_x
         scroll_y = self.scroll_y
@@ -1519,7 +1530,6 @@ class TextInput(FocusBehavior, Widget):
             # allows smoother scrolling, noticeably
             # faster when dealing with large text.
             self._update_graphics_selection()
-            # self._trigger_update_graphics()
 
     #
     # Touch control
@@ -2360,6 +2370,8 @@ class TextInput(FocusBehavior, Widget):
             self._visible_lines_range = 0, 0
 
         self._update_graphics_selection()
+        if self._ime_selection:
+            self._update_graphics_ime()
 
     def _draw_line(
         self,
@@ -2464,7 +2476,26 @@ class TextInput(FocusBehavior, Widget):
     def _update_graphics_selection(self):
         if not self._selection:
             return
+        self._draw_selection_range(
+            self._selection_from,
+            self._selection_to,
+            'selection',
+            self.selection_color
+        )
+        self._position_handles('both')
 
+    def _update_graphics_ime(self):
+        self.canvas.remove_group('ime_selection')
+        if not self._ime_selection:
+            return
+        self._draw_selection_range(
+            self._ime_selection[0],
+            self._ime_selection[1],
+            'ime_selection',
+            self.ime_selection_color
+        )
+
+    def _draw_selection_range(self, start_idx, end_idx, group, color):
         # local references to avoid dot lookups later
         padding_left, padding_top, padding_right, padding_bottom = self.padding
         rects = self._lines_rects
@@ -2476,22 +2507,19 @@ class TextInput(FocusBehavior, Widget):
         get_cursor_from_index = self.get_cursor_from_index
         draw_selection = self._draw_selection
         canvas_add = self.canvas.add
-        selection_color = self.selection_color
 
         # selection borders
-        a, b = sorted((self._selection_from, self._selection_to))
+        a, b = sorted((start_idx, end_idx))
         selection_start_col, selection_start_row = get_cursor_from_index(a)
         selection_end_col, selection_end_row = get_cursor_from_index(b)
 
         dy = self.line_height + self.line_spacing
-        x = self.x
-        y = top - padding_top + self.scroll_y - selection_start_row * dy
         width = self.width
 
         miny = self.y + padding_bottom
         maxy = top - padding_top + dy
 
-        self.canvas.remove_group('selection')
+        self.canvas.remove_group(group)
         first_visible_line = math.floor(self.scroll_y / dy)
         last_visible_line = math.ceil((self.scroll_y + maxy - miny) / dy)
         width_minus_padding = width - (padding_right + padding_left)
@@ -2517,11 +2545,11 @@ class TextInput(FocusBehavior, Widget):
                 width_minus_padding,
                 padding_left,
                 padding_right,
-                x,
+                self.x,
                 canvas_add,
-                selection_color
+                color,
+                group=group
             )
-        self._position_handles('both')
 
     def _draw_selection(
         self,
@@ -2539,7 +2567,8 @@ class TextInput(FocusBehavior, Widget):
         padding_right,
         x,
         canvas_add,
-        selection_color
+        selection_color,
+        group='selection'
     ):
         selection_start_col, selection_start_row = selection_start
         selection_end_col, selection_end_row = selection_end
@@ -2574,12 +2603,12 @@ class TextInput(FocusBehavior, Widget):
         if beg == end:
             return
 
-        canvas_add(Color(*selection_color, group='selection'))
+        canvas_add(Color(*selection_color, group=group))
         canvas_add(
             Rectangle(
                 pos=(beg, y),
                 size=(end - beg, h),
-                group='selection'
+                group=group
             )
         )
 
@@ -3040,14 +3069,20 @@ class TextInput(FocusBehavior, Widget):
             self._key_up(key)
 
     def keyboard_on_textinput(self, window, text):
+        if self._ime_composition:
+            self._remove_ime_composition()
         if self._selection:
             self.delete_selection()
         self.insert_text(text, False)
 
     # current IME composition in progress by the IME system, or '' if nothing
     _ime_composition = StringProperty('')
-    # cursor position of last IME event
+    # cursor position at the end of the last IME composition
     _ime_cursor = ListProperty(None, allownone=True)
+    # character index in self.text where the active IME composition starts
+    _ime_start_index = NumericProperty(None, allownone=True)
+    # character range [start, end] of the highlighted IME clause, or None
+    _ime_selection = ListProperty(None, allownone=True)
 
     def _bind_keyboard(self):
         super()._bind_keyboard()
@@ -3056,36 +3091,97 @@ class TextInput(FocusBehavior, Widget):
     def _unbind_keyboard(self):
         super()._unbind_keyboard()
         Window.unbind(on_textedit=self.window_on_textedit)
+        self._remove_ime_composition()
+
+    def _remove_ime_composition(self):
+        self._ime_selection = None
+        self.canvas.remove_group('ime_selection')
+        if not self._ime_composition:
+            self._ime_start_index = None
+            return
+        len_ime = len(self._ime_composition)
+        if self._ime_start_index is not None:
+            start_ci = int(self._ime_start_index)
+            end_ci = start_ci + len_ime
+        else:
+            end_ci = self.cursor_index(self._ime_cursor)
+            start_ci = end_ci - len_ime
+        if start_ci >= 0 and self.text[start_ci:end_ci] == self._ime_composition:
+            start = self.get_cursor_from_index(start_ci)
+            finish = self.get_cursor_from_index(end_ci)
+            cur_line = (
+                self._lines[start[1]][:start[0]] +
+                self._lines[finish[1]][finish[0]:]
+            )
+            self._set_line_text(start[1], cur_line)
+            start_del, finish_del, lines, lines_flags, len_lines = \
+                self._get_line_from_cursor(
+                    start[1], cur_line,
+                    lines=(self._lines[:start[1] + 1] +
+                           self._lines[finish[1] + 1:]),
+                    lines_flags=(self._lines_flags[:start[1] + 1] +
+                                 self._lines_flags[finish[1] + 1:])
+                )
+            self._refresh_text_from_property(
+                'del', start_del,
+                finish_del + (finish[1] - start[1]),
+                lines, lines_flags, len_lines
+            )
+            if self._selection:
+                def _adjust_bound(pos):
+                    if pos >= end_ci:
+                        return pos - len_ime
+                    if pos > start_ci:
+                        return start_ci
+                    return pos
+
+                self._selection_from = _adjust_bound(self._selection_from)
+                self._selection_to = _adjust_bound(self._selection_to)
+                self._update_selection(self._selection_finished)
+            self.cursor = self.get_cursor_from_index(start_ci)
+        self._ime_composition = ''
+        self._ime_cursor = None
+        self._ime_start_index = None
 
     def window_on_textedit(self, window, ime_input):
+        self._remove_ime_composition()
         text_lines = self._lines or ['']
-        if self._ime_composition:
-            pcc, pcr = self._ime_cursor
-            text = text_lines[pcr]
-            len_ime = len(self._ime_composition)
-            if text[pcc - len_ime:pcc] == self._ime_composition:  # always?
-                remove_old_ime_text = text[:pcc - len_ime] + text[pcc:]
-                ci = self.cursor_index()
-                self._refresh_text_from_property(
-                    "insert",
-                    *self._get_line_from_cursor(pcr, remove_old_ime_text)
-                )
-                self.cursor = self.get_cursor_from_index(ci - len_ime)
 
         if ime_input:
             if self._selection:
                 self.delete_selection()
             cc, cr = self.cursor
+            comp_start_ci = self.cursor_index()
             text = text_lines[cr]
             new_text = text[:cc] + ime_input + text[cc:]
             self._refresh_text_from_property(
                 "insert", *self._get_line_from_cursor(cr, new_text)
             )
-            self.cursor = self.get_cursor_from_index(
-                self.cursor_index() + len(ime_input)
+            comp_end_cursor = self.get_cursor_from_index(
+                comp_start_ci + len(ime_input)
             )
-        self._ime_composition = ime_input
-        self._ime_cursor = self.cursor
+            start = getattr(window, 'textedit_start', None)
+            length = getattr(window, 'textedit_length', 0)
+            if start is None:
+                self.cursor = comp_end_cursor
+                self._ime_selection = None
+            else:
+                start = max(0, min(int(start), len(ime_input)))
+                length = max(0, min(int(length), len(ime_input) - start))
+                self.cursor = self.get_cursor_from_index(
+                    comp_start_ci + start
+                )
+                if length > 0:
+                    self._ime_selection = [
+                        comp_start_ci + start,
+                        comp_start_ci + start + length
+                    ]
+                else:
+                    self._ime_selection = None
+            self._ime_composition = ime_input
+            self._ime_cursor = comp_end_cursor
+            self._ime_start_index = comp_start_ci
+        self._update_graphics_ime()
 
     def on__hint_text(self, instance, value):
         self._refresh_hint_text()
@@ -3400,6 +3496,17 @@ class TextInput(FocusBehavior, Widget):
 
     :attr:`scroll_y` is a :class:`~kivy.properties.NumericProperty` and
     defaults to 0.
+    '''
+
+    ime_selection_color = ColorProperty([0.1843, 0.6549, 0.8313, .3])
+    '''Color of the highlighted IME composition clause, in (r, g, b, a)
+    format.
+
+    .. versionadded:: 3.0.0
+
+    :attr:`ime_selection_color` is a
+    :class:`~kivy.properties.ColorProperty` and defaults to
+    ``[0.1843, 0.6549, 0.8313, .3]``.
     '''
 
     selection_color = ColorProperty([0.1843, 0.6549, 0.8313, .5])
