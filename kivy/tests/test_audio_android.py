@@ -15,6 +15,7 @@ Like ``test_clipboard_android.py``, this installs fake ``jnius`` and
 import importlib.util
 import sys
 import threading
+import time
 import types
 from contextlib import contextmanager
 from pathlib import Path
@@ -357,10 +358,16 @@ _MEDIA3_CLASSES = {
 
 
 @contextmanager
-def _fake_environment(get_app_context, media3=False):
+def _fake_environment(get_app_context, media3=False, loop=True):
     """Install fake ``jnius``/backend modules, then load a fresh module.
     Without ``media3``, the Media3 classes don't resolve, as in an app that
-    doesn't include it. Calls posted to the players' thread run at once."""
+    doesn't include it. Calls posted to the players' thread run at once.
+
+    With ``loop``, the module sees Kivy's event loop running: the sound's
+    callbacks go through the Clock, which no test ticks, so tests call them
+    directly. Without it, as in a background service, they run on the
+    module's events thread. With ``loop=None``, the module's own check
+    decides."""
     classes = dict(_CLASSES, **(_MEDIA3_CLASSES if media3 else {}))
     jnius_module = types.ModuleType("jnius")
     jnius_module.autoclass = lambda name: classes[name]
@@ -401,6 +408,8 @@ def _fake_environment(get_app_context, media3=False):
             "audio_android", _MODULE_PATH)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        if loop is not None:
+            module._use_clock = lambda: loop
         yield module
     finally:
         SoundLoader._classes = saved_classes
@@ -872,3 +881,170 @@ class TestSoundAndroidPlayerStreams:
             sound.volume = 0.5
             sound.loop = True
             assert len(player.calls) == count
+
+
+def _wait_for(condition, timeout=2.):
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.005)
+    return True
+
+
+class TestSoundAndroidPlayerWithoutEventLoop:
+    """kivy/kivy#9609: in a background service nothing ticks the Clock, so
+    the sound's callbacks run on the provider's events thread."""
+
+    SOURCE = "/sdcard/Music/a.mp3"
+    URL = "https://example.com/a.mp3"
+
+    def test_playback_continues_after_a_seek(self):
+        with _fake_environment(lambda: object(), loop=False) as module:
+            sound = module.SoundAndroidPlayer(source=self.SOURCE)
+            _play_until_heard(sound)
+            player = sound._mediaplayer
+            del player.calls[:]
+            sound.seek(0.5)
+            assert not player.playing
+            # As MediaPlayer calls it, on the players' thread.
+            module._run(lambda: sound._listeners[0].onSeekComplete(player))
+            assert _wait_for(lambda: player.playing)
+            assert _calls(player, "seekTo", "start") == [
+                ("seekTo", 500), ("start",)]
+            sound.unload()
+
+    def test_a_held_seek_is_released(self):
+        with _fake_environment(lambda: object(), loop=False) as module:
+            sound = module.SoundAndroidPlayer(source=self.SOURCE)
+            sound.play()
+            player = sound._mediaplayer
+            del player.calls[:]
+            sound.seek(0.5)
+            assert _calls(player, "seekTo") == []
+            assert _wait_for(
+                lambda: _calls(player, "seekTo") == [("seekTo", 500)])
+            module._run(lambda: sound._listeners[0].onSeekComplete(player))
+            assert _wait_for(lambda: player.playing)
+            sound.unload()
+
+    def test_the_end_dispatches_on_eos_on_the_events_thread(self):
+        with _fake_environment(lambda: object(), loop=False) as module:
+            sound = module.SoundAndroidPlayer(source=self.SOURCE)
+            events, threads = [], []
+
+            def on_eos(*args):
+                events.append("on_eos")
+                threads.append(threading.current_thread().name)
+
+            sound.fbind("on_eos", on_eos)
+            sound.fbind("on_stop", lambda *args: events.append("on_stop"))
+            sound.play()
+            # The damaged-data check measures from play(); this one played.
+            sound._start_mark = (sound._start_mark[0] - 1, 0.)
+            player = sound._mediaplayer
+            module._run(lambda: sound._listeners[0].onCompletion(player))
+            assert _wait_for(lambda: events == ["on_eos", "on_stop"])
+            assert threads == ["KivyAudioEvents"]
+            assert sound.state == "stop"
+            sound.unload()
+
+    def test_a_stream_is_polled(self):
+        with _fake_environment(
+                lambda: object(), media3=True, loop=False) as module:
+            sound = module.SoundAndroidPlayer(source=self.URL)
+            player, = _FakeExoPlayerBuilder.built
+            player.state = _FakePlayer.STATE_READY
+            player.duration = 1500
+            assert _wait_for(lambda: sound.length == 1.5)
+            sound.unload()
+
+    def test_calls_run_in_order_unless_cancelled(self):
+        with _fake_environment(lambda: object(), loop=False) as module:
+            ran = []
+            module._call_later(lambda: ran.append(1))
+            module._call_later(lambda: ran.append(2), 0.05).cancel()
+            module._call_later(lambda: ran.append(3))
+            module._call_later(lambda: ran.append(4), 0.1)
+            assert _wait_for(lambda: ran == [1, 3, 4])
+            time.sleep(0.1)
+            assert ran == [1, 3, 4]
+
+    def test_with_the_event_loop_callbacks_go_through_the_clock(
+            self, monkeypatch):
+        with _fake_environment(lambda: object(), loop=True) as module:
+            scheduled = []
+
+            class _Clock:
+                @staticmethod
+                def schedule_once(callback, timeout=0):
+                    scheduled.append(callback)
+                    return mock.Mock()
+
+            monkeypatch.setattr(module, "Clock", _Clock)
+            sound = module.SoundAndroidPlayer(source=self.SOURCE)
+            _play_until_heard(sound)
+            player = sound._mediaplayer
+            sound.seek(0.5)
+            module._run(lambda: sound._listeners[0].onSeekComplete(player))
+            assert not player.playing
+            callback, = scheduled
+            callback(0)
+            assert player.playing
+            sound.unload()
+
+
+class TestSoundAndroidPlayerClockOrEventsThread:
+    """A sound's callbacks go through the Clock, to run on Kivy's thread,
+    wherever Kivy's event loop will tick it: in an app, from creating the
+    App until it stops. Elsewhere, as in a background service, they run on
+    the events thread."""
+
+    def _runs_on(self, monkeypatch, app=None, status=None):
+        # app: what App.get_running_app() returns, None for no app.
+        # status: EventLoop.status, None if kivy.base isn't imported.
+        with _fake_environment(lambda: object(), loop=None) as module:
+            app_module = types.ModuleType("kivy.app")
+            app_module.App = types.SimpleNamespace(
+                get_running_app=lambda: app)
+            monkeypatch.setitem(sys.modules, "kivy.app", app_module)
+            if status is None:
+                monkeypatch.delitem(sys.modules, "kivy.base", raising=False)
+            else:
+                base_module = types.ModuleType("kivy.base")
+                base_module.EventLoop = types.SimpleNamespace(status=status)
+                monkeypatch.setitem(sys.modules, "kivy.base", base_module)
+            scheduled, ran = [], threading.Event()
+
+            class _Clock:
+                @staticmethod
+                def schedule_once(callback, timeout=0):
+                    scheduled.append(callback)
+                    return mock.Mock()
+
+            monkeypatch.setattr(module, "Clock", _Clock)
+            module._call_later(ran.set)
+            if scheduled:
+                return "clock"
+            assert ran.wait(1)
+            return "events thread"
+
+    def test_an_app_before_its_event_loop_starts(self, monkeypatch):
+        # build() and on_start run before EventLoop.start().
+        assert self._runs_on(
+            monkeypatch, app=object(), status="idle") == "clock"
+
+    def test_an_app_with_its_event_loop_running(self, monkeypatch):
+        assert self._runs_on(
+            monkeypatch, app=object(), status="started") == "clock"
+
+    def test_an_event_loop_without_an_app(self, monkeypatch):
+        # runTouchApp() without an App.
+        assert self._runs_on(monkeypatch, status="started") == "clock"
+
+    def test_after_the_app_stops(self, monkeypatch):
+        assert self._runs_on(
+            monkeypatch, status="stopped") == "events thread"
+
+    def test_a_service(self, monkeypatch):
+        assert self._runs_on(monkeypatch) == "events thread"
