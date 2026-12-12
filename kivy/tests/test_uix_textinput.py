@@ -157,18 +157,20 @@ class TextInputIMETest(unittest.TestCase):
             Window.dispatch('on_textedit', 'はな')
             self.assertEqual(ti_a.text, 'はな')
 
-            # Focus moves away before composition is cleared
+            # Focus moves away before composition is cleared -> remove preedit
             ti_b.focused = True
+            self.assertEqual(ti_a.text, '')
             self.assertEqual(ti_a._ime_composition, '')
             self.assertIsNone(ti_a._ime_cursor)
+            self.assertIsNone(ti_a._ime_start_index)
             self.assertIsNone(ti_a._ime_selection)
 
-            # Returning to ti_a and typing/backspacing keeps committed text
+            # Returning to ti_a and typing/backspacing works normally
             ti_a.focused = True
             Window.dispatch('on_textinput', 'x')
-            self.assertEqual(ti_a.text, 'はなx')
+            self.assertEqual(ti_a.text, 'x')
             ti_a.do_backspace()
-            self.assertEqual(ti_a.text, 'はな')
+            self.assertEqual(ti_a.text, '')
         finally:
             ti_a.focused = False
             ti_b.focused = False
@@ -202,6 +204,39 @@ class TextInputIMETest(unittest.TestCase):
             self.assertEqual(ti.text, 'abcdefghij 花よ')
             Window.dispatch('on_textedit', '')
             self.assertEqual(ti.text, 'abcdefghij ')
+        finally:
+            ti.focused = False
+
+    def test_ime_selection_adjusted_on_commit(self):
+        ti = TextInput(text='abcdef')
+        ti.focused = True
+        ti.cursor = ti.get_cursor_from_index(3)
+        try:
+            Window.dispatch('on_textedit', 'はな')
+            self.assertEqual(ti.text, 'abcはなdef')
+
+            # Select 'def' (5..8) while composing
+            ti.select_text(5, 8)
+            self.assertEqual(ti.selection_text, 'def')
+
+            # Committing removes 'はな', shifts selection to 'def', replaces it
+            Window.dispatch('on_textinput', 'X')
+            self.assertEqual(ti.text, 'abcX')
+            self.assertEqual(ti.selection_text, '')
+        finally:
+            ti.focused = False
+
+    def test_ime_insert_text_filter_preserves_composition(self):
+        ti = TextInput(text='', input_filter='int')
+        ti.focused = True
+        try:
+            Window.dispatch('on_textedit', 'はな')
+            self.assertEqual(ti.text, 'はな')
+
+            # Rejected input must not remove the active composition
+            ti.insert_text('abc')
+            self.assertEqual(ti.text, 'はな')
+            self.assertEqual(ti._ime_composition, 'はな')
         finally:
             ti.focused = False
 

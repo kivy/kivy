@@ -760,11 +760,6 @@ class TextInput(FocusBehavior, Widget):
         if self.readonly or not substring or not self._lines:
             return
 
-        if self._ime_composition:
-            self._remove_ime_composition()
-            _lines = self._lines
-            _lines_flags = self._lines_flags
-
         if isinstance(substring, bytes):
             substring = substring.decode('utf8')
 
@@ -795,6 +790,14 @@ class TextInput(FocusBehavior, Widget):
             elif mode == 'float':
                 if not re.match(self._insert_float_pat, new_text):
                     return
+        if self._ime_composition:
+            self._remove_ime_composition()
+            _lines = self._lines
+            _lines_flags = self._lines_flags
+            col, row = self.cursor
+            cindex = self.cursor_index()
+            text = _lines[row]
+            new_text = text[:col] + substring + text[col:]
         self._set_line_text(row, new_text)
 
         if len_str > 1 or substring == u'\n' or\
@@ -3076,6 +3079,8 @@ class TextInput(FocusBehavior, Widget):
     _ime_composition = StringProperty('')
     # cursor position at the end of the last IME composition
     _ime_cursor = ListProperty(None, allownone=True)
+    # character index in self.text where the active IME composition starts
+    _ime_start_index = NumericProperty(None, allownone=True)
     # character range [start, end] of the highlighted IME clause, or None
     _ime_selection = ListProperty(None, allownone=True)
 
@@ -3086,19 +3091,21 @@ class TextInput(FocusBehavior, Widget):
     def _unbind_keyboard(self):
         super()._unbind_keyboard()
         Window.unbind(on_textedit=self.window_on_textedit)
-        self._ime_composition = ''
-        self._ime_cursor = None
-        self._ime_selection = None
-        self.canvas.remove_group('ime_selection')
+        self._remove_ime_composition()
 
     def _remove_ime_composition(self):
         self._ime_selection = None
         self.canvas.remove_group('ime_selection')
         if not self._ime_composition:
+            self._ime_start_index = None
             return
-        end_ci = self.cursor_index(self._ime_cursor)
         len_ime = len(self._ime_composition)
-        start_ci = end_ci - len_ime
+        if self._ime_start_index is not None:
+            start_ci = int(self._ime_start_index)
+            end_ci = start_ci + len_ime
+        else:
+            end_ci = self.cursor_index(self._ime_cursor)
+            start_ci = end_ci - len_ime
         if start_ci >= 0 and self.text[start_ci:end_ci] == self._ime_composition:
             start = self.get_cursor_from_index(start_ci)
             finish = self.get_cursor_from_index(end_ci)
@@ -3120,9 +3127,21 @@ class TextInput(FocusBehavior, Widget):
                 finish_del + (finish[1] - start[1]),
                 lines, lines_flags, len_lines
             )
+            if self._selection:
+                def _adjust_bound(pos):
+                    if pos >= end_ci:
+                        return pos - len_ime
+                    if pos > start_ci:
+                        return start_ci
+                    return pos
+
+                self._selection_from = _adjust_bound(self._selection_from)
+                self._selection_to = _adjust_bound(self._selection_to)
+                self._update_selection(self._selection_finished)
             self.cursor = self.get_cursor_from_index(start_ci)
         self._ime_composition = ''
         self._ime_cursor = None
+        self._ime_start_index = None
 
     def window_on_textedit(self, window, ime_input):
         self._remove_ime_composition()
@@ -3161,6 +3180,7 @@ class TextInput(FocusBehavior, Widget):
                     self._ime_selection = None
             self._ime_composition = ime_input
             self._ime_cursor = comp_end_cursor
+            self._ime_start_index = comp_start_ci
         self._update_graphics_ime()
 
     def on__hint_text(self, instance, value):
