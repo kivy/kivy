@@ -383,6 +383,10 @@ try:
     from kivy.lib import thorvg as _thorvg
 except ImportError:
     _thorvg_available = False
+    Logger.warning(
+        'SvgThorvg: kivy.lib.thorvg is not available. '
+        'This build of Kivy was compiled without ThorVG support.'
+    )
 else:
     _thorvg_available = True
 
