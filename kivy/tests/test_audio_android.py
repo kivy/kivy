@@ -366,7 +366,8 @@ def _fake_environment(get_app_context, media3=False, loop=True):
     With ``loop``, the module sees Kivy's event loop running: the sound's
     callbacks go through the Clock, which no test ticks, so tests call them
     directly. Without it, as in a background service, they run on the
-    module's events thread."""
+    module's events thread. With ``loop=None``, the module's own check
+    decides."""
     classes = dict(_CLASSES, **(_MEDIA3_CLASSES if media3 else {}))
     jnius_module = types.ModuleType("jnius")
     jnius_module.autoclass = lambda name: classes[name]
@@ -407,7 +408,8 @@ def _fake_environment(get_app_context, media3=False, loop=True):
             "audio_android", _MODULE_PATH)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        module._loop_running = lambda: loop
+        if loop is not None:
+            module._use_clock = lambda: loop
         yield module
     finally:
         SoundLoader._classes = saved_classes
@@ -990,3 +992,59 @@ class TestSoundAndroidPlayerWithoutEventLoop:
             callback(0)
             assert player.playing
             sound.unload()
+
+
+class TestSoundAndroidPlayerClockOrEventsThread:
+    """A sound's callbacks go through the Clock, to run on Kivy's thread,
+    wherever Kivy's event loop will tick it: in an app, from creating the
+    App until it stops. Elsewhere, as in a background service, they run on
+    the events thread."""
+
+    def _runs_on(self, monkeypatch, app=None, status=None):
+        # app: what App.get_running_app() returns, None for no app.
+        # status: EventLoop.status, None if kivy.base isn't imported.
+        with _fake_environment(lambda: object(), loop=None) as module:
+            app_module = types.ModuleType("kivy.app")
+            app_module.App = types.SimpleNamespace(
+                get_running_app=lambda: app)
+            monkeypatch.setitem(sys.modules, "kivy.app", app_module)
+            if status is None:
+                monkeypatch.delitem(sys.modules, "kivy.base", raising=False)
+            else:
+                base_module = types.ModuleType("kivy.base")
+                base_module.EventLoop = types.SimpleNamespace(status=status)
+                monkeypatch.setitem(sys.modules, "kivy.base", base_module)
+            scheduled, ran = [], threading.Event()
+
+            class _Clock:
+                @staticmethod
+                def schedule_once(callback, timeout=0):
+                    scheduled.append(callback)
+                    return mock.Mock()
+
+            monkeypatch.setattr(module, "Clock", _Clock)
+            module._call_later(ran.set)
+            if scheduled:
+                return "clock"
+            assert ran.wait(1)
+            return "events thread"
+
+    def test_an_app_before_its_event_loop_starts(self, monkeypatch):
+        # build() and on_start run before EventLoop.start().
+        assert self._runs_on(
+            monkeypatch, app=object(), status="idle") == "clock"
+
+    def test_an_app_with_its_event_loop_running(self, monkeypatch):
+        assert self._runs_on(
+            monkeypatch, app=object(), status="started") == "clock"
+
+    def test_an_event_loop_without_an_app(self, monkeypatch):
+        # runTouchApp() without an App.
+        assert self._runs_on(monkeypatch, status="started") == "clock"
+
+    def test_after_the_app_stops(self, monkeypatch):
+        assert self._runs_on(
+            monkeypatch, status="stopped") == "events thread"
+
+    def test_a_service(self, monkeypatch):
+        assert self._runs_on(monkeypatch) == "events thread"

@@ -29,11 +29,13 @@ AudioAndroid: Kivy audio implementation for Android using native API
   retries. Without Media3, ``SoundLoader`` finds no provider for these
   URLs. See "Playing audio" in the Android packaging guide.
 - A sound doesn't need Kivy's event loop: it plays, seeks and loops in a
-  background service, or before ``App.run()``. Without the event loop,
-  ``on_eos`` and ``on_error`` (and the ``on_stop`` after ``on_eos``) are
-  dispatched on a thread of the provider; while it runs, on Kivy's thread.
-  Keep those handlers short: until one returns, other sounds' events wait
-  and calls to any sound from other threads block.
+  background service. ``on_eos`` and ``on_error`` (and the ``on_stop``
+  after ``on_eos``) are dispatched on Kivy's thread in an app, from
+  creating the :class:`~kivy.app.App` until it stops, and whenever Kivy's
+  event loop runs. Elsewhere, as in a service, they are dispatched on a
+  thread of the provider; keep those handlers short, as until one returns,
+  other sounds' events wait and calls to any sound from other threads
+  block.
 
 .. versionchanged:: 3.0.0
     Pause, ``on_eos``, ``on_error``, ``pitch``, gapless loops, and
@@ -153,17 +155,22 @@ def _ask(fn):
 
 
 # A sound's own work (a seek completing, the next pass of a loop, a held
-# seek, a stream's state) runs on Kivy's thread through the Clock while
-# Kivy's event loop runs. Without it, in a background service or before
-# App.run(), nothing ticks the Clock, and that work runs on the events
-# thread instead. Either way it holds _lock, as every public method of a
+# seek, a stream's state) runs on Kivy's thread through the Clock wherever
+# Kivy's event loop will tick it (_use_clock()). Elsewhere, as in a
+# background service, nothing ticks the Clock, and that work runs on the
+# events thread instead. Either way it holds _lock, as every public method of a
 # sound does. The players' thread never takes _lock, so a holder can still
 # wait for that thread (_ask).
 _lock = threading.RLock()
 
 
-def _loop_running():
-    '''Whether Kivy's event loop runs in this process.'''
+def _use_clock():
+    '''Whether Kivy's event loop will tick the Clock: it runs, or an App
+    exists. An App exists from its creation until it stops, so this covers
+    build() and on_start, which run before the event loop starts.'''
+    app = sys.modules.get("kivy.app")
+    if app is not None and app.App.get_running_app() is not None:
+        return True
     base = sys.modules.get("kivy.base")
     return base is not None and base.EventLoop.status == "started"
 
@@ -237,10 +244,10 @@ _events = _EventsThread()
 
 def _call_later(fn, delay=0.):
     '''Runs ``fn()`` holding _lock, ``delay`` seconds from now: on Kivy's
-    thread while its event loop runs, else on the events thread. Returns a
-    _Call, to cancel it. Safe to call from any thread.'''
+    thread through the Clock if _use_clock(), else on the events thread.
+    Returns a _Call, to cancel it. Safe to call from any thread.'''
     call = _Call(fn)
-    if _loop_running():
+    if _use_clock():
         call._event = Clock.schedule_once(call, delay)
     else:
         _events.add(delay, call)
