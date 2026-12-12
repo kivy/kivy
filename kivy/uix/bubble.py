@@ -198,6 +198,8 @@ class Bubble(BoxLayout):
     '''Bubble class. See module documentation for more information.
     '''
 
+    __events__ = ('on_dismiss',)
+
     content = ObjectProperty(allownone=True)
     '''This is the object where the main content of the bubble is held.
 
@@ -349,6 +351,26 @@ class Bubble(BoxLayout):
     of (:attr:`content_width`, :attr:`content_height`) properties.
     It is read only.
     '''
+
+    auto_dismiss = BooleanProperty(False)
+    '''Determines if the bubble dismisses itself when the user touches
+    outside of it, the same way as
+    :attr:`~kivy.uix.modalview.ModalView.auto_dismiss` and
+    :attr:`~kivy.uix.dropdown.DropDown.auto_dismiss` do.
+
+    The bubble is only dismissed on a touch outside of its bounds when this
+    property is True; use :meth:`dismiss` to close it from code. As with
+    :class:`~kivy.uix.dropdown.DropDown` and
+    :class:`~kivy.uix.modalview.ModalView`, this only works when the bubble
+    receives the touch, which is the case when it is added to the window.
+
+    .. versionadded:: 3.0.0
+
+    :attr:`auto_dismiss` is a :class:`~kivy.properties.BooleanProperty`
+    and defaults to False.
+    '''
+
+    _touch_started_inside = None
 
     # Internal map that specifies the different parameters for fixed arrow
     # position layouts. The flex_arrow_pos uses these parameter sets
@@ -574,3 +596,46 @@ class Bubble(BoxLayout):
             super().add_widget(widget)
 
         self.arrow_margin = (arrow_margin_x, arrow_margin_y)
+
+    def dismiss(self, *largs):
+        '''Remove the bubble from its parent and dispatch the
+        :attr:`on_dismiss` event.
+
+        .. versionadded:: 3.0.0
+        '''
+        if self.parent is not None:
+            self.parent.remove_widget(self)
+        self.dispatch('on_dismiss')
+
+    def on_dismiss(self):
+        pass
+
+    def on_touch_down(self, touch):
+        if not self.auto_dismiss:
+            return super().on_touch_down(touch)
+
+        self._touch_started_inside = self.collide_point(*touch.pos)
+        if self._touch_started_inside:
+            super().on_touch_down(touch)
+        return True
+
+    def on_touch_move(self, touch):
+        if not self.auto_dismiss:
+            return super().on_touch_move(touch)
+
+        if self._touch_started_inside:
+            super().on_touch_move(touch)
+        return True
+
+    def on_touch_up(self, touch):
+        if not self.auto_dismiss:
+            return super().on_touch_up(touch)
+
+        # Explicitly test for False as None occurs when the bubble is shown
+        # by the same touch that is now released.
+        if self._touch_started_inside is False:
+            self.dismiss()
+        else:
+            super().on_touch_up(touch)
+        self._touch_started_inside = None
+        return True
