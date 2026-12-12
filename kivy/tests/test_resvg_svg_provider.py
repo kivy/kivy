@@ -60,3 +60,13 @@ def test_render_centers_padding(provider):
         'width="10em" height="5em"', '<rect width="100%" height="100%"/>'))
     image = Image.frombytes('RGBA', (16, 16), provider.render(16, 16))
     assert image.getbbox() == (0, 4, 16, 12)
+
+
+def test_render_ignores_pillow_limit_for_generated_png(provider, monkeypatch):
+    from PIL import Image
+
+    assert provider.load_data(svg(
+        'width="4" height="4"', '<rect width="4" height="4"/>'))
+    monkeypatch.setattr(Image, 'MAX_IMAGE_PIXELS', 4)
+    assert provider.render(4, 4) == bytes((0, 0, 0, 255)) * 16
+    assert Image.MAX_IMAGE_PIXELS == 4

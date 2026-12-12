@@ -9,6 +9,7 @@ import re
 from xml.etree import ElementTree as ET
 
 from PIL import Image
+from PIL.PngImagePlugin import PngImageFile
 from resvg_py import svg_to_bytes
 
 from kivy import kivy_options
@@ -132,8 +133,11 @@ class SvgProviderResvg(SvgProviderBase):
             png = svg_to_bytes(
                 svg_string=markup, width=width, height=height, dpi=96,
                 resources_dir=resources_dir)
-            with Image.open(BytesIO(png)) as image:
-                rgba = image.convert('RGBA')
+            # resvg generated this PNG within the requested raster bounds.
+            # The PNG decoder can open it without Image.open's global limit.
+            with PngImageFile(BytesIO(png)) as image:
+                rgba = image if image.mode == 'RGBA' else image.convert('RGBA')
+                rgba.load()
             if rgba.size != (width, height):
                 # resvg fits the document inside the requested dimensions.
                 # Center the result in a canvas matching the texture size.
@@ -143,8 +147,7 @@ class SvgProviderResvg(SvgProviderBase):
                 canvas.paste(rgba, offset)
                 rgba = canvas
             return rgba.tobytes()
-        except (OSError, OverflowError, ValueError,
-                Image.DecompressionBombError) as exc:
+        except (OSError, OverflowError, SyntaxError, ValueError) as exc:
             Logger.debug(f'SvgResvg: cannot render SVG: {exc}')
             return None
 
