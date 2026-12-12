@@ -37,13 +37,23 @@ jobs:
         python-version: ${{ matrix.python }}
         allow-prereleases: true
     - name: Install build dependencies
+      env:
+        # Don't upgrade formulae the runner image already ships (cmake,
+        # pkg-config, ...): on Intel the upgrade cascade can build from
+        # source and takes tens of minutes.
+        HOMEBREW_NO_INSTALL_UPGRADE: 1
       run: |
         # we had cmake installed from installed a different Homebrew tap (local/pinned) in the past
         brew uninstall cmake || true
+        # SDL3 / libpng dependencies.
+        brew install pkg-config cmake ninja
         # ``meson`` is required by ``tools/build_thorvg.sh`` (static ThorVG
-        # build for the kivy.lib.thorvg Cython wrapper). The rest are the
-        # existing SDL3 / libpng dependencies.
-        brew install pkg-config cmake ninja meson
+        # build for the kivy.lib.thorvg Cython wrapper). Install it with pip
+        # into the setup-python interpreter: Homebrew's meson pulls in
+        # Homebrew's own Python, which clashes with setup-python's files in
+        # /usr/local/bin on Intel runners and fails ``brew link``.
+        python -m pip install meson
+        meson --version
     - name: Install dependencies
       run: |
         source .ci/ubuntu_ci.sh
