@@ -14,6 +14,7 @@ from kivy.factory import Factory
 from kivy.lang.parser import (
     Parser,
     ParserException,
+    ParserSelectorClass,
     _handlers,
     global_idmap,
     ParserRuleProperty,
@@ -38,6 +39,22 @@ Instruction = None
 # whose last element points to the next list of args to execute when
 # Builder.sync is called.
 _delayed_start = None
+_MISSING = object()
+
+
+class _ClsRuleRecord(object):
+    __slots__ = (
+        'rule', 'props', 'handlers', 'event_handlers',
+        'canvas_instructions', 'children'
+    )
+
+    def __init__(self, rule):
+        self.rule = rule
+        self.props = {}
+        self.handlers = []
+        self.event_handlers = []
+        self.canvas_instructions = []
+        self.children = []
 
 
 class BuilderException(ParserException):
@@ -275,6 +292,10 @@ class BuilderBase(object):
         super(BuilderBase, self).__init__()
         self._match_cache = {}
         self._match_name_cache = {}
+        self._cls_match_cache = {}
+        self._cls_applied = {}
+        self._cls_updating = set()
+        self._active_ignored_consts = {}
         self.files = []
         self.dynamic_classes = {}
         self.rules = []
@@ -291,6 +312,7 @@ class BuilderBase(object):
         obj = cls()
         obj._match_cache = copy(builder._match_cache)
         obj._match_name_cache = copy(builder._match_name_cache)
+        obj._cls_match_cache = copy(builder._cls_match_cache)
         obj.files = copy(builder.files)
         obj.dynamic_classes = copy(builder.dynamic_classes)
         obj.rules = list(builder.rules)
@@ -509,7 +531,7 @@ class BuilderBase(object):
 
                 .. versionchanged:: 1.11.0
         '''
-        rules = self.match(widget)
+        rules, cls_only_rules = self._match_rules(widget)
         if __debug__:
             trace('Lang: Found %d rules for %s' % (len(rules), widget))
         if not rules:
@@ -517,10 +539,36 @@ class BuilderBase(object):
 
         if dispatch_kv_post:
             rule_children = rule_children if rule_children is not None else []
-        for rule in rules:
-            self._apply_rule(
-                widget, rule, rule, ignored_consts=ignored_consts,
-                rule_children=rule_children)
+
+        cls_only_set = set(cls_only_rules)
+        state = None
+        if cls_only_set:
+            state = self._cls_applied.setdefault(
+                widget.uid, {'records': [], 'baseline': {}})
+        applied_cls_seen = set()
+
+        prev_ignored = self._active_ignored_consts.get(widget.uid)
+        self._active_ignored_consts[widget.uid] = ignored_consts
+        try:
+            for rule in rules:
+                if rule in cls_only_set:
+                    if rule in applied_cls_seen:
+                        continue
+                    applied_cls_seen.add(rule)
+                    rec = self._apply_tracked_cls_rule(
+                        widget, rule, state, ignored_consts=ignored_consts,
+                        rule_children=rule_children)
+                    state['records'].append(rec)
+                else:
+                    self._apply_rule(
+                        widget, rule, rule, ignored_consts=ignored_consts,
+                        rule_children=rule_children)
+        finally:
+            if prev_ignored is None:
+                self._active_ignored_consts.pop(widget.uid, None)
+            else:
+                self._active_ignored_consts[widget.uid] = prev_ignored
+
         if dispatch_kv_post:
             for w in rule_children:
                 w.dispatch('on_kv_post', widget)
@@ -528,9 +576,185 @@ class BuilderBase(object):
     def _clear_matchcache(self):
         self._match_cache.clear()
         self._match_name_cache.clear()
+        self._cls_match_cache.clear()
+
+    def _snapshot_baseline(self, widget, rule, state, ignored_consts):
+        baseline = state['baseline']
+        for key, prule in rule.properties.items():
+            if key == 'cls' or key in baseline:
+                continue
+            if type(prule.co_value) is not CodeType and key in ignored_consts:
+                continue
+            if hasattr(widget, key):
+                val = getattr(widget, key)
+                if isinstance(val, list):
+                    val = list(val)
+                elif isinstance(val, dict):
+                    val = dict(val)
+                baseline[key] = val
+            else:
+                baseline[key] = _MISSING
+
+    def _apply_tracked_cls_rule(
+            self, widget, rule, state, ignored_consts=set(),
+            rule_children=None):
+        self._snapshot_baseline(widget, rule, state, ignored_consts)
+        record = _ClsRuleRecord(rule)
+        uid = widget.uid
+        before_handlers = {
+            k: len(v) for k, v in _handlers.get(uid, {}).items()
+        }
+        self._apply_rule(
+            widget, rule, rule, ignored_consts=ignored_consts,
+            rule_children=rule_children, cls_record=record)
+        prop_handlers = _handlers.get(uid)
+        if prop_handlers:
+            for key, bounds in prop_handlers.items():
+                start = before_handlers.get(key, 0)
+                if len(bounds) > start:
+                    for bound in bounds[start:]:
+                        record.handlers.append((key, bound))
+        return record
+
+    def _deactivate_cls_record(self, widget, record):
+        uid = widget.uid
+        prop_handlers = _handlers.get(uid)
+        for key, bound in record.handlers:
+            for f, k, fn, bound_uid in bound:
+                if fn is None:
+                    continue
+                try:
+                    f.unbind_uid(k, bound_uid)
+                except ReferenceError:
+                    pass
+            if prop_handlers and key in prop_handlers:
+                try:
+                    prop_handlers[key].remove(bound)
+                except ValueError:
+                    pass
+                if not prop_handlers[key]:
+                    del prop_handlers[key]
+        if prop_handlers is not None and not prop_handlers:
+            del _handlers[uid]
+
+        for widget_ref, key, bound_uid in record.event_handlers:
+            if hasattr(widget_ref, 'unbind_uid'):
+                try:
+                    widget_ref.unbind_uid(key, bound_uid)
+                except ReferenceError:
+                    pass
+
+        for canvas, instr in record.canvas_instructions:
+            if instr in canvas.children:
+                canvas.remove(instr)
+
+        for child in record.children:
+            if child.parent is widget:
+                widget.remove_widget(child)
+            self.unbind_widget(child.uid)
+
+    def update_cls_rules(self, widget):
+        '''Update the KV class-selector (``<.class>``) rules applied to
+        `widget` to match its current :attr:`~kivy.uix.widget.Widget.cls`.
+        '''
+        uid = widget.uid
+        if uid in self._cls_updating:
+            return
+        self._cls_updating.add(uid)
+        try:
+            ignored_consts = self._active_ignored_consts.get(uid, set())
+            seen_cls_states = set()
+            while True:
+                cls_key = tuple(
+                    c.lower() if isinstance(c, str) else c
+                    for c in widget.cls
+                )
+                if cls_key in seen_cls_states:
+                    break
+                seen_cls_states.add(cls_key)
+
+                _, desired_rules = self._match_rules(widget)
+                state = self._cls_applied.get(uid)
+                current_records = state['records'] if state else []
+                current_rules = [rec.rule for rec in current_records]
+
+                if current_rules == desired_rules:
+                    break
+
+                if state is None:
+                    state = self._cls_applied[uid] = {
+                        'records': [], 'baseline': {}}
+
+                desired_set = set(desired_rules)
+                kept_by_rule = {}
+                removed_records = []
+                for rec in current_records:
+                    if rec.rule in desired_set:
+                        kept_by_rule[rec.rule] = rec
+                    else:
+                        removed_records.append(rec)
+
+                removed_props = set()
+                for rec in removed_records:
+                    removed_props.update(rec.props.keys())
+                    self._deactivate_cls_record(widget, rec)
+
+                new_records = []
+                newly_added = set()
+                rule_children = []
+                for rule in desired_rules:
+                    if rule in kept_by_rule:
+                        new_records.append(kept_by_rule[rule])
+                    else:
+                        rec = self._apply_tracked_cls_rule(
+                            widget, rule, state,
+                            ignored_consts=ignored_consts,
+                            rule_children=rule_children)
+                        new_records.append(rec)
+                        newly_added.add(rule)
+
+                state['records'] = new_records
+
+                props_to_reconcile = set(removed_props)
+                for idx, rec in enumerate(new_records):
+                    if rec.rule in newly_added:
+                        for key in rec.props:
+                            for later_rec in new_records[idx + 1:]:
+                                if key in later_rec.props:
+                                    props_to_reconcile.add(key)
+                                    break
+
+                for key in props_to_reconcile:
+                    winner = None
+                    for rec in reversed(new_records):
+                        if key in rec.props:
+                            winner = rec
+                            break
+                    if winner is not None:
+                        prule, idmap = winner.props[key]
+                        if type(prule.co_value) is CodeType:
+                            val = eval(prule.co_value, idmap)
+                        else:
+                            val = prule.co_value
+                        setattr(widget, key, val)
+                    elif key in state['baseline']:
+                        baseline_val = state['baseline'].pop(key)
+                        if baseline_val is _MISSING:
+                            setattr(widget, key, None)
+                        else:
+                            setattr(widget, key, baseline_val)
+
+                for child in rule_children:
+                    child.dispatch('on_kv_post', widget)
+
+                if not new_records and not state['baseline']:
+                    del self._cls_applied[uid]
+        finally:
+            self._cls_updating.discard(uid)
 
     def _apply_rule(self, widget, rule, rootrule,
-                    ignored_consts=set(), rule_children=None):
+                    ignored_consts=set(), rule_children=None,
+                    cls_record=None):
         # widget: the current instantiated widget
         # rule: the current rule
         # rootrule: the current root rule (for children of a rule)
@@ -567,18 +791,25 @@ class BuilderBase(object):
         rule.create_missing(widget)
 
         # build the widget canvas
+        canvas_instr = (
+            cls_record.canvas_instructions
+            if cls_record is not None and rootrule is rule else None
+        )
         if rule.canvas_before:
             with widget.canvas.before:
                 self._build_canvas(widget.canvas.before, widget,
-                                   rule.canvas_before, rootrule)
+                                   rule.canvas_before, rootrule,
+                                   canvas_instr)
         if rule.canvas_root:
             with widget.canvas:
                 self._build_canvas(widget.canvas, widget,
-                                   rule.canvas_root, rootrule)
+                                   rule.canvas_root, rootrule,
+                                   canvas_instr)
         if rule.canvas_after:
             with widget.canvas.after:
                 self._build_canvas(widget.canvas.after, widget,
-                                   rule.canvas_after, rootrule)
+                                   rule.canvas_after, rootrule,
+                                   canvas_instr)
 
         # create children tree
         Factory_get = Factory.get
@@ -598,6 +829,8 @@ class BuilderBase(object):
             # apply(), and so, we could use "self.parent".
             child = cls(__no_builder=True)
             widget.add_widget(child)
+            if cls_record is not None and rootrule is rule:
+                cls_record.children.append(child)
             child.apply_class_lang_rules(
                 root=rctx['ids']['root'], rule_children=rule_children)
             self._apply_rule(
@@ -627,7 +860,9 @@ class BuilderBase(object):
         try:
             rule = None
             for widget_set, rules in reversed(rctx['set']):
-                for rule in rules:
+                cls_rules = [r for r in rules if r.name == 'cls']
+                other_rules = [r for r in rules if r.name != 'cls']
+                for rule in cls_rules + other_rules:
                     assert isinstance(rule, ParserRuleProperty)
                     key = rule.name
                     value = rule.co_value
@@ -639,10 +874,19 @@ class BuilderBase(object):
                         if (widget_set != widget or bound or
                                 key not in ignored_consts):
                             setattr(widget_set, key, value)
+                            if (cls_record is not None and
+                                    widget_set == widget and key != 'cls'):
+                                idmap = copy(global_idmap)
+                                idmap.update(rctx['ids'])
+                                idmap['self'] = widget.proxy_ref
+                                cls_record.props[key] = (rule, idmap)
                     else:
                         if (widget_set != widget or
                                 key not in ignored_consts):
                             setattr(widget_set, key, value)
+                            if (cls_record is not None and
+                                    widget_set == widget and key != 'cls'):
+                                cls_record.props[key] = (rule, None)
 
         except Exception as e:
             if rule is not None:
@@ -665,9 +909,13 @@ class BuilderBase(object):
                     idmap = copy(global_idmap)
                     idmap.update(rctx['ids'])
                     idmap['self'] = widget_set.proxy_ref
-                    if not widget_set.fbind(key, custom_callback, crule,
-                                            idmap):
+                    bound_uid = widget_set.fbind(
+                        key, custom_callback, crule, idmap)
+                    if not bound_uid:
                         raise AttributeError(key)
+                    if cls_record is not None and widget_set == widget:
+                        cls_record.event_handlers.append(
+                            (widget_set, key, bound_uid))
                     # hack for on_parent
                     if crule.name == 'on_parent':
                         Factory.Widget.parent.dispatch(widget_set.__self__)
@@ -682,21 +930,43 @@ class BuilderBase(object):
         # rule finished, forget it
         del self.rulectx[rootrule]
 
-    def match(self, widget):
-        '''Return a list of :class:`ParserRule` objects matching the widget.
-        '''
-        cache = self._match_cache
-        k = (widget.__class__, tuple(widget.cls))
-        if k in cache:
-            return cache[k]
+    def _cls_cache_key(self, widget):
+        return (widget.__class__, tuple(
+            c.lower() if isinstance(c, str) else c for c in widget.cls
+        ))
+
+    def _match_rules(self, widget):
+        k = self._cls_cache_key(widget)
+        if k in self._cls_match_cache:
+            return self._cls_match_cache[k]
         rules = []
+        name_rules = set()
+        cls_rules = []
         for selector, rule in self.rules:
             if selector.match(widget):
                 if rule.avoid_previous_rules:
                     del rules[:]
+                    del cls_rules[:]
                 rules.append(rule)
-        cache[k] = rules
-        return rules
+                if isinstance(selector, ParserSelectorClass):
+                    if rule not in name_rules and rule not in cls_rules:
+                        cls_rules.append(rule)
+                else:
+                    name_rules.add(rule)
+                    if rule in cls_rules:
+                        cls_rules.remove(rule)
+        self._cls_match_cache[k] = (rules, cls_rules)
+        self._match_cache[k] = rules
+        return rules, cls_rules
+
+    def match(self, widget):
+        '''Return a list of :class:`ParserRule` objects matching the widget.
+        '''
+        cache = self._match_cache
+        k = self._cls_cache_key(widget)
+        if k in cache:
+            return cache[k]
+        return self._match_rules(widget)[0]
 
     def match_rule_name(self, rule_name):
         '''Return a list of :class:`ParserRule` objects matching the widget.
@@ -783,6 +1053,9 @@ class BuilderBase(object):
 
         .. versionadded:: 1.7.2
         '''
+        self._cls_applied.pop(uid, None)
+        self._cls_updating.discard(uid)
+        self._active_ignored_consts.pop(uid, None)
         if uid not in _handlers:
             return
         for prop_callbacks in _handlers[uid].values():
@@ -832,6 +1105,9 @@ class BuilderBase(object):
         .. versionadded:: 1.9.1
         '''
         uid = widget.uid
+        self._cls_applied.pop(uid, None)
+        self._cls_updating.discard(uid)
+        self._active_ignored_consts.pop(uid, None)
         if uid not in _handlers:
             return
 
@@ -852,7 +1128,8 @@ class BuilderBase(object):
         if not prop_handlers:
             del _handlers[uid]
 
-    def _build_canvas(self, canvas, widget, rule, rootrule):
+    def _build_canvas(self, canvas, widget, rule, rootrule,
+                      canvas_instructions=None):
         global Instruction
         if Instruction is None:
             Instruction = Factory.get('Instruction')
@@ -867,6 +1144,8 @@ class BuilderBase(object):
                 raise BuilderException(
                     crule.ctx, crule.line,
                     'You can add only graphics Instruction in canvas.')
+            if canvas_instructions is not None:
+                canvas_instructions.append((canvas, instr))
             try:
                 for prule in crule.properties.values():
                     key = prule.name

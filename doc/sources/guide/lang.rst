@@ -60,6 +60,16 @@ class::
 
     <MyWidget>:
 
+You can also define styling class rules (similar to CSS class selectors) by
+prefixing the selector name with `.`::
+
+    <.danger>:
+        color: 1, 0, 0, 1
+
+Any widget whose :attr:`~kivy.uix.widget.Widget.cls` list contains
+``'danger'`` (matched case-insensitively) will receive that rule, whether set
+at construction, in a KV rule body, or updated dynamically at runtime.
+
 Rules use indentation for delimitation, like Python. Indentation should be
 four spaces per level, like the Python style guide
 `recommends <https://www.python.org/dev/peps/pep-0008/#indentation>`_.

@@ -30,9 +30,10 @@ The language consists of several constructs that you can use:
         certain way.
         You can use rules to specify interactive behavior or use them to add
         graphical representations of the widgets they apply to.
-        You can target a specific class of widgets (similar to the CSS
-        concept of a *class*) by using the ``cls`` attribute (e.g.
-        ``cls=MyTestWidget``).
+        You can also target widgets by styling class (similar to CSS class
+        selectors) using a leading dot in the rule selector (e.g.
+        ``<.danger>:``) and setting the widget's
+        :attr:`~kivy.uix.widget.Widget.cls` list (e.g. ``cls=['danger']``).
 
     A Root Widget
         You can use the language to create your entire user interface.
@@ -74,6 +75,10 @@ class definitions::
         # .. definitions ..
 
     <Rule3>:
+        # .. definitions ..
+
+    # Syntax for a styling class selector (matches widgets with 'danger' in cls)
+    <.danger>:
         # .. definitions ..
 
     # Syntax for creating a root widget

@@ -510,6 +510,188 @@ class LangTestCase(unittest.TestCase):
         finally:
             Factory.unregister('SyncRequeueWidget')
 
+    def test_cls_selector_match_rule_name(self):
+        from kivy.lang import ParserException
+
+        Builder = self.import_builder()
+        Builder.load_string(dedent('''
+        <.danger>:
+            obj: 'from_danger'
+
+        <TLangClassCustom>:
+            obj: 42
+        '''))
+        wid = TLangClass()
+        Builder.apply_rules(wid, 'TLangClassCustom')
+        self.assertEqual(wid.obj, 42)
+
+        Builder.apply_rules(wid, '.Danger')
+        self.assertEqual(wid.obj, 'from_danger')
+
+        with self.assertRaises(ParserException):
+            Builder.load_string('<.>:\n\tobj: 1')
+
+    def test_cls_selector_case_insensitive(self):
+        Builder = self.import_builder()
+        Builder.load_string(dedent('''
+        <.Danger>:
+            obj: 'matched'
+        '''))
+        for cls_val in (['danger'], ['Danger'], ['DANGER']):
+            wid = TLangClass()
+            wid.cls = cls_val
+            Builder.apply(wid)
+            self.assertEqual(wid.obj, 'matched')
+
+    def test_cls_selector_in_kv_rule_body(self):
+        from kivy.factory import Factory
+        from kivy.lang import Builder
+        from kivy.properties import BooleanProperty, ListProperty
+        from kivy.uix.widget import Widget
+
+        class ClsTestWidget(Widget):
+            flag = BooleanProperty(False)
+            color = ListProperty([1, 1, 1, 1])
+
+        Factory.register('ClsTestWidget', cls=ClsTestWidget)
+        fn = 'test_cls_selector_in_kv_rule_body.kv'
+        try:
+            root = Builder.load_string(dedent('''
+            <.danger>:
+                color: 1, 0, 0, 1
+                flag: True
+
+            <MyClsWidget@ClsTestWidget>:
+                cls: ['danger']
+
+            ClsTestWidget:
+                ClsTestWidget:
+                    id: c1
+                    cls: ['danger']
+                ClsTestWidget:
+                    id: c2
+                    color: 0, 1, 0, 1
+                    cls: ['Danger']
+                MyClsWidget:
+                    id: c3
+            '''), filename=fn)
+            self.assertEqual(root.ids.c1.color, [1, 0, 0, 1])
+            self.assertTrue(root.ids.c1.flag)
+            self.assertEqual(root.ids.c2.color, [0, 1, 0, 1])
+            self.assertTrue(root.ids.c2.flag)
+            self.assertEqual(root.ids.c3.color, [1, 0, 0, 1])
+            self.assertTrue(root.ids.c3.flag)
+
+            custom = Factory.MyClsWidget(color=[0, 0, 1, 1])
+            self.assertEqual(custom.color, [0, 0, 1, 1])
+            self.assertTrue(custom.flag)
+        finally:
+            Builder.unload_file(fn)
+            Factory.unregister('ClsTestWidget')
+
+    def test_cls_selector_dynamic_updates(self):
+        from kivy.factory import Factory
+        from kivy.graphics import Color, Rectangle
+        from kivy.lang import Builder
+        from kivy.properties import BooleanProperty, ListProperty, NumericProperty
+        from kivy.uix.widget import Widget
+
+        class DynClsWidget(Widget):
+            __events__ = ('on_ping',)
+            color = ListProperty([1, 1, 1, 1])
+            flag = BooleanProperty(False)
+            src = NumericProperty(10)
+            bound_val = NumericProperty(0)
+            pings = NumericProperty(0)
+
+            def on_ping(self, *args):
+                pass
+
+        Factory.register('DynClsWidget', cls=DynClsWidget)
+        fn = 'test_cls_selector_dynamic_updates.kv'
+        try:
+            Builder.load_string(dedent('''
+            <.a>:
+                color: 1, 0, 0, 1
+                flag: True
+
+            <.b>:
+                color: 0, 1, 0, 1
+                bound_val: self.src * 2
+                on_ping: self.pings += 1
+                canvas.before:
+                    Color:
+                        rgba: 0, 1, 0, 1
+                    Rectangle:
+                        pos: self.pos
+                        size: self.size
+
+            <.cycle_a>:
+                cls: ['cycle_b']
+                flag: True
+
+            <.cycle_b>:
+                cls: ['cycle_a']
+            '''), filename=fn)
+
+            w = DynClsWidget()
+            self.assertEqual(w.color, [1, 1, 1, 1])
+            self.assertFalse(w.flag)
+            self.assertEqual(w.bound_val, 0)
+
+            # Adding 'b' applies properties, bindings, events, and canvas
+            w.cls = ['b']
+            self.assertEqual(w.color, [0, 1, 0, 1])
+            self.assertEqual(w.bound_val, 20)
+            w.src = 15
+            self.assertEqual(w.bound_val, 30)
+            w.dispatch('on_ping')
+            self.assertEqual(w.pings, 1)
+            self.assertEqual(
+                len([i for i in w.canvas.before.children
+                     if isinstance(i, (Color, Rectangle))]),
+                2,
+            )
+
+            # Adding 'a' (defined before 'b') must not duplicate 'b' canvas
+            # and must preserve 'b' winning on shared 'color' property
+            w.cls.append('a')
+            self.assertTrue(w.flag)
+            self.assertEqual(w.color, [0, 1, 0, 1])
+            self.assertEqual(
+                len([i for i in w.canvas.before.children
+                     if isinstance(i, (Color, Rectangle))]),
+                2,
+            )
+
+            # Removing 'b' keeps 'a', removes 'b' canvas/bindings/handlers,
+            # and reverts 'color' to 'a'
+            w.cls = ['a']
+            self.assertEqual(w.color, [1, 0, 0, 1])
+            self.assertTrue(w.flag)
+            self.assertEqual(w.bound_val, 0)
+            w.src = 25
+            self.assertEqual(w.bound_val, 0)
+            w.dispatch('on_ping')
+            self.assertEqual(w.pings, 1)
+            self.assertEqual(
+                len([i for i in w.canvas.before.children
+                     if isinstance(i, (Color, Rectangle))]),
+                0,
+            )
+
+            # Removing 'a' restores baseline
+            w.cls = []
+            self.assertEqual(w.color, [1, 1, 1, 1])
+            self.assertFalse(w.flag)
+
+            # Cyclic cls rules must not infinite-loop
+            w.cls = ['cycle_a']
+            self.assertEqual(w.cls, ['cycle_a'])
+        finally:
+            Builder.unload_file(fn)
+            Factory.unregister('DynClsWidget')
+
 
 if __name__ == '__main__':
     unittest.main()
