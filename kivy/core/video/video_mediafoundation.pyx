@@ -174,8 +174,7 @@ class VideoMediaFoundation(VideoBase):
     :class:`~kivy.graphics.texture.Texture` with ``nofree=True``.
 
     The bridge follows the kind of GL context that is actually current,
-    not the ``KIVY_GL_BACKEND`` name. ``glew`` and ``sdl3`` always run
-    on WGL. ``angle_sdl3`` runs on ANGLE's EGL, unless the
+    not the ``KIVY_GL_BACKEND`` name. ``sdl3`` always runs on WGL. ``angle_sdl3`` runs on ANGLE's EGL, unless the
     ``SDL_OPENGL_ES_DRIVER=0`` environment variable asks SDL for the
     driver's own OpenGL ES profile over WGL (NVIDIA has one). Both
     kinds of context get zero-copy. If that one-time registration fails -- a GPU/driver

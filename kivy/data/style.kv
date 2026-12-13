@@ -487,7 +487,7 @@
 
 # Switch widget
 <Switch>:
-    active_norm_pos: max(0., min(1., (int(self.active) + self.touch_distance / sp(41))))
+    active_norm_pos: max(0., min(1., (int(self.activated) + self.touch_distance / sp(41))))
     canvas:
         Color:
             rgb: 1, 1, 1
@@ -829,8 +829,8 @@
     Switch:
         text: 'Boolean'
         pos: root.pos
-        active: bool(root.values.index(root.value)) if root.value in root.values else False
-        on_active: root.value = root.values[int(args[1])]
+        activated: bool(root.values.index(root.value)) if root.value in root.values else False
+        on_activated: root.value = root.values[int(args[1])]
 
 <SettingString>:
     Label:

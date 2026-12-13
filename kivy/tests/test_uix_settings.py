@@ -79,3 +79,34 @@ def test_settings_sidebar_destructor_does_not_collide():
         if isinstance(item.exc_value, KeyError)
     ]
     assert key_errors == []
+
+
+def test_setting_boolean_switch_follows_and_sets_value():
+    from kivy.uix.settings import SettingBoolean
+    from kivy.uix.switch import Switch
+
+    config = ConfigParser()
+    config.setdefaults("section", {"flag": "1"})
+    settings = Settings()
+    panel = settings.create_json_panel(
+        "Demo",
+        config,
+        data=json.dumps([{
+            "type": "bool", "title": "Flag",
+            "section": "section", "key": "flag",
+        }]),
+    )
+    setting = next(
+        w for w in panel.walk(restrict=True) if isinstance(w, SettingBoolean)
+    )
+    switch = next(
+        w for w in setting.walk(restrict=True) if isinstance(w, Switch)
+    )
+    assert switch.activated is True
+
+    switch.activated = False
+    assert setting.value == "0"
+    assert config.get("section", "flag") == "0"
+
+    setting.value = "1"
+    assert switch.activated is True

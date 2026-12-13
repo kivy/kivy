@@ -8,9 +8,9 @@
  * by Kivy's backend name -- "angle_sdl3" runs on the driver's native ES
  * profile over WGL when the driver has one, and on ANGLE otherwise):
  *
- *   - WGL_NV_DX_interop2, for any WGL context: "glew" / "sdl3" (the
- *     pip-install default), and "angle_sdl3" on drivers with a native
- *     ES profile such as NVIDIA's.
+ *   - WGL_NV_DX_interop2, for any WGL context: "sdl3" (the default),
+ *     and "angle_sdl3" on drivers with a native ES profile such as
+ *     NVIDIA's.
  *   - EGL_ANGLE_d3d_texture_client_buffer, for an ANGLE EGL context
  *     ("angle_sdl3" when SDL loads ANGLE). ANGLE requires the texture to
  *     be created on its OWN internal D3D11 device (queried via
