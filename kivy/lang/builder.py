@@ -656,6 +656,8 @@ class BuilderBase(object):
     def update_cls_rules(self, widget):
         '''Update the KV class-selector (``<.class>``) rules applied to
         `widget` to match its current :attr:`~kivy.uix.widget.Widget.cls`.
+
+        .. versionadded:: 3.0.0
         '''
         uid = widget.uid
         if uid in self._cls_updating:
