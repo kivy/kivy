@@ -29,13 +29,16 @@ AudioAndroid: Kivy audio implementation for Android using native API
   retries. Without Media3, ``SoundLoader`` finds no provider for these
   URLs. See "Playing audio" in the Android packaging guide.
 - A sound doesn't need Kivy's event loop: it plays, seeks and loops in a
-  background service. ``on_eos`` and ``on_error`` (and the ``on_stop``
-  after ``on_eos``) are dispatched on Kivy's thread in an app, from
-  creating the :class:`~kivy.app.App` until it stops, and whenever Kivy's
-  event loop runs. Elsewhere, as in a service, they are dispatched on a
-  thread of the provider; keep those handlers short, as until one returns,
-  other sounds' events wait and calls to any sound from other threads
-  block.
+  background service, and in an app paused in the background. ``on_eos``
+  and ``on_error`` (and the ``on_stop`` after ``on_eos``) are dispatched on
+  Kivy's thread in an app, from creating the :class:`~kivy.app.App` until
+  it stops, and whenever Kivy's event loop runs, except while the app is
+  paused. While it is paused, and elsewhere, as in a service, they are
+  dispatched on a thread of the provider; keep those handlers short, as
+  until one returns, other sounds' events wait and calls to any sound from
+  other threads block. In a paused app, a handler that updates widgets can
+  do so with :func:`~kivy.clock.mainthread`, which runs once the app
+  resumes.
 
 .. versionchanged:: 3.0.0
     Pause, ``on_eos``, ``on_error``, ``pitch``, gapless loops, and
@@ -157,17 +160,32 @@ def _ask(fn):
 # A sound's own work (a seek completing, the next pass of a loop, a held
 # seek, a stream's state) runs on Kivy's thread through the Clock wherever
 # Kivy's event loop will tick it (_use_clock()). Elsewhere, as in a
-# background service, nothing ticks the Clock, and that work runs on the
-# events thread instead. Either way it holds _lock, as every public method of a
-# sound does. The players' thread never takes _lock, so a holder can still
-# wait for that thread (_ask).
+# background service or an app paused in the background, nothing ticks the
+# Clock, and that work runs on the events thread instead. Either way it holds
+# _lock, as every public method of a sound does. The players' thread never
+# takes _lock, so a holder can still wait for that thread (_ask).
 _lock = threading.RLock()
+
+# How often the events thread checks that the Clock still runs, while calls
+# wait on it. Once an app pauses, the Clock stops until it resumes.
+_PAUSE_CHECK = 0.1
+
+
+def _paused():
+    '''Whether Kivy's window is paused, as an app in the background is: its
+    event loop then waits in the window until the app resumes.'''
+    base = sys.modules.get("kivy.base")
+    window = getattr(base.EventLoop, "window", None) if base else None
+    return bool(getattr(window, "_pause_loop", False))
 
 
 def _use_clock():
     '''Whether Kivy's event loop will tick the Clock: it runs, or an App
-    exists. An App exists from its creation until it stops, so this covers
-    build() and on_start, which run before the event loop starts.'''
+    exists, and its window isn't paused. An App exists from its creation
+    until it stops, so this covers build() and on_start, which run before
+    the event loop starts.'''
+    if _paused():
+        return False
     app = sys.modules.get("kivy.app")
     if app is not None and app.App.get_running_app() is not None:
         return True
@@ -189,7 +207,11 @@ class _Call:
 
     def __init__(self, fn):
         self._fn = fn
+        # The Clock's event, once the call was given to the Clock.
         self._event = None
+        # (due, count): when it is due, and its place among calls due
+        # together.
+        self._key = None
 
     def cancel(self):
         self._fn = None
@@ -205,7 +227,11 @@ class _Call:
 
 class _EventsThread:
     '''Runs calls when they are due, in the order they were added, on one
-    daemon thread started on first use.'''
+    daemon thread started on first use.
+
+    It also watches the calls given to the Clock. Once the Clock stops, as
+    when the app pauses, it runs those calls itself. A call that comes due
+    once the Clock runs again goes to the Clock.'''
 
     def __init__(self):
         self._condition = threading.Condition()
@@ -213,26 +239,65 @@ class _EventsThread:
         self._queue = []
         self._count = 0
         self._thread = None
+        # Calls given to the Clock that may not have run yet.
+        self._on_clock = set()
 
     def add(self, delay, call):
         with self._condition:
-            if self._thread is None:
-                self._thread = threading.Thread(
-                    target=self._loop, name="KivyAudioEvents", daemon=True)
-                self._thread.start()
-            self._count += 1
-            heapq.heappush(
-                self._queue, (time.monotonic() + delay, self._count, call))
-            self._condition.notify()
+            heapq.heappush(self._queue, self._keyed(delay, call) + (call,))
+            self._wake()
+
+    def watch(self, delay, call):
+        with self._condition:
+            self._keyed(delay, call)
+            self._on_clock.add(call)
+            self._wake()
+
+    def _keyed(self, delay, call):
+        self._count += 1
+        call._key = (time.monotonic() + delay, self._count)
+        return call._key
+
+    def _wake(self):
+        if self._thread is None:
+            self._thread = threading.Thread(
+                target=self._loop, name="KivyAudioEvents", daemon=True)
+            self._thread.start()
+        self._condition.notify()
+
+    def _take_over_from_clock(self):
+        waiting = [call for call in self._on_clock if call._fn is not None]
+        if not _use_clock():
+            for call in waiting:
+                heapq.heappush(self._queue, call._key + (call,))
+            waiting = []
+        self._on_clock = set(waiting)
+
+    def _next_call(self):
+        condition, queue = self._condition, self._queue
+        with condition:
+            while True:
+                if self._on_clock:
+                    self._take_over_from_clock()
+                if queue and queue[0][0] <= time.monotonic():
+                    call = heapq.heappop(queue)[2]
+                    if call._fn is None:
+                        continue
+                    if not _use_clock():
+                        return call
+                    if call._event is None:
+                        call._event = Clock.schedule_once(call)
+                    self._on_clock.add(call)
+                    continue
+                wait = queue[0][0] - time.monotonic() if queue else None
+                if self._on_clock:
+                    wait = _PAUSE_CHECK if wait is None else min(
+                        wait, _PAUSE_CHECK)
+                condition.wait(wait)
 
     def _loop(self):
-        condition, queue = self._condition, self._queue
         while True:
-            with condition:
-                while not queue or queue[0][0] > time.monotonic():
-                    condition.wait(
-                        queue[0][0] - time.monotonic() if queue else None)
-                call = heapq.heappop(queue)[2]
+            call = self._next_call()
             try:
                 call()
             except Exception:
@@ -244,11 +309,13 @@ _events = _EventsThread()
 
 def _call_later(fn, delay=0.):
     '''Runs ``fn()`` holding _lock, ``delay`` seconds from now: on Kivy's
-    thread through the Clock if _use_clock(), else on the events thread.
-    Returns a _Call, to cancel it. Safe to call from any thread.'''
+    thread through the Clock if _use_clock(), else on the events thread,
+    which also runs it if the app pauses before the Clock does. Returns a
+    _Call, to cancel it. Safe to call from any thread.'''
     call = _Call(fn)
     if _use_clock():
         call._event = Clock.schedule_once(call, delay)
+        _events.watch(delay, call)
     else:
         _events.add(delay, call)
     return call

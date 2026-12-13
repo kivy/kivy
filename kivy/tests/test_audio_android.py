@@ -403,6 +403,7 @@ def _fake_environment(get_app_context, media3=False, loop=True):
     _FakeHandlerThread.started = 0
     _FakeExoPlayerBuilder.built = []
 
+    module = None
     try:
         spec = importlib.util.spec_from_file_location(
             "audio_android", _MODULE_PATH)
@@ -412,6 +413,11 @@ def _fake_environment(get_app_context, media3=False, loop=True):
             module._use_clock = lambda: loop
         yield module
     finally:
+        # The Clock isn't ticked: stop the events thread watching for it.
+        events = getattr(module, "_events", None)
+        if events is not None:
+            with events._condition:
+                events._on_clock.clear()
         SoundLoader._classes = saved_classes
         SoundLoader._loaders_by_name = saved_by_name
         for name, mod in saved.items():
@@ -1000,9 +1006,10 @@ class TestSoundAndroidPlayerClockOrEventsThread:
     App until it stops. Elsewhere, as in a background service, they run on
     the events thread."""
 
-    def _runs_on(self, monkeypatch, app=None, status=None):
+    def _runs_on(self, monkeypatch, app=None, status=None, paused=False):
         # app: what App.get_running_app() returns, None for no app.
         # status: EventLoop.status, None if kivy.base isn't imported.
+        # paused: whether the window is paused.
         with _fake_environment(lambda: object(), loop=None) as module:
             app_module = types.ModuleType("kivy.app")
             app_module.App = types.SimpleNamespace(
@@ -1012,7 +1019,9 @@ class TestSoundAndroidPlayerClockOrEventsThread:
                 monkeypatch.delitem(sys.modules, "kivy.base", raising=False)
             else:
                 base_module = types.ModuleType("kivy.base")
-                base_module.EventLoop = types.SimpleNamespace(status=status)
+                base_module.EventLoop = types.SimpleNamespace(
+                    status=status,
+                    window=types.SimpleNamespace(_pause_loop=paused))
                 monkeypatch.setitem(sys.modules, "kivy.base", base_module)
             scheduled, ran = [], threading.Event()
 
@@ -1048,3 +1057,138 @@ class TestSoundAndroidPlayerClockOrEventsThread:
 
     def test_a_service(self, monkeypatch):
         assert self._runs_on(monkeypatch) == "events thread"
+
+    def test_an_app_paused_in_the_background(self, monkeypatch):
+        # The window waits for the app to resume, and the Clock stops.
+        assert self._runs_on(
+            monkeypatch, app=object(), status="started",
+            paused=True) == "events thread"
+
+
+@contextmanager
+def _paused_app_environment(monkeypatch, media3=False):
+    """An app whose window the test pauses and resumes (window._pause_loop).
+    The Clock is never ticked, as in an app paused in the background: the
+    callbacks given to it collect in ``scheduled``."""
+    with _fake_environment(
+            lambda: object(), media3=media3, loop=None) as module:
+        app_module = types.ModuleType("kivy.app")
+        app_module.App = types.SimpleNamespace(
+            get_running_app=lambda: object())
+        monkeypatch.setitem(sys.modules, "kivy.app", app_module)
+        window = types.SimpleNamespace(_pause_loop=False)
+        base_module = types.ModuleType("kivy.base")
+        base_module.EventLoop = types.SimpleNamespace(
+            status="started", window=window)
+        monkeypatch.setitem(sys.modules, "kivy.base", base_module)
+        scheduled = []
+
+        class _Clock:
+            @staticmethod
+            def schedule_once(callback, timeout=0):
+                scheduled.append(callback)
+                return mock.Mock()
+
+        monkeypatch.setattr(module, "Clock", _Clock)
+        yield module, window, scheduled
+
+
+class TestSoundAndroidPlayerPausedApp:
+    """kivy/kivy#9609: while an app is paused in the background, its window
+    waits for it to resume and the Clock stops, so the sound's callbacks run
+    on the provider's events thread, as in a service."""
+
+    SOURCE = "/sdcard/Music/a.mp3"
+    URL = "https://example.com/a.mp3"
+
+    def test_playback_continues_after_a_seek(self, monkeypatch):
+        # As from a media notification while the app is in the background.
+        with _paused_app_environment(monkeypatch) as (
+                module, window, scheduled):
+            sound = module.SoundAndroidPlayer(source=self.SOURCE)
+            _play_until_heard(sound)
+            window._pause_loop = True
+            player = sound._mediaplayer
+            sound.seek(0.5)
+            assert not player.playing
+            module._run(lambda: sound._listeners[0].onSeekComplete(player))
+            assert _wait_for(lambda: player.playing)
+            assert scheduled == []
+            sound.unload()
+
+    def test_the_end_dispatches_on_eos_and_on_stop(self, monkeypatch):
+        # An app moving to its next track from on_eos or on_stop.
+        with _paused_app_environment(monkeypatch) as (
+                module, window, scheduled):
+            sound = module.SoundAndroidPlayer(source=self.SOURCE)
+            events, threads = [], []
+
+            def on_eos(*args):
+                events.append("on_eos")
+                threads.append(threading.current_thread().name)
+
+            sound.fbind("on_eos", on_eos)
+            sound.fbind("on_stop", lambda *args: events.append("on_stop"))
+            sound.play()
+            # The damaged-data check measures from play(); this one played.
+            sound._start_mark = (sound._start_mark[0] - 1, 0.)
+            window._pause_loop = True
+            player = sound._mediaplayer
+            module._run(lambda: sound._listeners[0].onCompletion(player))
+            assert _wait_for(lambda: events == ["on_eos", "on_stop"])
+            assert threads == ["KivyAudioEvents"]
+            assert sound.state == "stop"
+            sound.unload()
+
+    def test_a_call_waiting_on_the_clock_runs_once_the_app_pauses(
+            self, monkeypatch):
+        with _paused_app_environment(monkeypatch) as (
+                module, window, scheduled):
+            ran = []
+            module._call_later(
+                lambda: ran.append(threading.current_thread().name), 0.05)
+            callback, = scheduled
+            time.sleep(0.2)
+            assert ran == []
+            window._pause_loop = True
+            assert _wait_for(lambda: ran == ["KivyAudioEvents"])
+            # The Clock's event, once the app resumes, doesn't run it again.
+            callback(0)
+            assert ran == ["KivyAudioEvents"]
+
+    def test_a_stream_is_still_polled_once_the_app_pauses(self, monkeypatch):
+        # The poll in progress was given to the Clock before the pause.
+        with _paused_app_environment(monkeypatch, media3=True) as (
+                module, window, scheduled):
+            sound = module.SoundAndroidPlayer(source=self.URL)
+            assert len(scheduled) == 1
+            window._pause_loop = True
+            player, = _FakeExoPlayerBuilder.built
+            player.state = _FakePlayer.STATE_READY
+            player.duration = 1500
+            assert _wait_for(lambda: sound.length == 1.5)
+            sound.unload()
+
+    def test_a_call_due_after_the_app_resumes_goes_to_the_clock(
+            self, monkeypatch):
+        with _paused_app_environment(monkeypatch) as (
+                module, window, scheduled):
+            window._pause_loop = True
+            ran = []
+            module._call_later(
+                lambda: ran.append(threading.current_thread().name), 0.1)
+            window._pause_loop = False
+            assert _wait_for(lambda: len(scheduled) == 1)
+            assert ran == []
+            scheduled[0](0)
+            assert ran == [threading.current_thread().name]
+
+    def test_a_cancelled_call_doesnt_run_once_the_app_pauses(
+            self, monkeypatch):
+        with _paused_app_environment(monkeypatch) as (
+                module, window, scheduled):
+            ran = []
+            module._call_later(lambda: ran.append(1), 0.05).cancel()
+            window._pause_loop = True
+            time.sleep(0.3)
+            assert ran == []
