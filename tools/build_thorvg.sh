@@ -101,8 +101,8 @@
 #                               Android SDL3 libraries already use. Default:
 #                               "" (disabled; builds for the host platform).
 #
-# Requires ``meson``, ``ninja``, ``curl``, ``tar``, and a working C++14
-# toolchain on PATH. On Windows, the caller must have already sourced the
+# Requires ``meson``, ``ninja``, ``curl``, ``tar``, ``patch``, and a working
+# C++14 toolchain on PATH. On Windows, the caller must have already sourced the
 # MSVC environment (e.g. via ``ilammy/msvc-dev-cmd``).
 # On iOS (THORVG_IOS set), full Xcode is also required (xcrun must resolve
 # the named SDK).
@@ -140,7 +140,7 @@ fi
 # Fast-fail with an actionable message if the tooling is missing. This is
 # cheaper than parsing meson/ninja output later.
 _missing=""
-for tool in meson ninja curl tar; do
+for tool in meson ninja curl tar patch; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     _missing="$_missing $tool"
   fi
@@ -192,6 +192,24 @@ if [ ! -d "$_THORVG_SRC_DIR" ]; then
   fi
   tar -xzf "$_THORVG_TARBALL" -C "$THORVG_BUILD_ROOT"
 fi
+
+# ---------------------------------------------------------------------------
+# 1b. Apply Kivy's ThorVG source patches (tools/thorvg-patches/*.patch).
+#
+# Each patch fixes an upstream ThorVG bug that Kivy hits and explains
+# itself in its header. The reverse dry-run keeps this idempotent when the
+# source tree is reused from a previous run. A patch that no longer applies
+# (e.g. after a THORVG_VERSION bump) fails the build on purpose: drop it
+# once the pinned release carries an equivalent fix, otherwise rebase it.
+# ---------------------------------------------------------------------------
+for _patch in "$_SCRIPT_DIR"/thorvg-patches/*.patch; do
+  [ -f "$_patch" ] || continue
+  if patch -d "$_THORVG_SRC_DIR" -p1 -R --dry-run -s -f < "$_patch" >/dev/null 2>&1; then
+    echo "ThorVG patch already applied: $(basename "$_patch")"
+  else
+    patch -d "$_THORVG_SRC_DIR" -p1 -N -s < "$_patch"
+  fi
+done
 
 # ---------------------------------------------------------------------------
 # 2. Windows: hide Git-for-Windows's GNU link.exe so Meson picks up MSVC's.

@@ -32,6 +32,9 @@ jobs:
       # Runners have no sound device; SDL3 plays to the dummy driver in real
       # time, so the sdl3 audio behavior tests run.
       SDL_AUDIO_DRIVER: dummy
+      # These audio providers must play here: their tests fail instead of
+      # skipping (kivy/tests/audio_common.py).
+      KIVY_TEST_AUDIO_REQUIRE: sdl3,gstplayer
     steps:
     - uses: actions/checkout@v7
     - name: Set up Python 3
