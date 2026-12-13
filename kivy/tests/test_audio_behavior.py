@@ -21,6 +21,14 @@ Waits for a condition (a load, a start, an end) are longer under CI, and
 ``kivy/tests/audio_common.py``.
 ``test_audio_contracts.py`` checks the same rules without a device.
 
+What CI doesn't check: runners have no audio device, so sdl3 plays to
+SDL's dummy driver, and a timing failure there measures the runner, not
+the provider. ``mediafoundation`` can't open a file without a device, so
+its tests here skip; ``android`` and ``avplayer`` on devices run only as
+fakes (``test_audio_android.py``, ``test_audio_avplayer.py``), and
+``ffpyplayer`` isn't run (``_KNOWN_CRASHES``). Run this file on real
+hardware for a change to a provider.
+
 Files in ``audio_fixtures/``, each in every format of ``EXTENSIONS``:
 
 - ``short1``: a 1.0 s 440 Hz sine, 48 kHz mono.
