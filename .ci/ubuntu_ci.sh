@@ -232,7 +232,7 @@ install_manylinux_build_deps() {
   # (it contains both build tools and libraries development packages)
   # See: https://wiki.libsdl.org/SDL3/README/linux
   yum install -y epel-release;
-  yum -y install autoconf automake cmake gcc gcc-c++ git make pkgconfig \
+  yum -y install autoconf automake cmake gcc gcc-c++ git make patch pkgconfig \
             ninja-build alsa-lib-devel pulseaudio-libs-devel \
             libX11-devel libXext-devel libXtst-devel libXrandr-devel libXcursor-devel \
             libXfixes-devel libXi-devel libXScrnSaver-devel dbus-devel ibus-devel fcitx-devel \
