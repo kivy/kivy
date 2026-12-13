@@ -279,7 +279,7 @@ class SvgWidget(Widget):
     any source is loaded.
 
     When resvg can measure only the aspect ratio, it reports proportional
-    dimensions with a shorter side of one.
+    dimensions with a shorter side equal to ``[svg] default_size``.
 
     This is the correct property to use when you want the widget to display
     at the SVG's natural pixel size.  Because ``viewbox_size`` is populated

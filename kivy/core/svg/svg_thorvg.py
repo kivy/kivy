@@ -404,7 +404,7 @@ try:
     from kivy.lib import thorvg as _thorvg
 except ImportError:
     _thorvg_available = False
-    Logger.warning(
+    Logger.debug(
         'SvgThorvg: kivy.lib.thorvg is not available. '
         'This build of Kivy was compiled without ThorVG support.'
     )

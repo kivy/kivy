@@ -39,14 +39,24 @@ def test_document_size(provider, attributes, size):
 
 
 @pytest.mark.parametrize(('attributes', 'size'), [
-    ('width="50%" height="25%"', (2, 1)),
+    ('width="50%" height="25%"', (1024, 512)),
     ('width="40" height="25%"', (40, 20)),
     ('width="10em" height="80" style="font-size:24px"', (240, 80)),
 ])
-def test_document_size_from_bounded_probe(provider, attributes, size):
+def test_document_size_from_bounded_probe(provider, attributes, size, monkeypatch):
+    from kivy.config import Config
+
+    monkeypatch.setitem(Config['svg'], 'default_size', '512')
     assert provider.load_data(svg(
         attributes, '<rect width="40" height="20"/>'))
     assert provider.get_document_size() == pytest.approx(size, rel=0.002)
+
+
+def test_document_size_with_stylesheet_font_size(provider):
+    assert provider.load_data(svg(
+        'width="10em" height="80"',
+        '<style>svg{font-size:24px}</style><rect width="40" height="20"/>'))
+    assert provider.get_document_size() == pytest.approx((240, 80), rel=0.002)
 
 
 def test_non_utf8_svg(provider):
@@ -83,6 +93,33 @@ def test_render_centers_padding(provider):
         'width="10em" height="5em"', '<rect width="100%" height="100%"/>'))
     image = Image.frombytes('RGBA', (16, 16), provider.render(16, 16))
     assert image.getbbox() == (0, 4, 16, 12)
+
+
+@pytest.mark.parametrize('error_type', [
+    RuntimeError,
+    type('PanicException', (BaseException,), {'__module__': 'pyo3_runtime'}),
+])
+def test_render_returns_none_on_unexpected_error(provider, monkeypatch, error_type):
+    import kivy.core.svg.svg_resvg as svg_resvg
+
+    assert provider.load_data(svg('width="4" height="4"'))
+
+    def fail(**kwargs):
+        raise error_type('pixmap allocation failed')
+
+    monkeypatch.setattr(svg_resvg, 'svg_to_bytes', fail)
+    assert provider.render(4, 4) is None
+
+
+def test_render_resizes_off_by_one_fit(provider, monkeypatch):
+    from PIL import Image
+    import kivy.core.svg.svg_resvg as svg_resvg
+
+    assert provider.load_data(svg('width="4" height="4"'))
+    png = BytesIO()
+    Image.new('RGBA', (4, 3), (255, 0, 0, 255)).save(png, 'PNG')
+    monkeypatch.setattr(svg_resvg, 'svg_to_bytes', lambda **kwargs: png.getvalue())
+    assert provider.render(4, 4) == bytes((255, 0, 0, 255)) * 16
 
 
 def test_render_ignores_pillow_limit_for_generated_png(provider, monkeypatch):

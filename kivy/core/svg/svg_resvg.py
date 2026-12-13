@@ -13,6 +13,7 @@ from PIL.PngImagePlugin import PngImageFile
 from resvg_py import svg_to_bytes
 
 from kivy import kivy_options
+from kivy.config import Config
 from kivy.core.svg import SvgLoader, SvgProviderBase
 from kivy.logger import Logger
 
@@ -46,7 +47,8 @@ def _document_size(root):
     # Read SVG metadata without allocating a pixmap at the intrinsic size.
     # A stylesheet or inline style can change the root's font size.
     font_size = _length(root.get('font-size', '16px'), 16)
-    if root.get('style') or any(root.iter('{http://www.w3.org/2000/svg}style')):
+    if (root.get('style') or
+            root.find('.//{http://www.w3.org/2000/svg}style') is not None):
         font_size = 0
     dimensions = [root.get(name, '').strip() for name in ('width', 'height')]
     width, height = (_length(value, font_size) for value in dimensions)
@@ -119,10 +121,11 @@ class SvgProviderResvg(SvgProviderBase):
                 with PngImageFile(BytesIO(png)) as image:
                     probe_width, probe_height = image.size
                 # The probe measures the ratio. Use a known dimension as the
-                # scale, or let the caller's raster floor determine the size.
+                # scale, or use the configured size for the shorter side.
+                default = Config.getdefaultint('svg', 'default_size', 512)
                 scale = (width / probe_width if width else
                          height / probe_height if height else
-                         1 / min(probe_width, probe_height))
+                         default / min(probe_width, probe_height))
                 width, height = probe_width * scale, probe_height * scale
         except (ET.ParseError, LookupError, OSError, SyntaxError, TypeError,
                 ValueError) as exc:
@@ -180,14 +183,23 @@ class SvgProviderResvg(SvgProviderBase):
                 rgba.load()
             if rgba.size != (width, height):
                 # resvg fits the document inside the requested dimensions.
-                # Center the result in a canvas matching the texture size.
-                canvas = Image.new('RGBA', (width, height))
-                offset = ((width - rgba.width) // 2,
-                          (height - rgba.height) // 2)
-                canvas.paste(rgba, offset)
-                rgba = canvas
+                if (abs(rgba.width - width) <= 1 and
+                        abs(rgba.height - height) <= 1):
+                    rgba = rgba.resize((width, height), Image.Resampling.LANCZOS)
+                else:
+                    canvas = Image.new('RGBA', (width, height))
+                    offset = ((width - rgba.width) // 2,
+                              (height - rgba.height) // 2)
+                    canvas.paste(rgba, offset)
+                    rgba = canvas
             return rgba.tobytes()
-        except (OSError, OverflowError, SyntaxError, ValueError) as exc:
+        except BaseException as exc:
+            # PyO3 exposes unwinding Rust panics as a non-importable type.
+            if not isinstance(exc, Exception):
+                error_type = type(exc)
+                if (error_type.__module__, error_type.__name__) != (
+                        'pyo3_runtime', 'PanicException'):
+                    raise
             Logger.debug(f'SvgResvg: cannot render SVG: {exc}')
             return None
 
