@@ -277,14 +277,28 @@ def test_required_providers_are_registered():
         'KIVY_TEST_AUDIO_REQUIRE names providers that are not registered')
 
 
-def test_load(audio):
-    sound, events = audio.load()
-    assert isinstance(sound, audio.provider)
+def _assert_length(audio, sound):
     # Raw ADTS has no duration field; frameworks estimate it.
     tolerance = 0.1 if audio.ext == 'aac' else 0.05
     assert sound.length == pytest.approx(LENGTH, abs=tolerance)
+
+
+def test_load(audio):
+    sound, events = audio.load()
+    assert isinstance(sound, audio.provider)
+    _assert_length(audio, sound)
     assert sound.state == 'stop'
     assert events == []
+
+
+def test_length_and_volume_kept_over_play(audio):
+    sound, events = audio.load()
+    sound.play()
+    audio.wait(0.2)
+    _assert_length(audio, sound)
+    sound.stop()
+    _assert_length(audio, sound)
+    assert sound.volume == VOLUME
 
 
 def test_play_to_end(audio):
