@@ -12,3 +12,4 @@ Maintainer merge checklist
 * [ ] Added to the milestone version it was merged into.
 * [ ] **Unittests** are included in PR.
 * [ ] Properly documented, including `versionadded`, `versionchanged` as needed.
+* [ ] Audio provider change: `kivy/tests/test_audio_behavior.py` was run with `KIVY_TEST_AUDIO_TIMING=1` on real hardware (say which platforms).

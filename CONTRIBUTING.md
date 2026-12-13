@@ -663,6 +663,21 @@ The reference images are named::
 
 You can easily replace the reference image with a new one if you wish.
 
+### Audio tests
+
+The audio tests in `kivy/tests/test_audio_*.py` play real files through
+every audio provider installed. Three environment variables control them:
+
+* `KIVY_TEST_AUDIO=0` skips the tests that need an audio device.
+* `KIVY_TEST_AUDIO_REQUIRE=sdl3,gstplayer` makes the named providers'
+  tests fail instead of skip when they can't play (CI uses this).
+* `KIVY_TEST_AUDIO_TIMING=1` also runs the `test_timing_*` tests, which
+  check how fast a provider is: how late it reports the end of a sound,
+  how quickly a seek lands. CI never sets it, since on a shared runner
+  those checks time the runner. If you change an audio provider, run
+  `kivy/tests/test_audio_behavior.py` with it on a machine with an audio
+  device, and say in the pull request which platforms you ran it on.
+
 ### Coverage reports
 
 Coverage is based on the execution of previous tests. Statistics on code

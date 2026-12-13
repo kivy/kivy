@@ -12,9 +12,15 @@ Needs an audio device. A provider that can't play here is skipped with
 the reason; ``KIVY_TEST_AUDIO=0`` skips the whole file.
 
 How long a sound takes to start, and how late its end is reported, depend
-on the provider and the platform. The tests only assume both are under
-``LATE_END`` (1 s); a provider or device that needs more gets a
+on the provider and the platform. The tests wait up to ``LATE_END`` (1 s)
+for either; a provider or device that needs more gets a
 ``_KNOWN_FAILURES`` entry saying so.
+
+The ``test_timing_*`` tests check how fast a provider is: the end reported
+within ``LATE_END``, a seek while playing landing within 0.15 s, a paused
+position steady within 0.05 s. They run only with
+``KIVY_TEST_AUDIO_TIMING=1``; the other tests check the same behavior
+without a time limit a busy machine could miss.
 
 Waits for a condition (a load, a start, an end) are longer under CI, and
 ``KIVY_TEST_AUDIO_REQUIRE`` turns a provider's skips into failures; see
@@ -22,12 +28,13 @@ Waits for a condition (a load, a start, an end) are longer under CI, and
 ``test_audio_contracts.py`` checks the same rules without a device.
 
 What CI doesn't check: runners have no audio device, so sdl3 plays to
-SDL's dummy driver, and a timing failure there measures the runner, not
-the provider. ``mediafoundation`` can't open a file without a device, so
-its tests here skip; ``android`` and ``avplayer`` on devices run only as
-fakes (``test_audio_android.py``, ``test_audio_avplayer.py``), and
-``ffpyplayer`` isn't run (``_KNOWN_CRASHES``). Run this file on real
-hardware for a change to a provider.
+SDL's dummy driver, and the ``test_timing_*`` tests are skipped: there
+they would time the runner, not the provider. ``mediafoundation`` can't
+open a file without a device, so its tests here skip; ``android`` and
+``avplayer`` on devices run only as fakes (``test_audio_android.py``,
+``test_audio_avplayer.py``), and ``ffpyplayer`` isn't run
+(``_KNOWN_CRASHES``). For a change to a provider, run this file with
+``KIVY_TEST_AUDIO_TIMING=1`` on a machine with an audio device.
 
 Files in ``audio_fixtures/``, each in every format of ``EXTENSIONS``:
 
@@ -47,7 +54,7 @@ if os.environ.get('KIVY_TEST_AUDIO') == '0':
     pytest.skip('Audio is not available', allow_module_level=True)
 
 from kivy.tests.audio_common import (
-    required_providers, skip_or_fail, timeout)
+    audio_timing, required_providers, skip_or_fail, timeout)
 
 FIXTURES = os.path.join(os.path.dirname(__file__), 'audio_fixtures')
 EXTENSIONS = ('wav', 'flac', 'mp3', 'ogg', 'opus', 'aiff', 'm4a', 'aac', 'caf')
@@ -59,6 +66,7 @@ _KNOWN_FAILURES = {
     # No on_eos, pause, SoundLoadError or on_error yet.
     ('avplayer', '*', '*', 'test_play_to_end'),
     ('avplayer', '*', '*', 'test_pause'),
+    ('avplayer', '*', '*', 'test_timing_pause'),
     ('avplayer', '*', '*', 'test_seek_paused'),
     ('avplayer', '*', '*', 'test_notaudio'),
     ('avplayer', '*', '*', 'test_source_notaudio'),
@@ -311,15 +319,25 @@ def test_length_and_volume_kept_over_play(audio):
 
 def test_play_to_end(audio):
     sound, events = audio.load()
-    sound.play()
+    # Timed from before play(), so a stall anywhere only makes the sound
+    # seem longer: an end reported early is still caught.
     started = time.monotonic()
+    sound.play()
     assert sound.state == 'play'
     assert events == ['on_play']
     assert audio.wait_for(lambda: sound.state == 'stop', LENGTH + LATE_END + 1)
-    played = time.monotonic() - started
-    assert LENGTH - EARLY_END < played < LENGTH + LATE_END
+    assert time.monotonic() - started > LENGTH - EARLY_END
     audio.wait(0.2)
     assert events == ['on_play', 'on_eos', 'on_stop']
+
+
+@audio_timing
+def test_timing_end(audio):
+    sound, events = audio.load()
+    sound.play()
+    started = time.monotonic()
+    assert audio.wait_for(lambda: sound.state == 'stop', LENGTH + LATE_END + 1)
+    assert time.monotonic() - started < LENGTH + LATE_END
 
 
 def test_loop(audio):
@@ -353,7 +371,9 @@ def test_pause(audio):
     assert paused_at > 0.15
     audio.wait(0.3)
     assert sound.state == 'pause'
-    assert sound.get_pos() == pytest.approx(paused_at, abs=0.05)
+    # A sound that kept playing would be 0.3 s on; how still a paused
+    # position stays is test_timing_pause's.
+    assert sound.get_pos() == pytest.approx(paused_at, abs=0.15)
     sound.resume()
     assert sound.state == 'play'
     assert audio.wait_for(lambda: sound.get_pos() > paused_at + 0.05,
@@ -363,7 +383,32 @@ def test_pause(audio):
     assert events == ['on_play', 'on_eos', 'on_stop']
 
 
+@audio_timing
+def test_timing_pause(audio):
+    sound, events = audio.load()
+    sound.play()
+    assert audio.wait_for(lambda: sound.get_pos() > 0.2, LATE_END + 0.2)
+    sound.pause()
+    paused_at = sound.get_pos()
+    audio.wait(0.3)
+    assert sound.get_pos() == pytest.approx(paused_at, abs=0.05)
+
+
 def test_seek_playing(audio):
+    # Where the seek lands is test_seek_paused's and test_timing_seek's:
+    # while the sound plays on, a check of the position is a race against
+    # the clock.
+    sound, events = audio.load()
+    sound.play()
+    audio.wait(0.1)
+    sound.seek(0.5)
+    audio.wait(0.15)
+    assert sound.state == 'play'
+    assert events == ['on_play']
+
+
+@audio_timing
+def test_timing_seek(audio):
     sound, events = audio.load()
     sound.play()
     audio.wait(0.1)
@@ -372,8 +417,6 @@ def test_seek_playing(audio):
     # can't reach 0.4 s within this wait.
     audio.wait_for(lambda: abs(sound.get_pos() - 0.5) <= 0.1, 0.15)
     assert sound.get_pos() == pytest.approx(0.5, abs=0.1)
-    assert sound.state == 'play'
-    assert events == ['on_play']
 
 
 def test_seek_paused(audio):
@@ -383,12 +426,24 @@ def test_seek_paused(audio):
     sound.pause()
     assert sound.state == 'pause'
     sound.seek(0.6)
+    # Paused, the position can't move by itself: waiting longer is safe.
     audio.wait_for(lambda: abs(sound.get_pos() - 0.6) <= 0.1, 0.3)
     assert sound.get_pos() == pytest.approx(0.6, abs=0.1)
+    seeked = sound.get_pos()
     sound.resume()
     audio.wait(0.05)
-    assert sound.get_pos() > 0.55
-    assert events == ['on_play']
+    # Plays on from the seek, never from where it paused (about 0.2 s).
+    positions = []
+
+    def moved_on():
+        if sound.state != 'play':
+            return True
+        positions.append(sound.get_pos())
+        return positions[-1] > seeked + 0.1
+    assert audio.wait_for(moved_on, LATE_END)
+    assert all(pos > seeked - 0.05 for pos in positions)
+    # A stall after resume() can let it play to its end.
+    assert events in (['on_play'], ['on_play', 'on_eos', 'on_stop'])
 
 
 def test_volume_pitch(audio):
