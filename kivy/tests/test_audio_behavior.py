@@ -455,7 +455,28 @@ def test_source_change_playing(audio, tmp_path):
     assert events == ['on_play', 'on_stop']
 
 
+def _skip_gstreamer_deadlock(audio):
+    '''GStreamer before 1.28.10 can deadlock while a pipeline starts: its
+    urisourcebin sets up parsebin on typefind's streaming thread while the
+    pipeline goes from READY to PAUSED, and each thread waits for a lock the
+    other holds (GStreamer issue 4472, fixed in 1.28.10). On Windows CI
+    runners, with the 1.28.9 wheels, it hangs a gstplayer load now and then,
+    and the 50 loads per format of test_unload_cycles hit it most; the hung
+    pipeline can make the next loads fail too. Skipped there until Kivy's
+    Windows pins move to 1.28.10; the test runs again by itself then.
+    '''
+    module = sys.modules[audio.provider.__module__]
+    if (module.__name__.endswith('.audio_gstplayer')
+            and sys.platform == 'win32'
+            and tuple(module._version[:3]) < (1, 28, 10)):
+        pytest.skip(
+            'GStreamer %s can deadlock starting a pipeline (fixed in '
+            '1.28.10): https://gitlab.freedesktop.org/gstreamer/gstreamer'
+            '/-/issues/4472' % '.'.join(map(str, module._version[:3])))
+
+
 def test_unload_cycles(audio):
+    _skip_gstreamer_deadlock(audio)
     recorded = []
     for _ in range(50):
         sound = audio.provider(source=audio.path())
