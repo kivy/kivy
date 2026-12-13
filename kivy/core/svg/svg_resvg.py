@@ -18,27 +18,38 @@ from kivy.core.svg import SvgLoader, SvgProviderBase
 from kivy.logger import Logger
 
 
-_SVG = '{http://www.w3.org/2000/svg}svg'
+_SVG_NAMESPACE = '{http://www.w3.org/2000/svg}'
+_DPI = 96
 _LENGTH_UNITS = {
-    '': 1, 'px': 1, 'in': 96, 'cm': 96 / 2.54, 'mm': 96 / 25.4,
-    'pt': 96 / 72, 'pc': 16,
+    '': 1,
+    'px': 1,
+    'in': _DPI,
+    'cm': _DPI / 2.54,
+    'mm': _DPI / 25.4,
+    'pt': _DPI / 72,
+    'pc': _DPI / 6,
 }
+# SVG lengths accept a decimal or scientific notation with an optional unit.
+# Percentages depend on the viewport and are resolved by the raster probe.
 _LENGTH = re.compile(
-    r'([+-]?(?:\d*\.\d+|\d+\.?)(?:e[+-]?\d+)?)([a-z]*)', re.IGNORECASE)
+    r'(?P<number>[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)'
+    r'(?P<unit>[a-z]*)',
+    re.ASCII | re.IGNORECASE,
+)
 
 
 def _length(value, font_size=0):
     match = _LENGTH.fullmatch(value.strip())
     if match is None:
         return 0.0
-    unit = match[2].lower()
+    unit = match['unit'].lower()
     if unit == 'em':
         scale = font_size
     elif unit == 'ex':
         scale = font_size / 2
     else:
         scale = _LENGTH_UNITS.get(unit, 0)
-    pixels = float(match[1]) * scale
+    pixels = float(match['number']) * scale
     return pixels if isfinite(pixels) and pixels > 0 else 0.0
 
 
@@ -48,7 +59,7 @@ def _document_size(root):
     # A stylesheet or inline style can change the root's font size.
     font_size = _length(root.get('font-size', '16px'), 16)
     if (root.get('style') or
-            root.find('.//{http://www.w3.org/2000/svg}style') is not None):
+            root.find(f'.//{_SVG_NAMESPACE}style') is not None):
         font_size = 0
     dimensions = [root.get(name, '').strip() for name in ('width', 'height')]
     width, height = (_length(value, font_size) for value in dimensions)
@@ -90,7 +101,7 @@ class SvgProviderResvg(SvgProviderBase):
     def _load(self, data, resources_dir):
         try:
             root = ET.fromstring(data)
-            if root.tag != _SVG:
+            if root.tag != f'{_SVG_NAMESPACE}svg':
                 return False
             if isinstance(data, str):
                 markup = data
@@ -103,8 +114,8 @@ class SvgProviderResvg(SvgProviderBase):
             for name in ('width', 'height', 'font-size'):
                 value = root.get(name, '').strip()
                 match = _LENGTH.fullmatch(value)
-                if match and match[2] != match[2].lower():
-                    root.set(name, match[1] + match[2].lower())
+                if match and match['unit'] != match['unit'].lower():
+                    root.set(name, match['number'] + match['unit'].lower())
                     normalized = True
             if normalized:
                 markup = ET.tostring(root, encoding='unicode')
@@ -115,7 +126,7 @@ class SvgProviderResvg(SvgProviderBase):
             # parse the document. Otherwise, text can affect the measured
             # aspect ratio, so use the same fonts as the final render.
             png = svg_to_bytes(
-                svg_string=markup, width=probe_size, height=probe_size, dpi=96,
+                svg_string=markup, width=probe_size, height=probe_size, dpi=_DPI,
                 resources_dir=resources_dir, skip_system_fonts=probe_size == 1)
             if probe_size != 1:
                 with PngImageFile(BytesIO(png)) as image:
@@ -174,7 +185,7 @@ class SvgProviderResvg(SvgProviderBase):
 
         try:
             png = svg_to_bytes(
-                svg_string=markup, width=width, height=height, dpi=96,
+                svg_string=markup, width=width, height=height, dpi=_DPI,
                 resources_dir=resources_dir)
             # resvg generated this PNG within the requested raster bounds.
             # The PNG decoder can open it without Image.open's global limit.
