@@ -57,6 +57,14 @@ jobs:
       run: |
         . .\.ci\windows_ci.ps1
         Install-kivy
+    - name: Choose the audio test formats
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        BEFORE_SHA: ${{ github.event.before }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: bash .ci/audio_formats.sh
     - name: Test Kivy
       run: |
         . .\.ci\windows_ci.ps1
