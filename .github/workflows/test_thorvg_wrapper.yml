@@ -31,7 +31,7 @@ on:
 # all three desktop OSes.
 #
 # Flow:
-#   1. Build ThorVG v1.0.4 as a static library (Meson + Ninja, CPU engine,
+#   1. Build ThorVG v1.1.4 as a static library (Meson + Ninja, CPU engine,
 #      SVG + Lottie + TTF loaders, no threads - see ``-Dloaders`` comment
 #      below for why this gate drops png + jpg).
 #   2. Build the ``kivy.lib.thorvg._thorvg`` Cython extension in-place via
@@ -46,7 +46,7 @@ on:
 # ``test_{ubuntu,osx,windows}_python.yml`` workflows.
 
 env:
-  THORVG_VERSION: '1.0.4'
+  THORVG_VERSION: '1.1.4'
 
 jobs:
   wrapper_tests:
@@ -140,6 +140,8 @@ jobs:
           #     gate firmly under a 5-minute feedback budget. Raster
           #     loading is exercised end-to-end in the full-provider
           #     test suites (kivy/tests/test_*_svg*.py + test_lottie.py).
+          #   -Dsimd=false keeps the scalar CPU rasterizer. ThorVG 1.1
+          #     defaults it to true; see tools/build_thorvg.sh for why.
           meson setup build \
             --buildtype=release \
             --default-library=static \
@@ -152,7 +154,8 @@ jobs:
             -Dbindings=capi \
             -Dloaders=svg,lottie,ttf \
             -Dengines=cpu \
-            -Dextra=''
+            -Dextra='' \
+            -Dsimd=false
 
       - name: Build + install ThorVG
         shell: bash
