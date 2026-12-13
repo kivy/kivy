@@ -161,7 +161,6 @@ class TextInputIMETest(unittest.TestCase):
             ti_b.focused = True
             self.assertEqual(ti_a.text, '')
             self.assertEqual(ti_a._ime_composition, '')
-            self.assertIsNone(ti_a._ime_cursor)
             self.assertIsNone(ti_a._ime_start_index)
             self.assertIsNone(ti_a._ime_selection)
 
@@ -237,6 +236,51 @@ class TextInputIMETest(unittest.TestCase):
             ti.insert_text('abc')
             self.assertEqual(ti.text, 'はな')
             self.assertEqual(ti._ime_composition, 'はな')
+        finally:
+            ti.focused = False
+
+    def test_textedit_range(self):
+        from kivy.core.window import _textedit_range
+
+        # No position from SDL
+        self.assertEqual(_textedit_range('', 0, 0, 'win', 3004002), (None, 0))
+        self.assertEqual(
+            _textedit_range('はな', -1, -1, 'linux', 3004000), (None, 0)
+        )
+
+        # Windows before SDL 3.4.22: UTF-16 offsets ('𠮷' is two units)
+        self.assertEqual(_textedit_range('𠮷野家', 2, 2, 'win', 3004002), (1, 2))
+
+        # Windows from SDL 3.4.22, and macOS: already codepoints
+        self.assertEqual(_textedit_range('𠮷野家', 1, 2, 'win', 3004022), (1, 2))
+        self.assertEqual(
+            _textedit_range('𠮷野家', 1, 2, 'macosx', 3004020), (1, 2)
+        )
+
+        # IBus sends length -1 with a cursor position
+        self.assertEqual(_textedit_range('はな', 1, -1, 'linux', 3004000), (1, 0))
+
+    def test_ime_int_filter_ignores_composition(self):
+        ti = TextInput(text='12', input_filter='int')
+        ti.focused = True
+        try:
+            Window.dispatch('on_textedit', 'あ')
+            self.assertEqual(ti.text, '12あ')
+            ti.insert_text('3')
+            self.assertEqual(ti.text, '123')
+        finally:
+            ti.focused = False
+
+    def test_ime_undo_during_composition(self):
+        ti = TextInput(text='ab')
+        ti.focused = True
+        try:
+            ti.insert_text('cd')  # undo entry: insert 2..4
+            ti.cursor = ti.get_cursor_from_index(0)
+            Window.dispatch('on_textedit', 'はな')
+            self.assertEqual(ti.text, 'はなabcd')
+            ti.do_undo()
+            self.assertEqual(ti.text, 'ab')
         finally:
             ti.focused = False
 

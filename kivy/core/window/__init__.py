@@ -213,6 +213,20 @@ def _utf16_range_to_chars(text, start, length):
     return char_start, char_end - char_start
 
 
+def _textedit_range(text, start, length, platform, sdl_version):
+    '''Return the IME (start, length) in characters for an SDL text-editing
+    event, or (None, 0) when SDL gives no position.
+
+    SDL sends codepoint offsets everywhere except Windows before SDL 3.4.22,
+    which sends UTF-16 code units.
+    '''
+    if not text or start < 0:
+        return None, 0
+    if platform == 'win' and sdl_version < 3004022:
+        return _utf16_range_to_chars(text, start, length)
+    return start, max(0, length)
+
+
 class WindowBase(EventDispatcher):
     '''WindowBase is an abstract window widget for any window implementation.
 

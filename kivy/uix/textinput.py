@@ -783,12 +783,22 @@ class TextInput(FocusBehavior, Widget):
         text = _lines[row]
         len_str = len(substring)
         new_text = text[:col] + substring + text[col:]
+        check_text = new_text
+        if self._ime_composition and self._ime_start_index is not None:
+            comp_start = int(self._ime_start_index)
+            comp_end = comp_start + len(self._ime_composition)
+            line_start = cindex - col
+            if line_start <= comp_start and comp_end <= line_start + len(text):
+                s, e = comp_start - line_start, comp_end - line_start
+                line = text[:s] + text[e:]
+                c = col if col <= s else max(s, col - (e - s))
+                check_text = line[:c] + substring + line[c:]
         if mode is not None:
             if mode == 'int':
-                if not re.match(self._insert_int_pat, new_text):
+                if not re.match(self._insert_int_pat, check_text):
                     return
             elif mode == 'float':
-                if not re.match(self._insert_float_pat, new_text):
+                if not re.match(self._insert_float_pat, check_text):
                     return
         if self._ime_composition:
             self._remove_ime_composition()
@@ -882,6 +892,7 @@ class TextInput(FocusBehavior, Widget):
         do_undo/ctrl+z. This function is automatically called when
         `ctrl+r` keys are pressed.
         '''
+        self._remove_ime_composition()
         try:
             x_item = self._redo.pop()
             undo_type = x_item['undo_command'][0]
@@ -919,6 +930,7 @@ class TextInput(FocusBehavior, Widget):
         call to reset_undo().
         This function is automatically called when `ctrl+z` keys are pressed.
         '''
+        self._remove_ime_composition()
         try:
             x_item = self._undo.pop()
             undo_type = x_item['undo_command'][0]
@@ -3077,8 +3089,6 @@ class TextInput(FocusBehavior, Widget):
 
     # current IME composition in progress by the IME system, or '' if nothing
     _ime_composition = StringProperty('')
-    # cursor position at the end of the last IME composition
-    _ime_cursor = ListProperty(None, allownone=True)
     # character index in self.text where the active IME composition starts
     _ime_start_index = NumericProperty(None, allownone=True)
     # character range [start, end] of the highlighted IME clause, or None
@@ -3096,16 +3106,13 @@ class TextInput(FocusBehavior, Widget):
     def _remove_ime_composition(self):
         self._ime_selection = None
         self.canvas.remove_group('ime_selection')
-        if not self._ime_composition:
+        if not self._ime_composition or self._ime_start_index is None:
+            self._ime_composition = ''
             self._ime_start_index = None
             return
         len_ime = len(self._ime_composition)
-        if self._ime_start_index is not None:
-            start_ci = int(self._ime_start_index)
-            end_ci = start_ci + len_ime
-        else:
-            end_ci = self.cursor_index(self._ime_cursor)
-            start_ci = end_ci - len_ime
+        start_ci = int(self._ime_start_index)
+        end_ci = start_ci + len_ime
         if start_ci >= 0 and self.text[start_ci:end_ci] == self._ime_composition:
             start = self.get_cursor_from_index(start_ci)
             finish = self.get_cursor_from_index(end_ci)
@@ -3140,7 +3147,6 @@ class TextInput(FocusBehavior, Widget):
                 self._update_selection(self._selection_finished)
             self.cursor = self.get_cursor_from_index(start_ci)
         self._ime_composition = ''
-        self._ime_cursor = None
         self._ime_start_index = None
 
     def window_on_textedit(self, window, ime_input):
@@ -3179,7 +3185,6 @@ class TextInput(FocusBehavior, Widget):
                 else:
                     self._ime_selection = None
             self._ime_composition = ime_input
-            self._ime_cursor = comp_end_cursor
             self._ime_start_index = comp_start_ci
         self._update_graphics_ime()
 

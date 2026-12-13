@@ -1155,6 +1155,9 @@ cdef class _WindowSDL3Storage:
 
         return result
 
+    def get_sdl_version(self):
+        return SDL_GetVersion()
+
     @property
     def window_pixel_size(self):
         """
