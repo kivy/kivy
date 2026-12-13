@@ -294,7 +294,8 @@ Audio
 
 KIVY_AUDIO_CATEGORY
     iOS only. The audio session category the `sdl3` audio provider sets when
-    it opens the audio device. Set it before the first sound is loaded.
+    it opens the audio device, or the `avplayer` provider when it plays
+    first. Set it before the first sound is loaded.
 
     Values: ambient, soloambient, playback, playandrecord
 
