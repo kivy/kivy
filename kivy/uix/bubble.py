@@ -196,6 +196,13 @@ class BubbleContent(BoxLayout):
 
 class Bubble(BoxLayout):
     '''Bubble class. See module documentation for more information.
+
+    :Events:
+        `on_dismiss`:
+            .. versionadded:: 3.0.0
+
+            Fired when the bubble is dismissed, either by :meth:`dismiss` or by
+            a touch outside the bubble when :attr:`auto_dismiss` is True.
     '''
 
     __events__ = ('on_dismiss',)
@@ -354,15 +361,20 @@ class Bubble(BoxLayout):
 
     auto_dismiss = BooleanProperty(False)
     '''Determines if the bubble dismisses itself when the user touches
-    outside of it, the same way as
-    :attr:`~kivy.uix.modalview.ModalView.auto_dismiss` and
-    :attr:`~kivy.uix.dropdown.DropDown.auto_dismiss` do.
+    outside of its bounds.
 
     The bubble is only dismissed on a touch outside of its bounds when this
     property is True; use :meth:`dismiss` to close it from code. As with
     :class:`~kivy.uix.dropdown.DropDown` and
     :class:`~kivy.uix.modalview.ModalView`, this only works when the bubble
     receives the touch, which is the case when it is added to the window.
+    Unlike :class:`~kivy.uix.modalview.ModalView`, Escape does not close the
+    bubble and the :meth:`on_dismiss` handler cannot cancel the dismissal.
+
+    While this property is True the bubble consumes every touch it receives,
+    including the touch outside its bounds that dismisses it, so that a single
+    touch closes the bubble and does nothing else. Scrolling the mouse wheel
+    outside the bubble dismisses it as well.
 
     .. versionadded:: 3.0.0
 
@@ -598,13 +610,18 @@ class Bubble(BoxLayout):
         self.arrow_margin = (arrow_margin_x, arrow_margin_y)
 
     def dismiss(self, *largs):
-        '''Remove the bubble from its parent and dispatch the
-        :attr:`on_dismiss` event.
+        '''Remove the bubble from its parent and dispatch the :meth:`on_dismiss`
+        event.
+
+        Dismissing a bubble that is not shown does nothing, so the
+        :meth:`on_dismiss` event is only dispatched for a bubble that was
+        actually removed.
 
         .. versionadded:: 3.0.0
         '''
-        if self.parent is not None:
-            self.parent.remove_widget(self)
+        if self.parent is None:
+            return
+        self.parent.remove_widget(self)
         self.dispatch('on_dismiss')
 
     def on_dismiss(self):
