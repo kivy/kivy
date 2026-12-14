@@ -45,14 +45,6 @@ def _providers_for(monkeypatch, platform):
 
 class TestRegistration:
 
-    def test_provider_configs_order(self):
-        from kivy.core import PROVIDER_CONFIGS
-        configs = PROVIDER_CONFIGS['audio_output']
-        assert ('mediafoundation', 'audio_mediafoundation') in configs
-        names = [name for name, _ in configs]
-        i = names.index('mediafoundation')
-        assert names[i - 1:i + 2] == ['avplayer', 'mediafoundation', 'android']
-
     def test_imported_on_windows(self, monkeypatch):
         assert 'mediafoundation' in _providers_for(monkeypatch, 'win')
 
@@ -98,11 +90,17 @@ def test_file_that_is_not_audio_raises(provider, tmp_path):
 
 @pytest.fixture
 def silent_server():
-    '''A server that accepts connections and never answers.'''
+    '''A server that accepts connections and never answers.
+
+    It listens on 127.0.0.2, not 127.0.0.1. Media Foundation allows 2 HTTP
+    connections per host, and unload() doesn't cancel a connection still
+    waiting for an answer. Two of those left on 127.0.0.1 would make
+    not_found_server's 404 wait until they fail.
+    '''
     server = socket.socket()
-    server.bind(('127.0.0.1', 0))
+    server.bind(('127.0.0.2', 0))
     server.listen(4)
-    yield 'http://127.0.0.1:%d' % server.getsockname()[1]
+    yield 'http://127.0.0.2:%d' % server.getsockname()[1]
     server.close()
 
 

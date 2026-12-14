@@ -87,6 +87,7 @@ PROVIDER_CONFIGS = {
         ('pil', 'img_pil'),
         ('ffpy', 'img_ffpyplayer'),
         ('thorvg_svg', 'img_thorvg_svg'),
+        ('resvg_svg', 'img_resvg_svg'),
     ],
     'camera': [
         ('opencv', 'camera_opencv'),
@@ -116,6 +117,7 @@ PROVIDER_CONFIGS = {
     ],
     'svg': [
         ('thorvg', 'svg_thorvg'),
+        ('resvg', 'svg_resvg'),
     ],
 }
 

@@ -374,6 +374,60 @@ class TestSvgProviderThorvg(unittest.TestCase):
         self.assertGreater(w, 0)
         self.assertGreater(h, 0)
 
+    # -- documents ThorVG cannot parse --
+
+    # ThorVG rejects this markup cleanly.  Do not use truncated SVG markup
+    # here: ThorVG can crash the process on unterminated documents.
+    _NOT_SVG = b'<html/>'
+
+    def test_load_data_unparseable_returns_false(self):
+        p = self._make_provider()
+        self.assertFalse(p.load_data(self._NOT_SVG))
+        self.assertEqual(p.get_document_size(), (0.0, 0.0))
+        self.assertIsNone(p.render(64, 64))
+
+    def test_load_unparseable_file_returns_false(self):
+        import os
+        import tempfile
+        fd, path = tempfile.mkstemp(suffix='.svg')
+        try:
+            with os.fdopen(fd, 'wb') as fh:
+                fh.write(self._NOT_SVG)
+            self.assertFalse(self._make_provider().load(path))
+        finally:
+            os.remove(path)
+
+    def test_svgloader_falls_back_when_thorvg_cannot_parse(self):
+        from kivy.core.svg import SvgLoader
+        from kivy.core.svg.svg_thorvg import SvgProviderThorvg
+        fallback = _make_mock_provider('fallback')
+        orig = list(SvgLoader.providers)
+        SvgLoader.providers[:] = [SvgProviderThorvg, fallback]
+        try:
+            self.assertIsInstance(
+                SvgLoader.load_data(self._NOT_SVG), fallback)
+            self.assertIsInstance(
+                SvgLoader.load_data(self._SVG), SvgProviderThorvg)
+        finally:
+            SvgLoader.providers[:] = orig
+
+    def test_load_data_without_size_or_content_falls_back_to_xml(self):
+        # ThorVG reports a zero size for a document with no viewBox, no
+        # width/height and nothing drawable, so the provider falls back to
+        # the XML attributes instead of using a random size.
+        cases = [
+            (b'<svg xmlns="http://www.w3.org/2000/svg"/>', (0.0, 0.0)),
+            (b'<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>',
+             (0.0, 0.0)),
+            (b'<svg xmlns="http://www.w3.org/2000/svg" width="30"/>',
+             (30.0, 30.0)),
+        ]
+        for svg, expected in cases:
+            with self.subTest(svg=svg):
+                p = self._make_provider()
+                self.assertTrue(p.load_data(svg))
+                self.assertEqual(p.get_document_size(), expected)
+
     # -- render --
 
     def test_render_invalid_width_returns_none(self):
