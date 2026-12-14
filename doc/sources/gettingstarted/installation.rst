@@ -365,6 +365,11 @@ We offer the following selectors:
         (i.e. it doesn't include the base/media/full dependencies). E.g. any headers required for
         compilation, and all dependencies required to run the tests and creating the docs.
     `tuio`: The dependencies required to make TUIO work (primarily oscpy).
+    `resvg`: The optional `resvg <https://github.com/linebender/resvg>`_ SVG provider
+        (``resvg-py``). ThorVG, which is built into Kivy, stays the default; resvg is
+        used for an SVG that ThorVG cannot load, or first when selected with the
+        ``KIVY_SVG`` and ``KIVY_IMAGE`` environment variables (see :ref:`environment`).
+        Not included in ``full``.
 
 The following selectors install backends packaged as wheels by kivy under the ``Kivy_deps`` namespace.
 They are typically released and versioned to match specific Kivy versions, so we provide selectors

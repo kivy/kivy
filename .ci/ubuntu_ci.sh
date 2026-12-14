@@ -136,7 +136,7 @@ prepare_env_for_unittest() {
 }
 
 install_kivy() {
-  options=${1:-full,dev}
+  options=${1:-full,dev,resvg}
   python3 -m pip install -e "$(pwd)[$options]"
 }
 
@@ -168,6 +168,8 @@ test_kivy() {
   rm -rf kivy/tests/build || true
   # Tests with default environment variables.
   env KIVY_NO_ARGS=1 python3 -m pytest -rs --maxfail=10 --timeout=300 --cov=kivy --cov-branch --cov-report= "$(pwd)/kivy/tests"
+  # SVG widget tests with the optional resvg provider (kivy[resvg]).
+  env KIVY_NO_ARGS=1 KIVY_SVG=resvg python3 -m pytest -rs --maxfail=10 --timeout=300 --cov=kivy --cov-append --cov-report= --cov-branch "$(pwd)/kivy/tests/test_uix_svg.py"
   # Logging tests, with non-default log modes
   env KIVY_NO_ARGS=1 KIVY_LOG_MODE=PYTHON python3 -m pytest -m logmodepython --maxfail=10 --timeout=300 --cov=kivy --cov-append --cov-report= --cov-branch "$(pwd)/kivy/tests"
   env KIVY_NO_ARGS=1 KIVY_LOG_MODE=MIXED python3 -m pytest -m logmodemixed --maxfail=10 --timeout=300 --cov=kivy --cov-append --cov-report=term --cov-branch "$(pwd)/kivy/tests"
