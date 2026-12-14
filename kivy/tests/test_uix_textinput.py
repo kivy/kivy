@@ -284,6 +284,54 @@ class TextInputIMETest(unittest.TestCase):
         finally:
             ti.focused = False
 
+    def test_ime_insert_text_cursor_outside_composition(self):
+        ti = TextInput(text='5', input_filter='int')
+        ti.focused = True
+        try:
+            Window.dispatch('on_textedit', 'あ')
+            self.assertEqual(ti.text, '5あ')
+            # Cursor moved before the composition (click or tap)
+            ti.cursor = ti.get_cursor_from_index(0)
+            ti.insert_text('-')
+            self.assertEqual(ti.text, '-5')
+            self.assertEqual(ti.cursor_index(), 1)
+        finally:
+            ti.focused = False
+
+    def test_ime_insert_text_lands_at_cursor(self):
+        ti = TextInput(text='abc')
+        ti.focused = True
+        try:
+            Window.dispatch('on_textedit', 'はな')
+            ti.cursor = ti.get_cursor_from_index(0)
+            ti.insert_text('X')
+            self.assertEqual(ti.text, 'Xabc')
+        finally:
+            ti.focused = False
+
+    def test_ime_delete_selection_without_selection(self):
+        ti = TextInput(text='abc')
+        ti.focused = True
+        try:
+            Window.dispatch('on_textedit', 'はな')
+            # Tab key, or cut() with nothing selected
+            ti.delete_selection()
+            self.assertEqual(ti.text, 'abcはな')
+            self.assertEqual(ti._ime_composition, 'はな')
+        finally:
+            ti.focused = False
+
+    def test_ime_readonly_ignores_composition(self):
+        ti = TextInput(text='abc', readonly=True)
+        ti.focused = True
+        try:
+            self.assertTrue(ti.focused)
+            Window.dispatch('on_textedit', 'はな')
+            self.assertEqual(ti.text, 'abc')
+            self.assertEqual(ti._ime_composition, '')
+        finally:
+            ti.focused = False
+
     def test_ime_listener_signature_unchanged(self):
         received = []
 

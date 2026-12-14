@@ -1472,14 +1472,14 @@ class TextInput(FocusBehavior, Widget):
         '''
         if self.readonly:
             return
-        if self._ime_composition:
-            self._remove_ime_composition()
         self._hide_handles(EventLoop.window)
         scroll_x = self.scroll_x
         scroll_y = self.scroll_y
         cc, cr = self.cursor
         if not self._selection:
             return
+        if self._ime_composition:
+            self._remove_ime_composition()
         text = self.text
         a, b = sorted((self._selection_from, self._selection_to))
 
@@ -3114,6 +3114,14 @@ class TextInput(FocusBehavior, Widget):
         start_ci = int(self._ime_start_index)
         end_ci = start_ci + len_ime
         if start_ci >= 0 and self.text[start_ci:end_ci] == self._ime_composition:
+            def _adjust_bound(pos):
+                if pos >= end_ci:
+                    return pos - len_ime
+                if pos > start_ci:
+                    return start_ci
+                return pos
+
+            cursor_ci = self.cursor_index()
             start = self.get_cursor_from_index(start_ci)
             finish = self.get_cursor_from_index(end_ci)
             cur_line = (
@@ -3135,22 +3143,17 @@ class TextInput(FocusBehavior, Widget):
                 lines, lines_flags, len_lines
             )
             if self._selection:
-                def _adjust_bound(pos):
-                    if pos >= end_ci:
-                        return pos - len_ime
-                    if pos > start_ci:
-                        return start_ci
-                    return pos
-
                 self._selection_from = _adjust_bound(self._selection_from)
                 self._selection_to = _adjust_bound(self._selection_to)
                 self._update_selection(self._selection_finished)
-            self.cursor = self.get_cursor_from_index(start_ci)
+            self.cursor = self.get_cursor_from_index(_adjust_bound(cursor_ci))
         self._ime_composition = ''
         self._ime_start_index = None
 
     def window_on_textedit(self, window, ime_input):
         self._remove_ime_composition()
+        if self.readonly:
+            return
         text_lines = self._lines or ['']
 
         if ime_input:
