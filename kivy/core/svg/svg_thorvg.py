@@ -158,6 +158,8 @@ class SvgProviderThorvg(SvgProviderBase):
             or ThorVG cannot parse it, so that :class:`SvgLoader` can try
             the next provider.
         '''
+        if not _thorvg_available:
+            return False
         try:
             with open(source, 'rb') as fh:
                 data = fh.read()
@@ -182,6 +184,8 @@ class SvgProviderThorvg(SvgProviderBase):
             ThorVG cannot parse it, so that :class:`SvgLoader` can try the
             next provider.
         '''
+        if not _thorvg_available:
+            return False
         if not data:
             Logger.error('SvgThorvg: load_data() called with empty data')
             return False
@@ -396,5 +400,15 @@ class SvgProviderThorvg(SvgProviderBase):
         return canvas
 
 
-# Self-register when this module is imported.
+try:
+    from kivy.lib import thorvg as _thorvg
+except ImportError:
+    _thorvg_available = False
+    Logger.debug(
+        'SvgThorvg: kivy.lib.thorvg is not available. '
+        'This build of Kivy was compiled without ThorVG support.'
+    )
+else:
+    _thorvg_available = True
+
 SvgLoader.register(SvgProviderThorvg)
