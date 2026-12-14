@@ -16,7 +16,8 @@ Public surface (imported through [kivy/lib/thorvg/__init__.py](__init__.py)):
   and inside :class:`Accessor` callbacks.
 - :class:`Result` - enum mirroring ``Tvg_Result`` values.
 - :func:`font_load` / :func:`font_load_data` - register fonts for SVG
-  ``<text>``. Kivy's bundled DejaVu Sans is registered at import.
+  ``<text>`` and Lottie text. Kivy's bundled DejaVu Sans is registered at
+  import.
 
 Engine lifecycle:
 
@@ -90,8 +91,9 @@ def engine_version():
 
 
 # ---------------------------------------------------------------------------
-# Fonts (engine-global). ThorVG draws SVG ``<text>`` only with fonts
-# registered here; with none registered, text draws nothing.
+# Fonts (engine-global). ThorVG draws SVG ``<text>`` and Lottie text only
+# with fonts registered here (or embedded in a Lottie file); with none
+# registered, text draws nothing.
 # ---------------------------------------------------------------------------
 
 
@@ -156,8 +158,8 @@ def _load_default_font():
     except Exception:
         from logging import getLogger
         Logger = getLogger('kivy')
-    Logger.warning('ThorVG: Cannot load default font %s (%s); SVG text '
-                   'draws nothing', path, r)
+    Logger.warning('ThorVG: Cannot load default font %s (%s); SVG and '
+                   'Lottie text draws nothing', path, r)
 
 
 _load_default_font()

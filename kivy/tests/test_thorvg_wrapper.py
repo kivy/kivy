@@ -371,6 +371,47 @@ def test_font_load_rejects_bad_input():
         != tvg.Result.SUCCESS
 
 
+def _render_lottie_text(font_name):
+    import json
+    doc = {
+        'v': '5.7.1', 'fr': 30, 'ip': 0, 'op': 60, 'w': 200, 'h': 60,
+        'nm': 't', 'ddd': 0, 'assets': [],
+        'fonts': {'list': [{'fName': font_name, 'fFamily': font_name,
+                            'fStyle': 'Regular', 'ascent': 75}]},
+        'layers': [{
+            'ddd': 0, 'ind': 1, 'ty': 5, 'nm': 'text', 'sr': 1,
+            'ks': {'o': {'a': 0, 'k': 100}, 'r': {'a': 0, 'k': 0},
+                   'p': {'a': 0, 'k': [5, 40, 0]},
+                   'a': {'a': 0, 'k': [0, 0, 0]},
+                   's': {'a': 0, 'k': [100, 100, 100]}},
+            'ao': 0, 'ip': 0, 'op': 60, 'st': 0, 'bm': 0,
+            't': {'d': {'k': [{'s': {'s': 32, 'f': font_name, 't': 'Hello',
+                                     'j': 0, 'tr': 0, 'lh': 38, 'ls': 0,
+                                     'fc': [0, 0, 0]},
+                               't': 0}]},
+                  'p': {}, 'm': {'g': 1, 'a': {'a': 0, 'k': [0, 0]}},
+                  'a': []}}]}
+    a = tvg.LottieAnimation()
+    pic = a.get_picture()
+    assert pic.load_data(json.dumps(doc).encode(), 'lottie') \
+        == tvg.Result.SUCCESS
+    c = tvg.SwCanvas()
+    c.set_target(200, 60)
+    assert c.add(pic) == tvg.Result.SUCCESS
+    assert c.draw(True) == tvg.Result.SUCCESS
+    assert c.sync() == tvg.Result.SUCCESS
+    return bytes(c)
+
+
+@pytest.mark.parametrize('font_name', [
+    tvg.DEFAULT_FONT_NAME, 'Font Never Registered'])
+def test_lottie_text_draws_with_default_font(font_name):
+    # Lottie text layers use the same registered fonts as SVG <text>.
+    pixels = _render_lottie_text(font_name)
+    assert any(pixels[3::4]), 'text drew nothing'
+    assert pixels == _render_lottie_text(tvg.DEFAULT_FONT_NAME)
+
+
 # ---- LottieAnimation -----------------------------------------------------
 
 
