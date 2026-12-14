@@ -490,6 +490,56 @@ class BubbleAutoDismissTest(GraphicUnitTest):
         self.assertEqual(dismissed, [])
         win.remove_widget(bubble)
 
+    def test_auto_dismiss_true_keeps_bubble_shown_by_the_same_touch(self):
+        EventLoop.ensure_window()
+        win = EventLoop.window
+        touch = UnitTestTouch(win.width - 1, win.height - 1)
+        touch.touch_down()
+
+        bubble = Bubble(
+            size_hint=(None, None),
+            size=(100, 100),
+            pos=(0, 0),
+            auto_dismiss=True,
+        )
+        win.add_widget(bubble)
+        EventLoop.idle()
+        dismissed = []
+        bubble.bind(on_dismiss=lambda *args: dismissed.append(True))
+
+        touch.touch_up()
+        EventLoop.idle()
+
+        self.assertIs(bubble.parent, win)
+        self.assertEqual(dismissed, [])
+        win.remove_widget(bubble)
+
+    def test_auto_dismiss_true_keeps_bubble_when_touch_moves_outside(self):
+        EventLoop.ensure_window()
+        win, bubble = self._show_bubble(auto_dismiss=True)
+        dismissed = []
+        bubble.bind(on_dismiss=lambda *args: dismissed.append(True))
+
+        touch = UnitTestTouch(*bubble.center)
+        touch.touch_down()
+        touch.touch_move(win.width - 1, win.height - 1)
+        touch.touch_up()
+        EventLoop.idle()
+
+        self.assertIs(bubble.parent, win)
+        self.assertEqual(dismissed, [])
+        win.remove_widget(bubble)
+
+    def test_dismiss_without_parent_does_not_dispatch_on_dismiss(self):
+        EventLoop.ensure_window()
+        bubble = Bubble(size_hint=(None, None), size=(100, 100))
+        dismissed = []
+        bubble.bind(on_dismiss=lambda *args: dismissed.append(True))
+
+        bubble.dismiss()
+
+        self.assertEqual(dismissed, [])
+
     def test_dismiss_from_code(self):
         EventLoop.ensure_window()
         win, bubble = self._show_bubble()
