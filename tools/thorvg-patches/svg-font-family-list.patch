@@ -1,0 +1,68 @@
+Kivy patch against ThorVG 1.1.4 (applied by tools/build_thorvg.sh).
+
+svg: match each name of a font-family list against loaded fonts
+
+The SVG builder passed the raw font-family value to Text::font(), which
+compares it with the loaded font names as one string. A CSS list or a
+quoted name ("'Roboto Mono', monospace", "'Roboto Mono'",
+"Roboto Mono, sans-serif") therefore never matched a font loaded as
+"Roboto Mono", and the text fell back to the first loaded
+font (Kivy's default DejaVu Sans). resvg resolves these values correctly.
+With this patch each comma-separated name is tried in order, with
+surrounding whitespace and single or double quotes removed, and the
+first loaded one is used. Generic families (serif, monospace, ...) match
+no loaded font and fall through; if nothing matches, the existing
+fallback to any loaded font is kept.
+
+Reported upstream: https://github.com/thorvg/thorvg/issues/5145
+Drop this patch once the pinned ThorVG release carries an equivalent fix.
+
+--- a/src/modules/svg/tvgSvgBuilder.cpp
++++ b/src/modules/svg/tvgSvgBuilder.cpp
+@@ -1075,6 +1075,37 @@
+     text->transform(transform);
+ }
+ 
++//font-family is a comma-separated list of family names, each optionally quoted
++//(https://www.w3.org/TR/css-fonts-4/#font-family-prop). Use the first loaded one.
++//Generic families (serif, sans-serif, monospace, ...) never match a loaded font.
++static bool _font(Text* text, const char* families)
++{
++    auto itr = families;
++    while (itr && *itr) {
++        itr = svgUtilSkipWhiteSpace(itr, nullptr);
++        auto begin = itr;
++        auto end = itr;
++        if (*itr == '\'' || *itr == '"') {
++            auto quote = *itr++;
++            begin = itr;
++            while (*itr && *itr != quote) ++itr;
++            end = itr;
++            while (*itr && *itr != ',') ++itr;
++        } else {
++            while (*itr && *itr != ',') ++itr;
++            end = svgUtilUnskipWhiteSpace(itr, begin);
++        }
++        if (end > begin) {
++            auto name = tvg::duplicate(begin, end - begin);
++            auto found = (text->font(name) == Result::Success);
++            tvg::free(name);
++            if (found) return true;
++        }
++        if (*itr == ',') ++itr;
++    }
++    return false;
++}
++
+ static Text* _buildText(const SvgTextNode* textNode, SvgXmlSpace xmlSpace, const Matrix* transform, SvgBaseline baseline)
+ {
+     if (!textNode->text) return nullptr;
+@@ -1083,7 +1114,7 @@
+ 
+     //TODO: handle def values of font and size as used in a system?
+     auto size = textNode->fontSize * 0.75f; //1 pt = 1/72; 1 in = 96 px; -> 72/96 = 0.75
+-    if (text->font(textNode->fontFamily) != Result::Success) {
++    if (!_font(text, textNode->fontFamily)) {
+         text->font(nullptr);         //fallback to any available font
+     }
+     text->size(size);
