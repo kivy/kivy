@@ -10,6 +10,7 @@ Kivy wheels, so no extra ``pip install`` is required.
 '''
 
 import math
+import re
 import xml.etree.ElementTree as ET
 
 from kivy.logger import Logger
@@ -92,25 +93,36 @@ def _extract_element_ids_accessible(pic):
     return ids
 
 
-def _apply_current_color(svg_bytes, color_tuple):
-    '''Replace every ``currentColor`` token in *svg_bytes* with a hex colour.
+# Matches a whole ``currentColor`` keyword in any letter case.  The
+# lookbehind and lookahead keep longer names (``currentColorFill``) and
+# ``#currentColor`` id references from matching.
+_CURRENT_COLOR_RE = re.compile(
+    rb'(?<![\w#-])currentcolor(?![\w-])', re.IGNORECASE
+)
 
-    ``currentColor`` is an SVG reserved keyword and will not appear inside
-    element names or IDs, so a plain byte-string replacement is safe.
+
+def _apply_current_color(svg_bytes, color_tuple):
+    '''Replace each ``currentColor`` keyword in *svg_bytes* with a hex colour.
+
+    CSS keywords are case-insensitive, so ``currentcolor`` and
+    ``CurrentColor`` are replaced too.  Only whole keywords are replaced:
+    ids and references that merely contain the word (``currentColorFill``,
+    ``url(#currentColor)``) are left untouched, so ``element_overrides``
+    keep matching them.
 
     Per the SVG 1.1 spec, ``currentColor`` carries only RGB - opacity is
     expressed separately via ``fill-opacity`` / ``stroke-opacity``.  Only
-    the first three components of *color_tuple* are used.
+    the first three components of *color_tuple* are used.  Components are
+    rounded and clamped to 0-255.
 
     :param bytes svg_bytes: Raw SVG source.
     :param tuple color_tuple: ``(r, g, b[, a])`` floats 0.0-1.0.  The alpha
         component, if present, is ignored.
     :returns: Modified SVG bytes.
     '''
-    r, g, b = color_tuple[:3]
-    hex_color = (f'#{int(r * 255):02x}{int(g * 255):02x}{int(b * 255):02x}'
-                 ).encode('ascii')
-    return svg_bytes.replace(b'currentColor', hex_color)
+    r, g, b = (max(0, min(255, round(c * 255))) for c in color_tuple[:3])
+    hex_color = f'#{r:02x}{g:02x}{b:02x}'.encode('ascii')
+    return _CURRENT_COLOR_RE.sub(hex_color, svg_bytes)
 
 
 def _svg_parse_dim(s):

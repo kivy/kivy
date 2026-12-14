@@ -263,6 +263,39 @@ class TestApplyCurrentColor(unittest.TestCase):
         result = self._fn(svg, (1.0, 1.0, 1.0))
         self.assertIn(b'#ffffff', result)
 
+    def test_replaces_any_letter_case(self):
+        for spelling in (b'currentcolor', b'CurrentColor', b'CURRENTCOLOR'):
+            svg = b'<rect fill="' + spelling + b'"/>'
+            result = self._fn(svg, (1.0, 0.0, 0.0))
+            self.assertEqual(result, b'<rect fill="#ff0000"/>')
+
+    def test_replaces_inside_style_attribute(self):
+        svg = b'<rect style="fill:currentColor;stroke:currentcolor"/>'
+        result = self._fn(svg, (0.0, 0.0, 1.0))
+        self.assertEqual(
+            result, b'<rect style="fill:#0000ff;stroke:#0000ff"/>')
+
+    def test_keeps_ids_containing_token(self):
+        svg = b'<rect id="currentColorFill" fill="currentColor"/>'
+        result = self._fn(svg, (1.0, 0.0, 0.0))
+        self.assertEqual(
+            result, b'<rect id="currentColorFill" fill="#ff0000"/>')
+
+    def test_keeps_id_references(self):
+        svg = b'<use href="#currentColor"/>'
+        result = self._fn(svg, (1.0, 0.0, 0.0))
+        self.assertEqual(result, svg)
+
+    def test_rounds_components(self):
+        svg = b'stroke="currentColor"'
+        result = self._fn(svg, (0.5, 0.5, 0.5))
+        self.assertIn(b'#808080', result)
+
+    def test_clamps_out_of_range_components(self):
+        svg = b'stroke="currentColor"'
+        result = self._fn(svg, (1.5, -0.5, 1.0))
+        self.assertIn(b'#ff00ff', result)
+
 
 # ---------------------------------------------------------------------------
 # _probe_size_from_xml  (pure-Python; no ThorVG required)
@@ -456,6 +489,30 @@ class TestSvgProviderThorvg(unittest.TestCase):
         rgba = p.render(32, 32, current_color=(1.0, 0.0, 0.0))
         self.assertIsNotNone(rgba)
         self.assertEqual(memoryview(rgba).nbytes, 32 * 32 * 4)
+
+    def _first_pixel(self, body, **kwargs):
+        p = self._make_provider()
+        svg = (
+            b'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4">'
+            + body + b'</svg>'
+        )
+        self.assertTrue(p.load_data(svg))
+        rgba = p.render(4, 4, **kwargs)
+        return tuple(bytes(memoryview(rgba))[:4])
+
+    def test_render_current_color_any_case(self):
+        for spelling in (b'currentColor', b'currentcolor', b'CURRENTCOLOR'):
+            body = b'<rect width="4" height="4" fill="' + spelling + b'"/>'
+            pixel = self._first_pixel(body, current_color=(1, 0, 0, 1))
+            self.assertEqual(pixel, (255, 0, 0, 255))
+
+    def test_render_override_matches_id_containing_token(self):
+        body = (b'<rect id="currentColorFill" width="4" height="4" '
+                b'fill="currentColor"/>')
+        pixel = self._first_pixel(
+            body, current_color=(1, 0, 0, 1),
+            element_overrides={'currentColorFill': {'visible': False}})
+        self.assertEqual(pixel[3], 0)
 
 
 if __name__ == '__main__':
