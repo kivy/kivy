@@ -98,11 +98,17 @@ def test_file_that_is_not_audio_raises(provider, tmp_path):
 
 @pytest.fixture
 def silent_server():
-    '''A server that accepts connections and never answers.'''
+    '''A server that accepts connections and never answers.
+
+    It listens on 127.0.0.2, not 127.0.0.1. Media Foundation allows 2 HTTP
+    connections per host, and unload() doesn't cancel a connection still
+    waiting for an answer. Two of those left on 127.0.0.1 would make
+    not_found_server's 404 wait until they fail.
+    '''
     server = socket.socket()
-    server.bind(('127.0.0.1', 0))
+    server.bind(('127.0.0.2', 0))
     server.listen(4)
-    yield 'http://127.0.0.1:%d' % server.getsockname()[1]
+    yield 'http://127.0.0.2:%d' % server.getsockname()[1]
     server.close()
 
 

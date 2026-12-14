@@ -268,6 +268,12 @@ class UtilsTest(unittest.TestCase):
         result = normalize_path_id("PRN")
         self.assertEqual(result, "_PRN")
 
+        self.assertEqual(normalize_path_id("con.editor"), "_con.editor")
+        self.assertEqual(normalize_path_id("LPT1.app.v2"), "_LPT1.app.v2")
+        self.assertEqual(normalize_path_id("my.app"), "my.app")
+        self.assertEqual(normalize_path_id("NUL." + "a" * 120),
+                         "_NUL." + "a" * 115)
+
         # Reserved name with suffix is safe
         result = normalize_path_id("COM1 Tool")
         self.assertEqual(result, "COM1_Tool")
