@@ -15,6 +15,8 @@ Public surface (imported through [kivy/lib/thorvg/__init__.py](__init__.py)):
 - :class:`Paint` - base paint handle returned by :meth:`Picture.get_paint`
   and inside :class:`Accessor` callbacks.
 - :class:`Result` - enum mirroring ``Tvg_Result`` values.
+- :func:`font_load` / :func:`font_load_data` - register fonts for SVG
+  ``<text>``. Kivy's bundled DejaVu Sans is registered at import.
 
 Engine lifecycle:
 
@@ -85,6 +87,80 @@ def engine_version():
         &major, &minor, &micro, &version)
     py_version = version.decode('utf-8') if version is not NULL else None
     return (_wrap_result(r), <int>major, <int>minor, <int>micro, py_version)
+
+
+# ---------------------------------------------------------------------------
+# Fonts (engine-global). ThorVG draws SVG ``<text>`` only with fonts
+# registered here; with none registered, text draws nothing.
+# ---------------------------------------------------------------------------
+
+
+cdef bytes _to_bytes(value):
+    if isinstance(value, str):
+        return value.encode('utf-8')
+    return bytes(value)
+
+
+def font_load(path):
+    """Register the font file at *path* (TrueType) with the ThorVG engine.
+
+    The font is registered under its file name without the extension
+    (``Roboto-Regular`` for ``Roboto-Regular.ttf``). Loading the same path
+    again reuses the cached font. Returns a :class:`Result`.
+    """
+    cdef bytes _p = _to_bytes(path)
+    return _wrap_result(tvg.tvg_font_load(_p))
+
+
+def font_load_data(name, data, mimetype='ttf'):
+    """Register in-memory font *data* (TrueType) under *name*.
+
+    ThorVG copies *data*, so the caller need not keep it alive. Returns a
+    :class:`Result`.
+    """
+    cdef bytes _n = _to_bytes(name)
+    cdef bytes _d = _to_bytes(data)
+    cdef bytes _mt = _to_bytes(mimetype)
+    if not _d:
+        # ThorVG treats a NULL/empty buffer as a request to unload *name*.
+        return Result.INVALID_ARGUMENT
+    return _wrap_result(tvg.tvg_font_load_data(
+        _n, _d, <uint32_t>len(_d), _mt, True))
+
+
+#: Family name of the font registered at import, so that text renders even
+#: when no font an SVG names has been registered.
+DEFAULT_FONT_NAME = 'DejaVu Sans'
+
+
+def _load_default_font():
+    # Finds the data directory the way ``kivy/__init__.py`` does, without
+    # importing ``kivy``: the CI wrapper gate stubs that package, and some
+    # tests load this extension on its own.
+    from os import environ
+    from os.path import dirname, join
+    kivy_dir = dirname(dirname(dirname(__file__)))
+    path = join(environ.get('KIVY_DATA_DIR', join(kivy_dir, 'data')),
+                'fonts', 'DejaVuSans.ttf')
+    # Read the file here rather than hand ThorVG the path: its file API
+    # takes a narrow ``char *``, so a non-ASCII install path could fail.
+    try:
+        with open(path, 'rb') as f:
+            r = font_load_data(DEFAULT_FONT_NAME, f.read())
+    except OSError as e:
+        r = e
+    if r == Result.SUCCESS:
+        return
+    try:
+        from kivy.logger import Logger
+    except Exception:
+        from logging import getLogger
+        Logger = getLogger('kivy')
+    Logger.warning('ThorVG: Cannot load default font %s (%s); SVG text '
+                   'draws nothing', path, r)
+
+
+_load_default_font()
 
 
 # ---------------------------------------------------------------------------

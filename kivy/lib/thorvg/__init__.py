@@ -21,6 +21,12 @@ The ThorVG engine is initialised exactly once, the first time this package
 is imported. No explicit ``term()`` is required - OS process teardown handles
 that.
 
+ThorVG draws SVG ``<text>`` only with fonts registered through
+:func:`font_load` / :func:`font_load_data`. Kivy's bundled DejaVu Sans is
+registered at import as :data:`DEFAULT_FONT_NAME`; ThorVG substitutes it for
+any font family that has not been registered. Register the fonts your SVGs
+name to draw them in their own typefaces.
+
 .. note::
 
     This package is an internal implementation detail of Kivy and its
@@ -36,6 +42,9 @@ from kivy.lib.thorvg._thorvg import (  # noqa: F401
     Accessor,
     LottieAnimation,
     engine_version,
+    font_load,
+    font_load_data,
+    DEFAULT_FONT_NAME,
 )
 
 __all__ = (
@@ -46,4 +55,7 @@ __all__ = (
     'Accessor',
     'LottieAnimation',
     'engine_version',
+    'font_load',
+    'font_load_data',
+    'DEFAULT_FONT_NAME',
 )
