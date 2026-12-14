@@ -29,12 +29,6 @@ that list to give resvg priority, or use
 The first resvg render that uses system fonts can incur a one-time font
 loading delay. With ``SvgWidget``, that render runs on the main thread.
 
-The ThorVG provider does not use system fonts. It draws ``<text>`` in
-Kivy's bundled DejaVu Sans, whatever ``font-family`` names, unless the
-named font is registered with :func:`kivy.lib.thorvg.font_load` (registered
-under the file name without its extension) or
-:func:`kivy.lib.thorvg.font_load_data`.
-
 .. versionadded:: 3.0.0
 '''
 
