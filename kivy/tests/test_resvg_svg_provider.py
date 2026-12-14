@@ -244,3 +244,49 @@ def test_apply_min_raster_size_reaches_minimum(side):
     from kivy.core.image import _apply_min_raster_size
 
     assert _apply_min_raster_size(side, side, 128) == (128, 128)
+
+
+def _render_text(family):
+    from kivy.core.svg.svg_resvg import SvgProviderResvg
+
+    attribute = '' if family is None else f' font-family="{family}"'
+    provider = SvgProviderResvg()
+    assert provider.load_data(svg(
+        'width="200" height="60"',
+        f'<text x="5" y="40" font-size="32"{attribute}>Hello</text>'))
+    return bytes(provider.render(200, 60))
+
+
+@pytest.mark.parametrize('system_fonts', [True, False],
+                         ids=['system-fonts', 'no-system-fonts'])
+@pytest.mark.parametrize('family', [
+    None, 'serif', 'sans-serif', 'monospace', 'cursive', 'fantasy',
+    'Font Never Installed'])
+def test_generic_and_missing_families_draw_default_font(
+        resvg, monkeypatch, family, system_fonts):
+    # resvg's generic families default to Times New Roman and Arial, which
+    # most Linux systems lack, so text drew nothing there. Without system
+    # fonts this test sees the same as such a system, on any platform.
+    from kivy.core.svg import svg_resvg
+
+    if not system_fonts:
+        real_svg_to_bytes = svg_resvg.svg_to_bytes
+        monkeypatch.setattr(
+            svg_resvg, 'svg_to_bytes',
+            lambda **kwargs: real_svg_to_bytes(
+                **dict(kwargs, skip_system_fonts=True)))
+    pixels = _render_text(family)
+    assert any(pixels[3::4]), 'text drew nothing'
+    assert pixels == _render_text('DejaVu Sans')
+
+
+def test_default_font_comes_before_registered_fonts(resvg, monkeypatch):
+    from kivy.core.svg import svg_resvg
+
+    monkeypatch.setattr(
+        svg_resvg, '_registered_font_files', lambda: ('registered.ttf',))
+    options = svg_resvg._font_options()
+    assert options['font_files'] == [
+        svg_resvg._DEFAULT_FONT_FILE, 'registered.ttf']
+    assert os.path.exists(svg_resvg._DEFAULT_FONT_FILE)
+    assert options['sans_serif_family'] == 'DejaVu Sans'

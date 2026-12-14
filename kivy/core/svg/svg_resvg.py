@@ -4,6 +4,7 @@ from copy import deepcopy
 from io import BytesIO
 from math import isfinite
 from os import environ
+from os.path import exists, join
 from pathlib import Path
 import re
 from xml.etree import ElementTree as ET
@@ -12,7 +13,7 @@ from PIL import Image
 from PIL.PngImagePlugin import PngImageFile
 from resvg_py import svg_to_bytes
 
-from kivy import kivy_options
+from kivy import kivy_data_dir, kivy_options
 from kivy.config import Config
 from kivy.core.svg import (
     SvgLoader, SvgProviderBase, _registered_font_files)
@@ -37,6 +38,28 @@ _LENGTH = re.compile(
     r'(?P<unit>[a-z]*)',
     re.ASCII | re.IGNORECASE,
 )
+
+# resvg's generic families default to Windows fonts (Times New Roman, Arial),
+# which most other systems lack, and then text draws nothing. Point them, and
+# families resvg cannot find, at Kivy's bundled DejaVu Sans, the font the
+# ThorVG provider uses for them on every platform.
+_DEFAULT_FONT_FILE = join(kivy_data_dir, 'fonts', 'DejaVuSans.ttf')
+_DEFAULT_FONT_FAMILY = 'DejaVu Sans'
+_FAMILY_OPTIONS = {
+    name: _DEFAULT_FONT_FAMILY for name in (
+        'font_family', 'serif_family', 'sans_serif_family', 'cursive_family',
+        'fantasy_family', 'monospace_family')}
+if not exists(_DEFAULT_FONT_FILE):
+    Logger.warning(
+        f'SvgResvg: default font {_DEFAULT_FONT_FILE!r} not found; text in '
+        f'generic or missing font families may draw nothing')
+
+
+def _font_options():
+    # The default font first, then fonts registered with register_font().
+    return dict(
+        _FAMILY_OPTIONS,
+        font_files=[_DEFAULT_FONT_FILE, *_registered_font_files()])
 
 
 def _length(value, font_size=0):
@@ -149,7 +172,7 @@ class SvgProviderResvg(SvgProviderBase):
             png = svg_to_bytes(
                 svg_string=markup, width=probe_size, height=probe_size, dpi=_DPI,
                 resources_dir=resources_dir, skip_system_fonts=probe_size == 1,
-                font_files=list(_registered_font_files()) or None)
+                **_font_options())
             if probe_size != 1:
                 with PngImageFile(BytesIO(png)) as image:
                     probe_width, probe_height = image.size
@@ -213,8 +236,7 @@ class SvgProviderResvg(SvgProviderBase):
         try:
             png = svg_to_bytes(
                 svg_string=markup, width=width, height=height, dpi=_DPI,
-                resources_dir=resources_dir,
-                font_files=list(_registered_font_files()) or None)
+                resources_dir=resources_dir, **_font_options())
             # resvg generated this PNG within the requested raster bounds.
             # The PNG decoder can open it without Image.open's global limit.
             with PngImageFile(BytesIO(png)) as image:

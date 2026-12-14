@@ -40,9 +40,11 @@ Lottie provider then use it wherever a document names its family::
 
     register_font('fonts/Roboto-Regular.ttf')  # returns 'Roboto'
 
-The providers differ for fonts that are not registered. ThorVG does not use
-system fonts: it draws any other family in Kivy's bundled DejaVu Sans. resvg
-also searches the system's fonts.
+Both providers draw generic families (``serif``, ``sans-serif``,
+``monospace``, ...), text with no family, and families they cannot find in
+Kivy's bundled DejaVu Sans, on every platform. They differ for a family
+that is installed on the system but not registered: resvg uses the system's
+font, ThorVG draws DejaVu Sans.
 
 .. versionadded:: 3.0.0
 '''
