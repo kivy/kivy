@@ -4,6 +4,8 @@ SVG core provider tests
 
 Tests for :mod:`kivy.core.svg` (SvgLoader registry) and
 :mod:`kivy.core.svg.svg_thorvg` (provider helper functions).
+The shared ``currentColor`` helper is tested with both ``bytes`` and ``str``
+input, because ThorVG works on bytes and resvg on text.
 
 These tests are pure-Python and do not require a display or GL context.
 ThorVG-dependent tests are skipped automatically when this build of Kivy
@@ -11,6 +13,8 @@ was compiled without the :mod:`kivy.lib.thorvg` extension.
 '''
 
 import unittest
+
+import pytest
 
 
 def _thorvg_available():
@@ -135,6 +139,84 @@ class TestSvgLoader(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
+# _apply_current_color (shared by every SVG provider)
+# ---------------------------------------------------------------------------
+
+class TestApplyCurrentColor:
+    '''Run every test with both ``bytes`` (ThorVG) and ``str`` (resvg) input.'''
+
+    @pytest.fixture(autouse=True, params=[bytes, str], ids=['bytes', 'str'])
+    def _input_type(self, request):
+        self.input_type = request.param
+
+    def apply(self, svg, color):
+        from kivy.core.svg import _apply_current_color
+        data = svg.encode('utf-8') if self.input_type is bytes else svg
+        result = _apply_current_color(data, color)
+        assert type(result) is self.input_type
+        return result.decode('utf-8') if self.input_type is bytes else result
+
+    def test_replaces_token_with_hex(self):
+        result = self.apply('<rect fill="currentColor"/>', (1.0, 0.0, 0.0))
+        assert result == '<rect fill="#ff0000"/>'
+
+    def test_multiple_occurrences_all_replaced(self):
+        svg = '<rect fill="currentColor" stroke="currentColor"/>'
+        result = self.apply(svg, (0.0, 1.0, 0.0))
+        assert result == '<rect fill="#00ff00" stroke="#00ff00"/>'
+
+    def test_no_token_passes_through_unchanged(self):
+        svg = '<rect fill="red"/>'
+        assert self.apply(svg, (1.0, 0.0, 0.0)) == svg
+
+    def test_ignores_alpha_component(self):
+        svg = '<rect fill="currentColor"/>'
+        assert (self.apply(svg, (0.5, 0.5, 0.5))
+                == self.apply(svg, (0.5, 0.5, 0.5, 0.0)))
+
+    def test_black_produces_hash_000000(self):
+        result = self.apply('stroke="currentColor"', (0.0, 0.0, 0.0))
+        assert result == 'stroke="#000000"'
+
+    def test_white_produces_hash_ffffff(self):
+        result = self.apply('stroke="currentColor"', (1.0, 1.0, 1.0))
+        assert result == 'stroke="#ffffff"'
+
+    @pytest.mark.parametrize(
+        'spelling', ['currentcolor', 'CurrentColor', 'CURRENTCOLOR'])
+    def test_replaces_any_letter_case(self, spelling):
+        result = self.apply(f'<rect fill="{spelling}"/>', (1.0, 0.0, 0.0))
+        assert result == '<rect fill="#ff0000"/>'
+
+    def test_replaces_inside_style_attribute(self):
+        svg = '<rect style="fill:currentColor;stroke:currentcolor"/>'
+        result = self.apply(svg, (0.0, 0.0, 1.0))
+        assert result == '<rect style="fill:#0000ff;stroke:#0000ff"/>'
+
+    def test_keeps_ids_containing_token(self):
+        svg = '<rect id="currentColorFill" fill="currentColor"/>'
+        result = self.apply(svg, (1.0, 0.0, 0.0))
+        assert result == '<rect id="currentColorFill" fill="#ff0000"/>'
+
+    def test_keeps_non_ascii_ids_containing_token(self):
+        svg = '<rect id="currentColor\u00c4" fill="currentColor"/>'
+        result = self.apply(svg, (1.0, 0.0, 0.0))
+        assert result == '<rect id="currentColor\u00c4" fill="#ff0000"/>'
+
+    def test_keeps_id_references(self):
+        svg = '<use href="#currentColor"/>'
+        assert self.apply(svg, (1.0, 0.0, 0.0)) == svg
+
+    def test_rounds_components(self):
+        result = self.apply('stroke="currentColor"', (0.5, 0.5, 0.5))
+        assert result == 'stroke="#808080"'
+
+    def test_clamps_out_of_range_components(self):
+        result = self.apply('stroke="currentColor"', (1.5, -0.5, 1.0))
+        assert result == 'stroke="#ff00ff"'
+
+
+# ---------------------------------------------------------------------------
 # _svg_parse_dim
 # ---------------------------------------------------------------------------
 
@@ -218,83 +300,6 @@ class TestParseElementIds(unittest.TestCase):
         )
         ids = self._fn(svg)
         self.assertEqual(set(ids), {'outer', 'inner', 'leaf'})
-
-
-# ---------------------------------------------------------------------------
-# _apply_current_color
-# ---------------------------------------------------------------------------
-
-class TestApplyCurrentColor(unittest.TestCase):
-
-    def setUp(self):
-        from kivy.core.svg.svg_thorvg import _apply_current_color
-        self._fn = _apply_current_color
-
-    def test_replaces_token_with_hex(self):
-        svg = b'<rect fill="currentColor"/>'
-        result = self._fn(svg, (1.0, 0.0, 0.0))
-        self.assertIn(b'#ff0000', result)
-        self.assertNotIn(b'currentColor', result)
-
-    def test_multiple_occurrences_all_replaced(self):
-        svg = b'<rect fill="currentColor" stroke="currentColor"/>'
-        result = self._fn(svg, (0.0, 1.0, 0.0))
-        self.assertEqual(result.count(b'#00ff00'), 2)
-        self.assertNotIn(b'currentColor', result)
-
-    def test_no_token_passes_through_unchanged(self):
-        svg = b'<rect fill="red"/>'
-        result = self._fn(svg, (1.0, 0.0, 0.0))
-        self.assertEqual(result, svg)
-
-    def test_ignores_alpha_component(self):
-        svg = b'<rect fill="currentColor"/>'
-        result_rgb = self._fn(svg, (0.5, 0.5, 0.5))
-        result_rgba = self._fn(svg, (0.5, 0.5, 0.5, 0.0))
-        self.assertEqual(result_rgb, result_rgba)
-
-    def test_black_produces_hash_000000(self):
-        svg = b'stroke="currentColor"'
-        result = self._fn(svg, (0.0, 0.0, 0.0))
-        self.assertIn(b'#000000', result)
-
-    def test_white_produces_hash_ffffff(self):
-        svg = b'stroke="currentColor"'
-        result = self._fn(svg, (1.0, 1.0, 1.0))
-        self.assertIn(b'#ffffff', result)
-
-    def test_replaces_any_letter_case(self):
-        for spelling in (b'currentcolor', b'CurrentColor', b'CURRENTCOLOR'):
-            svg = b'<rect fill="' + spelling + b'"/>'
-            result = self._fn(svg, (1.0, 0.0, 0.0))
-            self.assertEqual(result, b'<rect fill="#ff0000"/>')
-
-    def test_replaces_inside_style_attribute(self):
-        svg = b'<rect style="fill:currentColor;stroke:currentcolor"/>'
-        result = self._fn(svg, (0.0, 0.0, 1.0))
-        self.assertEqual(
-            result, b'<rect style="fill:#0000ff;stroke:#0000ff"/>')
-
-    def test_keeps_ids_containing_token(self):
-        svg = b'<rect id="currentColorFill" fill="currentColor"/>'
-        result = self._fn(svg, (1.0, 0.0, 0.0))
-        self.assertEqual(
-            result, b'<rect id="currentColorFill" fill="#ff0000"/>')
-
-    def test_keeps_id_references(self):
-        svg = b'<use href="#currentColor"/>'
-        result = self._fn(svg, (1.0, 0.0, 0.0))
-        self.assertEqual(result, svg)
-
-    def test_rounds_components(self):
-        svg = b'stroke="currentColor"'
-        result = self._fn(svg, (0.5, 0.5, 0.5))
-        self.assertIn(b'#808080', result)
-
-    def test_clamps_out_of_range_components(self):
-        svg = b'stroke="currentColor"'
-        result = self._fn(svg, (1.5, -0.5, 1.0))
-        self.assertIn(b'#ff00ff', result)
 
 
 # ---------------------------------------------------------------------------

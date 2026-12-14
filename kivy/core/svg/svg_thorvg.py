@@ -10,11 +10,11 @@ Kivy wheels, so no extra ``pip install`` is required.
 '''
 
 import math
-import re
 import xml.etree.ElementTree as ET
 
 from kivy.logger import Logger
-from kivy.core.svg import SvgProviderBase, SvgLoader
+from kivy.core.svg import (
+    SvgProviderBase, SvgLoader, _apply_current_color)
 
 # Module-level Accessor singleton.  The Accessor is stateless for the
 # ``accessor_generate_id()`` use-case and can be reused across calls - it's
@@ -91,38 +91,6 @@ def _extract_element_ids_accessible(pic):
 
     accessor.set(pic, _visitor, b'')
     return ids
-
-
-# Matches a whole ``currentColor`` keyword in any letter case.  The
-# lookbehind and lookahead keep longer names (``currentColorFill``) and
-# ``#currentColor`` id references from matching.
-_CURRENT_COLOR_RE = re.compile(
-    rb'(?<![\w#-])currentcolor(?![\w-])', re.IGNORECASE
-)
-
-
-def _apply_current_color(svg_bytes, color_tuple):
-    '''Replace each ``currentColor`` keyword in *svg_bytes* with a hex colour.
-
-    CSS keywords are case-insensitive, so ``currentcolor`` and
-    ``CurrentColor`` are replaced too.  Only whole keywords are replaced:
-    ids and references that merely contain the word (``currentColorFill``,
-    ``url(#currentColor)``) are left untouched, so ``element_overrides``
-    keep matching them.
-
-    Per the SVG 1.1 spec, ``currentColor`` carries only RGB - opacity is
-    expressed separately via ``fill-opacity`` / ``stroke-opacity``.  Only
-    the first three components of *color_tuple* are used.  Components are
-    rounded and clamped to 0-255.
-
-    :param bytes svg_bytes: Raw SVG source.
-    :param tuple color_tuple: ``(r, g, b[, a])`` floats 0.0-1.0.  The alpha
-        component, if present, is ignored.
-    :returns: Modified SVG bytes.
-    '''
-    r, g, b = (max(0, min(255, round(c * 255))) for c in color_tuple[:3])
-    hex_color = f'#{r:02x}{g:02x}{b:02x}'.encode('ascii')
-    return _CURRENT_COLOR_RE.sub(hex_color, svg_bytes)
 
 
 def _svg_parse_dim(s):
@@ -316,8 +284,9 @@ class SvgProviderThorvg(SvgProviderBase):
 
         :param int width: Output width in pixels (must be > 0).
         :param int height: Output height in pixels (must be > 0).
-        :param current_color: If set, every ``currentColor`` token in the SVG
-            source is replaced with this colour before loading into ThorVG.
+        :param current_color: If set, ``currentColor`` keywords in the SVG
+            source are replaced with this colour before loading into ThorVG,
+            as described in :meth:`SvgProviderBase.render`.
         :param element_overrides: Per-element visibility/opacity dict.
         :returns: A :class:`kivy.lib.thorvg.SwCanvas` exposing ``width *
             height * 4`` RGBA bytes via the Python buffer protocol, or
