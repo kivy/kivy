@@ -853,11 +853,19 @@ class ImageLoader(object):
                 return False
             return True
 
+        # Every loader gets the same stream, and one tried earlier may have
+        # read it, so each loader starts where the caller left it.
+        start = None
+        if inline and hasattr(rawdata, 'seek'):
+            start = rawdata.tell()
+
         def try_load(loader, fname):
             """Try to load image with the given loader."""
             try:
                 Logger.debug(f'Image{loader.__name__[11:]}: Load <{fname}>')
                 if inline and rawdata is not None:
+                    if start is not None:
+                        rawdata.seek(start)
                     return loader(fname, ext=ext, rawdata=rawdata,
                                   inline=True, **kwargs)
                 else:
@@ -1561,7 +1569,8 @@ def _apply_min_raster_size(w, h, min_size=512):
     if w >= min_size and h >= min_size:
         return int(w), int(h)
     scale = max(min_size / w, min_size / h)
-    return int(w * scale), int(h * scale)
+    # round(), not int(): min_size / w * w can land just below min_size.
+    return round(w * scale), round(h * scale)
 
 
 # load image loaders

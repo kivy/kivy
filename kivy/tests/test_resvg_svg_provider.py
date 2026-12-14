@@ -6,6 +6,10 @@ import sys
 import pytest
 
 
+PanicException = type('PanicException', (BaseException,),
+                      {'__module__': 'pyo3_runtime'})
+
+
 @pytest.fixture
 def resvg():
     pytest.importorskip('resvg_py')
@@ -97,7 +101,7 @@ def test_render_centers_padding(provider):
 
 @pytest.mark.parametrize('error_type', [
     RuntimeError,
-    type('PanicException', (BaseException,), {'__module__': 'pyo3_runtime'}),
+    PanicException,
 ])
 def test_render_returns_none_on_unexpected_error(provider, monkeypatch, error_type):
     import kivy.core.svg.svg_resvg as svg_resvg
@@ -195,3 +199,48 @@ assert any(loader._provider_name == 'resvg_svg' for loader in ImageLoader.loader
 assert all(provider._provider_name != 'resvg' for provider in SvgLoader.providers)
 '''
     subprocess.run([sys.executable, '-c', script], env=env, check=True)
+
+
+def test_core_image_falls_back_to_resvg_from_memory(resvg, monkeypatch):
+    pytest.importorskip('kivy.lib.thorvg._thorvg')
+    from kivy.core.image import Image as CoreImage, ImageLoader
+    from kivy.core.image.img_resvg_svg import ImageLoaderResvgSvg
+    from kivy.core.image.img_thorvg_svg import ImageLoaderThorvgSvg
+
+    monkeypatch.setattr(
+        ImageLoader, 'loaders', [ImageLoaderThorvgSvg, ImageLoaderResvgSvg])
+    # ThorVG rejects UTF-16 SVG after reading the stream.
+    source = svg('width="8" height="4"', '<rect width="8" height="4"/>')
+    image = CoreImage(BytesIO(source.encode('utf-16')), ext='svg')
+    assert isinstance(image.image, ImageLoaderResvgSvg)
+    assert image.width == 2 * image.height > 0
+
+
+def test_load_returns_false_on_panic(provider, monkeypatch):
+    import kivy.core.svg.svg_resvg as svg_resvg
+
+    def fail(**kwargs):
+        raise PanicException('parse panicked')
+
+    monkeypatch.setattr(svg_resvg, 'svg_to_bytes', fail)
+    assert not provider.load_data(svg('width="4" height="4"'))
+
+
+@pytest.mark.parametrize(('attributes', 'size'), [
+    ('width="40" height="50%" viewBox="0 0 20 10"', (40, 5)),
+    ('width="50%" height="40" viewBox="0 0 20 10"', (10, 40)),
+    ('width="40" height="100%" viewBox="0 0 20 10"', (40, 10)),
+    ('width="50%" height="50%" viewBox="0 0 20 10"', (10, 5)),
+])
+def test_document_size_resolves_percentages_against_viewbox(
+        provider, attributes, size):
+    assert provider.load_data(
+        svg(attributes, '<rect width="20" height="10"/>'))
+    assert provider.get_document_size() == size
+
+
+@pytest.mark.parametrize('side', [49, 98])
+def test_apply_min_raster_size_reaches_minimum(side):
+    from kivy.core.image import _apply_min_raster_size
+
+    assert _apply_min_raster_size(side, side, 128) == (128, 128)

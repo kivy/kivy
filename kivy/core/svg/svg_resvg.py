@@ -53,6 +53,23 @@ def _length(value, font_size=0):
     return pixels if isfinite(pixels) and pixels > 0 else 0.0
 
 
+def _percent(value, reference):
+    if not value.endswith('%'):
+        return 0.0
+    try:
+        pixels = float(value[:-1]) * reference / 100
+    except ValueError:
+        return 0.0
+    return pixels if isfinite(pixels) and pixels > 0 else 0.0
+
+
+def _is_resvg_panic(exc):
+    # PyO3 exposes unwinding Rust panics as a non-importable type.
+    error_type = type(exc)
+    return (error_type.__module__, error_type.__name__) == (
+        'pyo3_runtime', 'PanicException')
+
+
 def _document_size(root):
     # resvg-py's public API only exposes dimensions after rasterization.
     # Read SVG metadata without allocating a pixmap at the intrinsic size.
@@ -71,6 +88,9 @@ def _document_size(root):
     if len(viewbox) == 4:
         vw, vh = map(_length, viewbox[2:])
         if vw and vh:
+            # resvg resolves a percentage on the root against the viewBox.
+            width = width or _percent(dimensions[0], vw)
+            height = height or _percent(dimensions[1], vh)
             if width:
                 return width, height or width * vh / vw
             if height:
@@ -142,6 +162,11 @@ class SvgProviderResvg(SvgProviderBase):
                 ValueError) as exc:
             Logger.debug(f'SvgResvg: cannot load SVG: {exc}')
             return False
+        except BaseException as exc:
+            if not _is_resvg_panic(exc):
+                raise
+            Logger.debug(f'SvgResvg: cannot load SVG: {exc}')
+            return False
 
         self._document = markup, root, resources_dir
         self._size = width, height
@@ -205,12 +230,8 @@ class SvgProviderResvg(SvgProviderBase):
                     rgba = canvas
             return rgba.tobytes()
         except BaseException as exc:
-            # PyO3 exposes unwinding Rust panics as a non-importable type.
-            if not isinstance(exc, Exception):
-                error_type = type(exc)
-                if (error_type.__module__, error_type.__name__) != (
-                        'pyo3_runtime', 'PanicException'):
-                    raise
+            if not isinstance(exc, Exception) and not _is_resvg_panic(exc):
+                raise
             Logger.debug(f'SvgResvg: cannot render SVG: {exc}')
             return None
 

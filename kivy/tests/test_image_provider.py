@@ -898,5 +898,53 @@ class TestZipLazyLoading:
         assert img.image.textures._zip is None
 
 
+class TestInlineFallback:
+    """Every loader tried on in-memory data must see the whole stream."""
+
+    @staticmethod
+    def _loaders():
+        from kivy.core.image import ImageData, ImageLoaderBase
+
+        class ReadAndFail(ImageLoaderBase):
+            _provider_name = 'read_and_fail'
+
+            @staticmethod
+            def extensions():
+                return ('kivyfake',)
+
+            @staticmethod
+            def can_load_memory():
+                return True
+
+            def load(self, rawdata):
+                rawdata.read()
+                raise ValueError('cannot decode')
+
+        class ReadAll(ReadAndFail):
+            _provider_name = 'read_all'
+
+            def load(self, rawdata):
+                data = rawdata.read()
+                return [ImageData(len(data), 1, 'rgba', data * 4)]
+
+        return [ReadAndFail, ReadAll]
+
+    @pytest.mark.parametrize('prefix', [b'', b'xx'])
+    def test_next_loader_reads_from_start(self, monkeypatch, prefix):
+        from io import BytesIO
+
+        from kivy.core.image import ImageLoader
+
+        monkeypatch.setattr(
+            ImageLoader, 'loaders', self._loaders())
+        stream = BytesIO(prefix + b'abcd')
+        stream.seek(len(prefix))
+        image = ImageLoader._load_single(
+            '__inline__', 'kivyfake', rawdata=stream, inline=True,
+            require_memory=True)
+        assert image is not None
+        assert image.width == 4
+
+
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])
