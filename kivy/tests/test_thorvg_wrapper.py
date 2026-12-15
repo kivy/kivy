@@ -10,7 +10,7 @@ Lottie providers:
 * :class:`Picture` load (from bytes), accessible-mode, sizing, child paint
   lookup via :class:`Accessor`.
 * :class:`Accessor` ID generation and SVG element-name round-tripping.
-* Font registration, and text drawn with the default font.
+* Font registration, and text drawn with the fallback font.
 * :class:`LottieAnimation` picture, metadata, frame/segment/marker/slot ops.
 
 The tests deliberately avoid any Kivy graphics context - they exercise the
@@ -341,8 +341,9 @@ def _render_text(family=None):
     None, 'sans-serif', 'serif', tvg.DEFAULT_FONT_NAME,
     'Font Never Registered', "'Font Never Registered', monospace"])
 def test_text_draws_with_default_font(family):
-    # ThorVG draws text only with registered fonts. The default font is
-    # registered at import and stands in for any unregistered family.
+    # ThorVG draws text only with registered fonts. The fallback font
+    # (DejaVu Sans) is registered at import and stands in for any
+    # unregistered family.
     pixels = _render_text(family)
     assert any(pixels[3::4]), 'text drew nothing'
     assert pixels == _render_text(tvg.DEFAULT_FONT_NAME)

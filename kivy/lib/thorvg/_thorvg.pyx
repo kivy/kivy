@@ -17,7 +17,7 @@ Public surface (imported through [kivy/lib/thorvg/__init__.py](__init__.py)):
 - :class:`Result` - enum mirroring ``Tvg_Result`` values.
 - :func:`font_load` / :func:`font_load_data` - register fonts for SVG
   ``<text>`` and Lottie text. Kivy's bundled DejaVu Sans is registered at
-  import.
+  import as the fallback font.
 
 Engine lifecycle:
 
@@ -130,12 +130,14 @@ def font_load_data(name, data, mimetype='ttf'):
         _n, _d, <uint32_t>len(_d), _mt, True))
 
 
-#: Family name of the font registered at import, so that text renders even
-#: when no font an SVG names has been registered.
+#: Family name of the fallback font for SVG and Lottie text, registered at
+#: import: ThorVG draws any family that has not been registered in it.
+#: DejaVu Sans has the widest character coverage of Kivy's bundled fonts.
+#: Kivy's default font for widgets (Roboto) is a separate setting.
 DEFAULT_FONT_NAME = 'DejaVu Sans'
 
 
-def _load_default_font():
+def _load_fallback_font():
     # Finds the data directory the way ``kivy/__init__.py`` does, without
     # importing ``kivy``: the CI wrapper gate stubs that package, and some
     # tests load this extension on its own.
@@ -158,11 +160,12 @@ def _load_default_font():
     except Exception:
         from logging import getLogger
         Logger = getLogger('kivy')
-    Logger.warning('ThorVG: Cannot load default font %s (%s); SVG and '
-                   'Lottie text draws nothing', path, r)
+    Logger.warning('ThorVG: Cannot load the fallback font %s (%s); SVG '
+                   'and Lottie text in unregistered fonts draws nothing',
+                   path, r)
 
 
-_load_default_font()
+_load_fallback_font()
 
 
 # ---------------------------------------------------------------------------
