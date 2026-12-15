@@ -101,6 +101,8 @@ def _svg_text(family):
 
 
 def test_thorvg_svg_draws_registered_font():
+    # svg_thorvg imports without the binding, then loads nothing.
+    pytest.importorskip('kivy.lib.thorvg')
     svg_thorvg = pytest.importorskip('kivy.core.svg.svg_thorvg')
     from kivy.core.svg import register_font
 
