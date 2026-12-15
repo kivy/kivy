@@ -42,7 +42,9 @@ _LENGTH = re.compile(
 # resvg's generic families default to Windows fonts (Times New Roman, Arial),
 # which most other systems lack, and then text draws nothing. Point them, and
 # families resvg cannot find, at Kivy's bundled DejaVu Sans, the fallback
-# font the ThorVG provider uses for them on every platform.
+# font the ThorVG provider uses for them on every platform. System fonts are
+# skipped, as ThorVG does: a font an app does not ship would draw on the
+# developer's machine and change on a device without it.
 _FALLBACK_FONT_FILE = join(kivy_data_dir, 'fonts', 'DejaVuSans.ttf')
 _FALLBACK_FONT_FAMILY = 'DejaVu Sans'
 _FAMILY_OPTIONS = {
@@ -58,7 +60,7 @@ if not exists(_FALLBACK_FONT_FILE):
 def _font_options():
     # The fallback font first, then fonts registered with register_font().
     return dict(
-        _FAMILY_OPTIONS,
+        _FAMILY_OPTIONS, skip_system_fonts=True,
         font_files=[_FALLBACK_FONT_FILE, *_registered_font_files()])
 
 
@@ -171,8 +173,7 @@ class SvgProviderResvg(SvgProviderBase):
             # aspect ratio, so use the same fonts as the final render.
             png = svg_to_bytes(
                 svg_string=markup, width=probe_size, height=probe_size, dpi=_DPI,
-                resources_dir=resources_dir, skip_system_fonts=probe_size == 1,
-                **_font_options())
+                resources_dir=resources_dir, **_font_options())
             if probe_size != 1:
                 with PngImageFile(BytesIO(png)) as image:
                     probe_width, probe_height = image.size

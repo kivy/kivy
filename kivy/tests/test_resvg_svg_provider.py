@@ -257,27 +257,26 @@ def _render_text(family):
     return bytes(provider.render(200, 60))
 
 
-@pytest.mark.parametrize('system_fonts', [True, False],
-                         ids=['system-fonts', 'no-system-fonts'])
 @pytest.mark.parametrize('family', [
     None, 'serif', 'sans-serif', 'monospace', 'cursive', 'fantasy',
     'Font Never Installed'])
-def test_generic_and_missing_families_draw_fallback_font(
-        resvg, monkeypatch, family, system_fonts):
+def test_generic_and_missing_families_draw_fallback_font(resvg, family):
     # resvg's generic families default to Times New Roman and Arial, which
-    # most Linux systems lack, so text drew nothing there. Without system
-    # fonts this test sees the same as such a system, on any platform.
-    from kivy.core.svg import svg_resvg
-
-    if not system_fonts:
-        real_svg_to_bytes = svg_resvg.svg_to_bytes
-        monkeypatch.setattr(
-            svg_resvg, 'svg_to_bytes',
-            lambda **kwargs: real_svg_to_bytes(
-                **dict(kwargs, skip_system_fonts=True)))
+    # most Linux systems lack, so text drew nothing there.
     pixels = _render_text(family)
     assert any(pixels[3::4]), 'text drew nothing'
     assert pixels == _render_text('DejaVu Sans')
+
+
+@pytest.mark.parametrize('family', [
+    'Arial', 'Times New Roman', 'Courier New', 'Helvetica', 'Liberation Sans',
+    'DejaVu Serif'])
+def test_system_fonts_are_not_used(resvg, family):
+    # As with ThorVG, a font installed on the system but not registered
+    # draws in the fallback font, so text looks the same on every device.
+    # Each family is installed on some platform: Arial on Windows and
+    # macOS, Liberation Sans and DejaVu Serif on many Linux systems.
+    assert _render_text(family) == _render_text('DejaVu Sans')
 
 
 def test_fallback_font_comes_before_registered_fonts(resvg, monkeypatch):
@@ -290,3 +289,4 @@ def test_fallback_font_comes_before_registered_fonts(resvg, monkeypatch):
         svg_resvg._FALLBACK_FONT_FILE, 'registered.ttf']
     assert os.path.exists(svg_resvg._FALLBACK_FONT_FILE)
     assert options['sans_serif_family'] == 'DejaVu Sans'
+    assert options['skip_system_fonts'] is True
