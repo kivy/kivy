@@ -335,7 +335,6 @@ class Widget(WidgetBase):
         'on_kv_post'
     )
     _proxy_ref = None
-    _cls_rules_applied = False
 
     def __init__(self, **kwargs):
         # Before doing anything, ensure the windows exist.
@@ -371,8 +370,6 @@ class Widget(WidgetBase):
             for widget in rule_children:
                 widget.dispatch('on_kv_post', self)
             self.dispatch('on_kv_post', self)
-
-        self._cls_rules_applied = True
 
         # Bind all the events.
         if on_args:
@@ -470,7 +467,6 @@ class Widget(WidgetBase):
 
         .. versionchanged:: 1.11.0
         '''
-        self._cls_rules_applied = True
         Builder.apply(
             self, ignored_consts=ignored_consts,
             rule_children=rule_children)
@@ -1302,39 +1298,6 @@ class Widget(WidgetBase):
     :attr:`center` is a :class:`~kivy.properties.ReferenceListProperty` of
     (:attr:`center_x`, :attr:`center_y`) properties.
     '''
-
-    cls = ListProperty([])
-    '''Class(es) of the widget, used for KV styling with ``<.class_name>:``
-    selectors.
-
-    Each entry is matched case-insensitively against KV class-selector rules
-    (e.g., ``<.danger>:`` matches ``cls=['danger']`` or ``cls=['Danger']``).
-    Changing :attr:`cls` dynamically updates the applied class-selector rules.
-
-    For example, in KV::
-
-        <.danger>:
-            color: 1, 0, 0, 1
-
-        BoxLayout:
-            Label:
-                text: 'Error'
-                cls: ['danger']
-
-    Or from Python::
-
-        label = Label(text='Error', cls=['danger'])
-        label.cls = []  # removes the <.danger> styling
-
-    .. versionchanged:: 3.0.0
-        Class matching is now case-insensitive, ``cls`` can be set inside KV
-        rule bodies, and modifying ``cls`` after widget construction updates
-        the applied ``<.class>`` rules dynamically.
-    '''
-
-    def on_cls(self, instance, value):
-        if self._cls_rules_applied:
-            Builder.update_cls_rules(self)
 
     children = ListProperty([])
     '''List of children of this widget.

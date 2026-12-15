@@ -429,13 +429,12 @@ class ParserRule(object):
                 # classical selectors.
 
                 if rule[0] == '.':
-                    if len(rule) == 1:
-                        raise ParserException(
-                            self.ctx, self.line,
-                            'Empty class selector detected')
-                    crule = ParserSelectorClass(rule[1:])
-                else:
-                    crule = ParserSelectorName(rule)
+                    raise ParserException(
+                        self.ctx, self.line,
+                        'Class selector rules (<.name>:) have been removed. '
+                        'Use dynamic classes (<Name@Base>:) or property '
+                        'bindings instead.')
+                crule = ParserSelectorName(rule)
 
             self.ctx.rules.append((crule, self))
 
@@ -773,24 +772,8 @@ class ParserSelector(object):
     def match(self, widget):
         raise NotImplementedError
 
-    def match_rule_name(self, rule_name):
-        raise NotImplementedError
-
     def __repr__(self):
         return '<%s key=%s>' % (self.__class__.__name__, self.key)
-
-
-class ParserSelectorClass(ParserSelector):
-
-    def match(self, widget):
-        return any(
-            c.lower() == self.key
-            for c in widget.cls
-            if isinstance(c, str)
-        )
-
-    def match_rule_name(self, rule_name):
-        return rule_name.startswith('.') and self.key == rule_name[1:].lower()
 
 
 class ParserSelectorName(ParserSelector):

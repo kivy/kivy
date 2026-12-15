@@ -30,10 +30,6 @@ The language consists of several constructs that you can use:
         certain way.
         You can use rules to specify interactive behavior or use them to add
         graphical representations of the widgets they apply to.
-        You can also target widgets by styling class (similar to CSS class
-        selectors) using a leading dot in the rule selector (e.g.
-        ``<.danger>:``) and setting the widget's
-        :attr:`~kivy.uix.widget.Widget.cls` list (e.g. ``cls=['danger']``).
 
     A Root Widget
         You can use the language to create your entire user interface.
@@ -49,6 +45,10 @@ The language consists of several constructs that you can use:
     The deprecated ``[Name@Base]:`` template syntax (introduced in 1.0.5,
     deprecated in 1.7.0) has been removed. Use dynamic classes
     (``<Name@Base>:``) instead.
+
+    The undocumented ``<.name>:`` class-selector rules and ``Widget.cls``
+    have been removed. Use dynamic classes (``<Name@Base>:``) or property
+    bindings instead.
 
 
 Syntax of a kv File
@@ -75,10 +75,6 @@ class definitions::
         # .. definitions ..
 
     <Rule3>:
-        # .. definitions ..
-
-    # Syntax for a styling class selector (matches widgets with 'danger' in cls)
-    <.danger>:
         # .. definitions ..
 
     # Syntax for creating a root widget
