@@ -71,6 +71,9 @@ Documentation = "https://kivy.org/doc/stable/"
 
 [project.optional-dependencies]
 tuio = ["oscpy"]
+# resvg-py is pre-1.0, so a minor release can change svg_to_bytes(), which the
+# resvg SVG provider calls.
+resvg = ["resvg-py>=0.5,<0.6", "pillow>=13,<14"]
 dev = [
     # Temporary cap until https://github.com/ionelmc/pytest-benchmark/issues/321
     "pytest>=3.6,<9.2",

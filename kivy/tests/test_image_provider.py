@@ -864,9 +864,22 @@ class TestZipLazyLoading:
         assert b._data[2] is not None
 
     def test_zip_sequence_eager_corrupt_frame_keep_data_false(
-        self, tmp_path, kivy_window
+        self, tmp_path, kivy_window, monkeypatch
     ):
-        """Eager mode with corrupt frame and keep_data=False keeps pixels."""
+        """Eager mode with corrupt frame and keep_data=False keeps pixels.
+
+        The failed slot holds its own copy of the previous frame's
+        ImageData, so releasing frame 0's data after its upload must not
+        leave frame 1 without pixels.
+
+        The pixels are checked on the CPU side, as they are handed to each
+        texture upload. Comparing ``Texture.pixels`` read-backs was flaky on
+        the macOS Intel CI runner: there the GL read-back can leave its
+        buffer unwritten, so both sides held stale heap memory.
+        """
+        from types import SimpleNamespace
+
+        import kivy.core.image as core_image
         from kivy.core.image import ImageLoader
 
         test_image = Path(__file__).parent / "test_button.png"
@@ -879,10 +892,33 @@ class TestZipLazyLoading:
         img = ImageLoader.load(
             str(zip_path), nocache=True, keep_data=False, _lazy=False
         )
+        frame_pixels = img._data[0].data
+        assert frame_pixels
         assert img._data[1] is not img._data[0]
-        textures = img.textures
+
+        # Record what each frame's texture is uploaded from.
+        real_texture = core_image.Texture
+        uploads = []
+
+        def create_from_data(imagedata, mipmap=False):
+            uploads.append((imagedata, imagedata.data))
+            return real_texture.create_from_data(imagedata, mipmap=mipmap)
+
+        with monkeypatch.context() as m:
+            m.setattr(
+                core_image, "Texture",
+                SimpleNamespace(create_from_data=create_from_data)
+            )
+            textures = img.textures
+
         assert len(textures) == 3
-        assert textures[1].pixels == textures[0].pixels
+        assert all(t is not None for t in textures)
+        assert len(uploads) == 3
+        for idx, (imagedata, pixels) in enumerate(uploads):
+            assert imagedata is img._data[idx]
+            assert pixels == frame_pixels, f"frame {idx} uploaded no pixels"
+        # keep_data=False still releases each frame once it is uploaded
+        assert all(data.data is None for data in img._data)
 
     def test_zip_sequence_closes_without_frame_zero(
         self, multi_frame_zip_path, kivy_window
@@ -896,6 +932,54 @@ class TestZipLazyLoading:
         assert img.image.textures[1] is not None
         assert img.image.textures[2] is not None
         assert img.image.textures._zip is None
+
+
+class TestInlineFallback:
+    """Every loader tried on in-memory data must see the whole stream."""
+
+    @staticmethod
+    def _loaders():
+        from kivy.core.image import ImageData, ImageLoaderBase
+
+        class ReadAndFail(ImageLoaderBase):
+            _provider_name = 'read_and_fail'
+
+            @staticmethod
+            def extensions():
+                return ('kivyfake',)
+
+            @staticmethod
+            def can_load_memory():
+                return True
+
+            def load(self, rawdata):
+                rawdata.read()
+                raise ValueError('cannot decode')
+
+        class ReadAll(ReadAndFail):
+            _provider_name = 'read_all'
+
+            def load(self, rawdata):
+                data = rawdata.read()
+                return [ImageData(len(data), 1, 'rgba', data * 4)]
+
+        return [ReadAndFail, ReadAll]
+
+    @pytest.mark.parametrize('prefix', [b'', b'xx'])
+    def test_next_loader_reads_from_start(self, monkeypatch, prefix):
+        from io import BytesIO
+
+        from kivy.core.image import ImageLoader
+
+        monkeypatch.setattr(
+            ImageLoader, 'loaders', self._loaders())
+        stream = BytesIO(prefix + b'abcd')
+        stream.seek(len(prefix))
+        image = ImageLoader._load_single(
+            '__inline__', 'kivyfake', rawdata=stream, inline=True,
+            require_memory=True)
+        assert image is not None
+        assert image.width == 4
 
 
 if __name__ == '__main__':

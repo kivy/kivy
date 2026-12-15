@@ -11,6 +11,12 @@ directly, so a failing provider can't fall back to another one.
 Needs an audio device. A provider that can't play here is skipped with
 the reason; ``KIVY_TEST_AUDIO=0`` skips the whole file.
 
+Each provider plays one format (``GATE_FORMATS``), plus the format cases
+in ``_GATE_EXTRA`` and ``_ERROR_REQUIRED``, which check Kivy logic of
+their own. ``KIVY_TEST_AUDIO_FORMATS=all`` plays every format, as CI does
+when a change touches the audio providers or their dependencies; see
+``kivy/tests/audio_common.py``.
+
 How long a sound takes to start, and how late its end is reported, depend
 on the provider and the platform. The tests wait up to ``LATE_END`` (1 s)
 for either; a provider or device that needs more gets a
@@ -54,7 +60,7 @@ if os.environ.get('KIVY_TEST_AUDIO') == '0':
     pytest.skip('Audio is not available', allow_module_level=True)
 
 from kivy.tests.audio_common import (
-    audio_timing, required_providers, skip_or_fail, timeout)
+    audio_timing, formats_wanted, required_providers, skip_or_fail, timeout)
 
 FIXTURES = os.path.join(os.path.dirname(__file__), 'audio_fixtures')
 EXTENSIONS = ('wav', 'flac', 'mp3', 'ogg', 'opus', 'aiff', 'm4a', 'aac', 'caf')
@@ -103,6 +109,19 @@ _ERROR_REQUIRED = {
     ('mediafoundation', 'win', 'm4a'),
 }
 
+# Unless KIVY_TEST_AUDIO_FORMATS says otherwise, each test plays the first
+# of these a provider claims. Every provider plays mp3, through a decoder
+# plugin (the path of the GStreamer deadlock, see test_unload_cycles).
+GATE_FORMATS = ('mp3', 'wav')
+
+# Format cases that check Kivy logic of their own, run besides the gate
+# format: (provider, platform, ext, test), as in _KNOWN_FAILURES. The
+# damaged files in _ERROR_REQUIRED also run test_damaged.
+_GATE_EXTRA = {
+    # Raw ADTS has no duration field; providers estimate the length.
+    ('*', '*', 'aac', 'test_load'),
+}
+
 LENGTH = 1.0
 # The end may come this much before LENGTH after play(), or this much
 # after it (start and end timing depend on the provider; see the module
@@ -121,6 +140,20 @@ def _matches(entries, key):
         for entry in entries)
 
 
+def _selected(key, claimed):
+    '''Whether the case ``key`` (provider, platform, ext, test) runs.'''
+    wanted = formats_wanted()
+    name, platform, ext, test = key
+    if wanted == 'all':
+        return True
+    if wanted:
+        return ext in wanted
+    gate = next((e for e in GATE_FORMATS + EXTENSIONS if e in claimed), None)
+    return (ext == gate or _matches(_GATE_EXTRA, key)
+            or test == 'test_damaged'
+            and _matches(_ERROR_REQUIRED, (name, platform, ext)))
+
+
 def pytest_generate_tests(metafunc):
     if 'provider' not in metafunc.fixturenames:
         return
@@ -129,11 +162,11 @@ def pytest_generate_tests(metafunc):
     cases = []
     for provider in SoundLoader._classes:
         name = provider._provider_name
-        claimed = provider.extensions()
-        for ext in EXTENSIONS:
-            if ext not in claimed:
-                continue
+        claimed = [ext for ext in EXTENSIONS if ext in provider.extensions()]
+        for ext in claimed:
             key = (name, platform, ext, metafunc.function.__name__)
+            if not _selected(key, claimed):
+                continue
             marks = []
             if _matches(_KNOWN_CRASHES, key):
                 marks.append(pytest.mark.xfail(

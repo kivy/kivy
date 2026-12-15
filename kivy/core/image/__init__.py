@@ -184,12 +184,14 @@ name and the path. Parameters are ``key=value`` pairs separated by commas::
 
     @image_provider:providername[key=value,key2=value2](path/to/image.ext)
 
-The only parameter currently defined is ``size``, which is recognised by the
-ThorVG SVG provider (``thorvg_svg``) and sets the rasterization size in pixels,
-overriding both the SVG's native size and the ``[svg] default_size`` config
-setting::
+The ``size`` parameter sets the minimum rasterization size in pixels for
+``thorvg_svg`` and ``resvg_svg``, overriding the ``[svg] default_size``
+configuration setting::
 
     @image_provider:thorvg_svg[size=256](icons/house.svg)
+    @image_provider:resvg_svg[size=256](icons/house.svg)
+
+The ``resvg_svg`` provider is available after installing ``kivy[resvg]``.
 
 Example in Python::
 
@@ -851,11 +853,19 @@ class ImageLoader(object):
                 return False
             return True
 
+        # Every loader gets the same stream, and one tried earlier may have
+        # read it, so each loader starts where the caller left it.
+        start = None
+        if inline and hasattr(rawdata, 'seek'):
+            start = rawdata.tell()
+
         def try_load(loader, fname):
             """Try to load image with the given loader."""
             try:
                 Logger.debug(f'Image{loader.__name__[11:]}: Load <{fname}>')
                 if inline and rawdata is not None:
+                    if start is not None:
+                        rawdata.seek(start)
                     return loader(fname, ext=ext, rawdata=rawdata,
                                   inline=True, **kwargs)
                 else:
@@ -1552,6 +1562,17 @@ def load(filename):
     return Image.load(filename)
 
 
+def _apply_min_raster_size(w, h, min_size=512):
+    """Scale up to the minimum raster size while preserving aspect ratio."""
+    if w <= 0 or h <= 0:
+        return min_size, min_size
+    if w >= min_size and h >= min_size:
+        return int(w), int(h)
+    scale = max(min_size / w, min_size / h)
+    # round(), not int(): min_size / w * w can land just below min_size.
+    return round(w * scale), round(h * scale)
+
+
 # load image loaders
 # Build platform-specific list from registry
 all_providers = get_provider_modules('image')
@@ -1569,6 +1590,7 @@ if USE_SDL3:
 image_libs.append(make_provider_tuple('ffpy', all_providers))
 image_libs.append(make_provider_tuple('pil', all_providers))
 image_libs.append(make_provider_tuple('thorvg_svg', all_providers))
+image_libs.append(make_provider_tuple('resvg_svg', all_providers))
 
 libs_loaded = core_register_libs('image', image_libs)
 

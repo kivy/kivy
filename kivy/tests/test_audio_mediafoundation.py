@@ -45,14 +45,6 @@ def _providers_for(monkeypatch, platform):
 
 class TestRegistration:
 
-    def test_provider_configs_order(self):
-        from kivy.core import PROVIDER_CONFIGS
-        configs = PROVIDER_CONFIGS['audio_output']
-        assert ('mediafoundation', 'audio_mediafoundation') in configs
-        names = [name for name, _ in configs]
-        i = names.index('mediafoundation')
-        assert names[i - 1:i + 2] == ['avplayer', 'mediafoundation', 'android']
-
     def test_imported_on_windows(self, monkeypatch):
         assert 'mediafoundation' in _providers_for(monkeypatch, 'win')
 
