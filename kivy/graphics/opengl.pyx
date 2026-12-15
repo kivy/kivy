@@ -1171,7 +1171,9 @@ def glReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format,
         size *= 3
     else:
         size *= 4
-    data = <char *>malloc(size)
+    # Zeroed, because glReadPixels writes nothing when it fails (for example
+    # on an incomplete framebuffer), and the result must not be heap garbage.
+    data = <char *>calloc(size, 1)
     if data == NULL:
         raise MemoryError('glReadPixels()')
 
