@@ -262,7 +262,7 @@ def _render_text(family):
 @pytest.mark.parametrize('family', [
     None, 'serif', 'sans-serif', 'monospace', 'cursive', 'fantasy',
     'Font Never Installed'])
-def test_generic_and_missing_families_draw_default_font(
+def test_generic_and_missing_families_draw_fallback_font(
         resvg, monkeypatch, family, system_fonts):
     # resvg's generic families default to Times New Roman and Arial, which
     # most Linux systems lack, so text drew nothing there. Without system
@@ -280,13 +280,13 @@ def test_generic_and_missing_families_draw_default_font(
     assert pixels == _render_text('DejaVu Sans')
 
 
-def test_default_font_comes_before_registered_fonts(resvg, monkeypatch):
+def test_fallback_font_comes_before_registered_fonts(resvg, monkeypatch):
     from kivy.core.svg import svg_resvg
 
     monkeypatch.setattr(
         svg_resvg, '_registered_font_files', lambda: ('registered.ttf',))
     options = svg_resvg._font_options()
     assert options['font_files'] == [
-        svg_resvg._DEFAULT_FONT_FILE, 'registered.ttf']
-    assert os.path.exists(svg_resvg._DEFAULT_FONT_FILE)
+        svg_resvg._FALLBACK_FONT_FILE, 'registered.ttf']
+    assert os.path.exists(svg_resvg._FALLBACK_FONT_FILE)
     assert options['sans_serif_family'] == 'DejaVu Sans'

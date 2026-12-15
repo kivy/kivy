@@ -41,25 +41,25 @@ _LENGTH = re.compile(
 
 # resvg's generic families default to Windows fonts (Times New Roman, Arial),
 # which most other systems lack, and then text draws nothing. Point them, and
-# families resvg cannot find, at Kivy's bundled DejaVu Sans, the font the
-# ThorVG provider uses for them on every platform.
-_DEFAULT_FONT_FILE = join(kivy_data_dir, 'fonts', 'DejaVuSans.ttf')
-_DEFAULT_FONT_FAMILY = 'DejaVu Sans'
+# families resvg cannot find, at Kivy's bundled DejaVu Sans, the fallback
+# font the ThorVG provider uses for them on every platform.
+_FALLBACK_FONT_FILE = join(kivy_data_dir, 'fonts', 'DejaVuSans.ttf')
+_FALLBACK_FONT_FAMILY = 'DejaVu Sans'
 _FAMILY_OPTIONS = {
-    name: _DEFAULT_FONT_FAMILY for name in (
+    name: _FALLBACK_FONT_FAMILY for name in (
         'font_family', 'serif_family', 'sans_serif_family', 'cursive_family',
         'fantasy_family', 'monospace_family')}
-if not exists(_DEFAULT_FONT_FILE):
+if not exists(_FALLBACK_FONT_FILE):
     Logger.warning(
-        f'SvgResvg: default font {_DEFAULT_FONT_FILE!r} not found; text in '
+        f'SvgResvg: fallback font {_FALLBACK_FONT_FILE!r} not found; text in '
         f'generic or missing font families may draw nothing')
 
 
 def _font_options():
-    # The default font first, then fonts registered with register_font().
+    # The fallback font first, then fonts registered with register_font().
     return dict(
         _FAMILY_OPTIONS,
-        font_files=[_DEFAULT_FONT_FILE, *_registered_font_files()])
+        font_files=[_FALLBACK_FONT_FILE, *_registered_font_files()])
 
 
 def _length(value, font_size=0):
