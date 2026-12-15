@@ -375,7 +375,10 @@ class WindowSDL(WindowBase):
             Logger.exception('Window: cannot set icon')
 
     def _update_density(self):
+        old_density = self._density
         self._density = self._win.get_window_pixel_density()
+        if self.initialized and self._density != old_density:
+            self._schedule_resize()
 
     def _update_dpi(self):
         if self._is_desktop:
