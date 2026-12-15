@@ -1189,3 +1189,19 @@ class Test_glReadPixels_inplace(GraphicUnitTest):
             glReadPixels_inplace
         with pytest.raises(ValueError):
             glReadPixels_inplace(0, 0, 1, 1, GL_RGB565, GL_UNSIGNED_BYTE, bytearray(16))
+
+
+class Test_glGetString(GraphicUnitTest):
+
+    def test_known_name(self):
+        from kivy.graphics.opengl import glGetString, GL_VERSION
+        assert glGetString(GL_VERSION)
+
+    def test_unknown_name(self):
+        # GL returns NULL for an unknown name. Converting it used to crash
+        # the process.
+        from kivy.graphics.opengl import glGetString, glGetError, GL_NO_ERROR
+        while glGetError() != GL_NO_ERROR:
+            pass
+        assert glGetString(0x1234) == b''
+        assert glGetError() != GL_NO_ERROR

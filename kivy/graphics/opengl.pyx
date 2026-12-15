@@ -1011,10 +1011,15 @@ def glGetString(GLenum name):
     <http://www.khronos.org/opengles/sdk/docs/man/xhtml/glGetString.xml>`_
 
     Unlike the C specification, the value will be returned as a string.
+
+    .. versionchanged:: 3.0.0
+        Returns ``b''`` when the call fails (for example for an unknown
+        `name`). It used to crash the process.
     '''
-    cdef bytes p_string
-    p_string = <char *>cgl.glGetString(name)
-    return p_string
+    cdef const char *c_string = <const char *>cgl.glGetString(name)
+    if c_string == NULL:
+        return b''
+    return <bytes>c_string
 
 def glGetTexParameterfv(GLenum target, GLenum pname):
     '''See: `glGetTexParameterfv() on Khronos website
