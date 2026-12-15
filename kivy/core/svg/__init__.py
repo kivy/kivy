@@ -47,6 +47,7 @@ also searches the system's fonts.
 .. versionadded:: 3.0.0
 '''
 
+import re
 from abc import ABC, abstractmethod
 from os.path import abspath
 
@@ -55,6 +56,44 @@ from kivy.core import core_register_libs, get_provider_modules, make_provider_tu
 from kivy.core.svg._font_names import read_font_names
 from kivy.resources import resource_find
 from kivy.utils import path_to_str
+
+
+# Match a whole ``currentColor`` keyword in any letter case.  The lookbehind
+# and lookahead keep longer names (``currentColorFill``, ``currentColorÄ``)
+# and ``#currentColor`` id references from matching.  The bytes pattern
+# treats every non-ASCII byte as part of a name, because ``\w`` only matches
+# ASCII word characters in bytes patterns.
+_CURRENT_COLOR_RE_BYTES = re.compile(
+    rb'(?<![\w#\x80-\xff-])currentcolor(?![\w\x80-\xff-])', re.IGNORECASE
+)
+_CURRENT_COLOR_RE_STR = re.compile(
+    r'(?<![\w#-])currentcolor(?![\w-])', re.IGNORECASE
+)
+
+
+def _apply_current_color(svg, color_tuple):
+    '''Replace each ``currentColor`` keyword in *svg* with a hex colour.
+
+    Shared by every SVG provider so that ``current_color`` behaves the same
+    whichever provider loaded the document.  See
+    :meth:`SvgProviderBase.render` for the replacement rules.
+
+    Ids and classes that merely contain the word (``currentColorFill``) are
+    left untouched.  An id or class that is exactly ``currentColor`` cannot
+    be told apart from the keyword and is replaced too.
+
+    :param svg: SVG source.
+    :type svg: bytes or str
+    :param tuple color_tuple: ``(r, g, b[, a])`` floats 0.0-1.0.  The alpha
+        component, if present, is ignored.
+    :returns: The SVG source with each keyword replaced, of the same type as
+        *svg*.
+    '''
+    r, g, b = (max(0, min(255, round(c * 255))) for c in color_tuple[:3])
+    hex_color = f'#{r:02x}{g:02x}{b:02x}'
+    if isinstance(svg, str):
+        return _CURRENT_COLOR_RE_STR.sub(hex_color, svg)
+    return _CURRENT_COLOR_RE_BYTES.sub(hex_color.encode('ascii'), svg)
 
 
 class SvgProviderBase(ABC):
@@ -117,8 +156,15 @@ class SvgProviderBase(ABC):
         :param int height: Render height in pixels.
         :param current_color: Optional ``(r, g, b[, a])`` float tuple
             (values 0.0-1.0) providing the RGB colour for CSS
-            ``currentColor``.  Per the SVG spec, ``currentColor`` is RGB
-            only; the alpha component, if supplied, is ignored.
+            ``currentColor``.  Each whole ``currentColor`` keyword in the
+            SVG source is replaced, in any letter case (``currentcolor``,
+            ``CURRENTCOLOR``).  Ids, classes and references that only
+            contain the word (``currentColorFill``, ``#currentColor``) are
+            left untouched; an id or class that is exactly
+            ``currentColor`` is replaced too.  Per the SVG spec,
+            ``currentColor`` is RGB only; the alpha component, if
+            supplied, is ignored.  Components are rounded and clamped to
+            0-255.
         :type current_color: tuple or None
         :param element_overrides: Optional ``dict`` mapping element ``id``
             strings to override dicts with optional keys:

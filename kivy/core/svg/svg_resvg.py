@@ -15,7 +15,7 @@ from resvg_py import svg_to_bytes
 from kivy import kivy_options
 from kivy.config import Config
 from kivy.core.svg import (
-    SvgLoader, SvgProviderBase, _registered_font_files)
+    SvgLoader, SvgProviderBase, _apply_current_color, _registered_font_files)
 from kivy.logger import Logger
 
 
@@ -207,8 +207,7 @@ class SvgProviderResvg(SvgProviderBase):
             markup = ET.tostring(root, encoding='unicode')
 
         if current_color is not None:
-            r, g, b = (int(c * 255) for c in current_color[:3])
-            markup = markup.replace('currentColor', f'#{r:02x}{g:02x}{b:02x}')
+            markup = _apply_current_color(markup, current_color)
 
         try:
             png = svg_to_bytes(
