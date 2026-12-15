@@ -6,8 +6,8 @@ The SVG builder passed the raw font-family value to Text::font(), which
 compares it with the loaded font names as one string. A CSS list or a
 quoted name ("'Roboto Mono', monospace", "'Roboto Mono'",
 "Roboto Mono, sans-serif") therefore never matched a font loaded as
-"Roboto Mono", and the text fell back to the first loaded
-font (Kivy's default DejaVu Sans). resvg resolves these values correctly.
+"Roboto Mono", and the text fell back to the first loaded font (DejaVu
+Sans, Kivy's fallback font). resvg resolves these values correctly.
 With this patch each comma-separated name is tried in order, with
 surrounding whitespace and single or double quotes removed, and the
 first loaded one is used. Generic families (serif, monospace, ...) match
