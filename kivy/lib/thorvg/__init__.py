@@ -23,10 +23,13 @@ that.
 
 ThorVG draws SVG ``<text>`` and Lottie text layers only with fonts
 registered through :func:`font_load` / :func:`font_load_data`, except Lottie
-fonts embedded in the animation file. Kivy's bundled DejaVu Sans is
-registered at import as :data:`DEFAULT_FONT_NAME`; ThorVG substitutes it for
-any font family that has not been registered. Register the fonts your
-documents name to draw them in their own typefaces.
+fonts embedded in the animation file. At import, Kivy's bundled DejaVu Sans
+is registered as the fallback font for SVG and Lottie text, under
+:data:`DEFAULT_FONT_NAME`: ThorVG draws any font family that has not been
+registered in it. It was chosen for its wide character coverage, and is
+separate from Kivy's default font for widgets (Roboto, the ``default_font``
+setting). Register the fonts your documents name to draw them in their own
+typefaces.
 
 .. note::
 
