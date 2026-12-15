@@ -858,14 +858,14 @@ def glGetBufferParameteriv(GLenum target, GLenum pname):
     <http://www.khronos.org/opengles/sdk/docs/man/xhtml/glGetBufferParameteriv.xml>`_
 
     Unlike the C specification, the value will be the result of call.
+
+    .. versionchanged:: 3.0.0
+        Returns a single int. It used to raise :class:`KeyError` for every
+        ``pname`` this call accepts.
     '''
-    cdef GLint *params = <GLint *>calloc(_GL_GET_SIZE[pname], sizeof(GLint))
-    if params == NULL:
-        raise MemoryError('glGetBufferParameteriv()')
-    cgl.glGetBufferParameteriv(target, pname, params)
-    cdef out = [params[i] for i in xrange(_GL_GET_SIZE[pname])]
-    free(params)
-    return out
+    cdef GLint params = 0
+    cgl.glGetBufferParameteriv(target, pname, &params)
+    return params
 
 def glGetError():
     '''See: `glGetError() on Khronos website
@@ -894,14 +894,15 @@ def glGetFramebufferAttachmentParameteriv(GLenum target, GLenum attachment, GLen
     <http://www.khronos.org/opengles/sdk/docs/man/xhtml/glGetFramebufferAttachmentParameteriv.xml>`_
 
     Unlike the C specification, the value will be the result of call.
+
+    .. versionchanged:: 3.0.0
+        Returns a single int. It used to raise :class:`KeyError` for every
+        ``pname`` this call accepts.
     '''
-    cdef GLint *params = <GLint *>calloc(_GL_GET_SIZE[pname], sizeof(GLint))
-    if params == NULL:
-        raise MemoryError('glGetFramebufferAttachmentParameteriv()')
-    cgl.glGetFramebufferAttachmentParameteriv(target, attachment, pname, params)
-    cdef out = [params[i] for i in xrange(_GL_GET_SIZE[pname])]
-    free(params)
-    return out
+    cdef GLint params = 0
+    cgl.glGetFramebufferAttachmentParameteriv(
+        target, attachment, pname, &params)
+    return params
 
 def glGetIntegerv(GLenum pname):
     '''See: `glGetIntegerv() on Khronos website

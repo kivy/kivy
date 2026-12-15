@@ -179,5 +179,49 @@ class GlFailedCallTest(GraphicUnitTest):
         self.assertEqual(shaders, [])
 
 
+class GlObjectParameterTest(GraphicUnitTest):
+
+    def test_glgetbufferparameteriv(self):
+        from kivy.graphics.opengl import (
+            glGenBuffers, glBindBuffer, glBufferData, glDeleteBuffers,
+            glGetBufferParameteriv, glGetIntegerv, GL_ARRAY_BUFFER,
+            GL_ARRAY_BUFFER_BINDING, GL_BUFFER_SIZE, GL_BUFFER_USAGE,
+            GL_STATIC_DRAW)
+
+        old_buffer = glGetIntegerv(GL_ARRAY_BUFFER_BINDING)[0]
+        buffer = glGenBuffers(1)[0]
+        glBindBuffer(GL_ARRAY_BUFFER, buffer)
+        try:
+            glBufferData(GL_ARRAY_BUFFER, 64, bytes(64), GL_STATIC_DRAW)
+            size = glGetBufferParameteriv(GL_ARRAY_BUFFER, GL_BUFFER_SIZE)
+            usage = glGetBufferParameteriv(GL_ARRAY_BUFFER, GL_BUFFER_USAGE)
+        finally:
+            glBindBuffer(GL_ARRAY_BUFFER, old_buffer)
+            glDeleteBuffers(1, struct.pack('I', buffer))
+        self.assertEqual(size, 64)
+        self.assertEqual(usage, GL_STATIC_DRAW)
+
+    def test_glgetframebufferattachmentparameteriv(self):
+        from kivy.graphics import Fbo
+        from kivy.graphics.opengl import (
+            glGetFramebufferAttachmentParameteriv, GL_FRAMEBUFFER,
+            GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,
+            GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, GL_TEXTURE)
+
+        fbo = Fbo(size=(16, 16))
+        fbo.bind()
+        try:
+            object_type = glGetFramebufferAttachmentParameteriv(
+                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)
+            object_name = glGetFramebufferAttachmentParameteriv(
+                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME)
+        finally:
+            fbo.release()
+        self.assertEqual(object_type, GL_TEXTURE)
+        self.assertEqual(object_name, fbo.texture.id)
+
+
 if __name__ == '__main__':
     unittest.main()
