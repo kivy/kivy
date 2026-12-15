@@ -79,8 +79,8 @@ def normalize_path_id(path_id):
     4. Replaces spaces and other problematic characters with underscores
     5. Collapses consecutive underscores into a single underscore
     6. Strips leading/trailing underscores, dots, and spaces
-    7. Prefixes Windows reserved names, including those with extensions
-    8. Limits length to 120 characters (leaving room for subdirectories)
+    7. Limits length to 120 characters (leaving room for subdirectories)
+    8. Validates against Windows reserved names
 
     Args:
         path_id (str): The path identifier to normalize
@@ -125,19 +125,19 @@ def normalize_path_id(path_id):
     # Strip leading/trailing underscores, dots, and spaces
     safe_id = safe_id.strip('_. ')
 
-    # Windows device names remain reserved with extensions.
+    # Limit length to 120 characters to leave room for subdirectories
+    # and full paths while staying well under filesystem limits (255)
+    if len(safe_id) > 120:
+        safe_id = safe_id[:120].rstrip('_. ')
+
+    # Check Windows reserved names
     reserved_names = {
         'CON', 'PRN', 'AUX', 'NUL',
         'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
         'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9',
     }
-    if safe_id.partition('.')[0].upper() in reserved_names:
+    if safe_id.upper() in reserved_names:
         safe_id = f'_{safe_id}'
-
-    # Limit length to 120 characters to leave room for subdirectories
-    # and full paths while staying well under filesystem limits (255)
-    if len(safe_id) > 120:
-        safe_id = safe_id[:120].rstrip('_. ')
 
     if not safe_id:
         raise ValueError(f"path_id '{path_id}' became empty after normalization")
