@@ -247,10 +247,28 @@ KIVY_AUDIO_OUTPUT
 KIVY_IMAGE
     Implementation to use for reading image
 
-    Values: sdl3, pil, imageio, tex, dds
+    Values: sdl3, pil, imageio, tex, dds, thorvg_svg, resvg_svg
+
+    ``resvg_svg`` needs ``pip install "kivy[resvg]"``. Place it before
+    ``thorvg_svg`` to give resvg priority for SVG files.
 
     .. versionchanged:: 2.0.0
     Removed GPL `gif` implementation
+
+    .. versionchanged:: 3.0.0
+        Added the ``thorvg_svg`` and ``resvg_svg`` SVG implementations.
+
+KIVY_SVG
+    Implementation to use for loading SVG documents in
+    :class:`~kivy.uix.svg.SvgWidget` and :class:`~kivy.uix.svg.AsyncSvgWidget`
+
+    Values: thorvg, resvg
+
+    ``resvg`` needs ``pip install "kivy[resvg]"``. By default ThorVG is tried
+    first, and resvg only loads documents ThorVG cannot.
+    ``KIVY_SVG=resvg,thorvg`` gives resvg priority.
+
+    .. versionadded:: 3.0.0
 
 KIVY_CAMERA
     Implementation to use for reading camera
