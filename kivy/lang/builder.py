@@ -686,7 +686,7 @@ class BuilderBase(object):
         '''Return a list of :class:`ParserRule` objects matching the widget.
         '''
         cache = self._match_cache
-        k = (widget.__class__, tuple(widget.cls))
+        k = widget.__class__
         if k in cache:
             return cache[k]
         rules = []
