@@ -1191,6 +1191,7 @@ class Test_glReadPixels_inplace(GraphicUnitTest):
             glReadPixels_inplace(0, 0, 1, 1, GL_RGB565, GL_UNSIGNED_BYTE, bytearray(16))
 
 
+@requires_graphics
 class Test_glGetString(GraphicUnitTest):
 
     def test_known_name(self):
