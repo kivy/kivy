@@ -25,8 +25,11 @@ void main() {
 }
 """
 
+# Desktop GLSL without a #version line rejects a bare precision statement.
 FRAGMENT_SOURCE = b"""
+#ifdef GL_ES
 precision mediump float;
+#endif
 void main() {
     gl_FragColor = vec4(1.0);
 }
@@ -66,17 +69,22 @@ class GlFailedCallTest(GraphicUnitTest):
     def make_program(self):
         from kivy.graphics.opengl import (
             glCreateProgram, glAttachShader, glLinkProgram, glDeleteProgram,
-            glGetProgramiv, GL_VERTEX_SHADER, GL_FRAGMENT_SHADER,
-            GL_LINK_STATUS)
+            glGetProgramiv, glGetShaderInfoLog, glGetProgramInfoLog,
+            GL_VERTEX_SHADER, GL_FRAGMENT_SHADER, GL_LINK_STATUS)
 
         program = glCreateProgram()
         self.addCleanup(glDeleteProgram, program)
-        glAttachShader(
-            program, self.make_shader(GL_VERTEX_SHADER, VERTEX_SOURCE))
-        glAttachShader(
-            program, self.make_shader(GL_FRAGMENT_SHADER, FRAGMENT_SOURCE))
+        shaders = [
+            self.make_shader(GL_VERTEX_SHADER, VERTEX_SOURCE),
+            self.make_shader(GL_FRAGMENT_SHADER, FRAGMENT_SOURCE),
+        ]
+        for shader in shaders:
+            glAttachShader(program, shader)
         glLinkProgram(program)
-        self.assertTrue(glGetProgramiv(program, GL_LINK_STATUS))
+        if not glGetProgramiv(program, GL_LINK_STATUS):
+            logs = [glGetShaderInfoLog(shader, 2048) for shader in shaders]
+            logs.append(glGetProgramInfoLog(program, 2048))
+            self.fail(f'shader program did not link: {logs}')
         return program
 
     def test_glreadpixels(self):
