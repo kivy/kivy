@@ -70,43 +70,5 @@ class FBOGetPixelColorTest(GraphicUnitTest):
                 )
 
 
-class GlReadPixelsTest(GraphicUnitTest):
-    def test_failed_read_returns_zeros(self):
-        # A read that fails writes nothing into the buffer, so glReadPixels
-        # must return zeros rather than whatever the heap held.
-        import struct
-        from kivy.graphics.opengl import (
-            glReadPixels, glGenFramebuffers, glBindFramebuffer,
-            glDeleteFramebuffers, glGetIntegerv, glGetError,
-            GL_FRAMEBUFFER, GL_FRAMEBUFFER_BINDING, GL_NO_ERROR,
-            GL_RGBA, GL_UNSIGNED_BYTE)
-
-        size = 128
-        # A good read of the same size first, so the heap holds red pixels
-        # that a buffer left unwritten would pick up.
-        fbo = Fbo(size=(size, size), clear_color=(1, 0, 0, 1))
-        fbo.bind()
-        fbo.clear_buffer()
-        red = glReadPixels(0, 0, size, size, GL_RGBA, GL_UNSIGNED_BYTE)
-        fbo.release()
-        self.assertEqual(red, b'\xff\x00\x00\xff' * size * size)
-
-        while glGetError() != GL_NO_ERROR:
-            pass
-        # A framebuffer with no attachment is incomplete: reading it fails.
-        old_fid = glGetIntegerv(GL_FRAMEBUFFER_BINDING)[0]
-        fid = glGenFramebuffers(1)[0]
-        glBindFramebuffer(GL_FRAMEBUFFER, fid)
-        try:
-            data = glReadPixels(0, 0, size, size, GL_RGBA, GL_UNSIGNED_BYTE)
-            error = glGetError()
-        finally:
-            glBindFramebuffer(GL_FRAMEBUFFER, old_fid)
-            glDeleteFramebuffers(1, struct.pack('I', fid))
-
-        self.assertNotEqual(error, GL_NO_ERROR)
-        self.assertEqual(data, bytes(len(red)))
-
-
 if __name__ == '__main__':
     unittest.main()

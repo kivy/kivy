@@ -27,7 +27,7 @@ from kivy.logger import Logger
 
 cdef GLuint *_genBegin(int n):
     cdef GLuint *d
-    d = <GLuint *>malloc(sizeof(GLuint) * n)
+    d = <GLuint *>calloc(n, sizeof(GLuint))
     if d == NULL:
         raise MemoryError()
     return d
@@ -793,7 +793,7 @@ def glGetActiveAttrib(GLuint program, GLuint index):
     cdef GLenum gl_type = 0
     cdef GLchar *name
     cdef bytes p_name
-    name = <GLchar *>malloc(sizeof(GLchar) * 255)
+    name = <GLchar *>calloc(255, sizeof(GLchar))
     if name == NULL:
         raise MemoryError('glGetActiveAttrib()')
     cgl.glGetActiveAttrib(program, index, 255, NULL, &size, &gl_type, name)
@@ -811,7 +811,7 @@ def glGetActiveUniform(GLuint program, GLuint index):
     cdef GLenum gl_type = 0
     cdef GLchar *name
     cdef bytes p_name
-    name = <GLchar *>malloc(sizeof(GLchar) * 255)
+    name = <GLchar *>calloc(255, sizeof(GLchar))
     if name == NULL:
         raise MemoryError('glGetActiveUniform()')
     cgl.glGetActiveUniform(program, index, 255, NULL, &size, &gl_type, name)
@@ -825,9 +825,10 @@ def glGetAttachedShaders(GLuint program, GLsizei maxcount):
 
     Unlike the C specification, the value will be the result of call.
     '''
-    cdef GLsizei count = 1024
-    cdef GLuint *shaders = _genBegin(count)
-    cgl.glGetAttachedShaders(program, count, &count, shaders)
+    cdef GLsizei count = 0
+    cdef GLuint *shaders = _genBegin(1024)
+    # count stays 0 if the call fails, so no unwritten entries are returned
+    cgl.glGetAttachedShaders(program, 1024, &count, shaders)
     return _genEnd(count, shaders)
 
 def glGetAttribLocation(GLuint program,  bytes name):
@@ -844,7 +845,7 @@ def glGetBooleanv(GLenum pname):
 
     Unlike the C specification, the value will be the result of call.
     '''
-    cdef GLboolean *params = <GLboolean *>malloc(_GL_GET_SIZE[pname] * sizeof(GLboolean))
+    cdef GLboolean *params = <GLboolean *>calloc(_GL_GET_SIZE[pname], sizeof(GLboolean))
     if params == NULL:
         raise MemoryError('glGetBooleanv()')
     cgl.glGetBooleanv(pname, params)
@@ -858,7 +859,7 @@ def glGetBufferParameteriv(GLenum target, GLenum pname):
 
     Unlike the C specification, the value will be the result of call.
     '''
-    cdef GLint *params = <GLint *>malloc(_GL_GET_SIZE[pname] * sizeof(GLint))
+    cdef GLint *params = <GLint *>calloc(_GL_GET_SIZE[pname], sizeof(GLint))
     if params == NULL:
         raise MemoryError('glGetBufferParameteriv()')
     cgl.glGetBufferParameteriv(target, pname, params)
@@ -880,7 +881,7 @@ def glGetFloatv(GLenum pname):
 
     Unlike the C specification, the value will be the result of call.
     '''
-    cdef GLfloat *params = <GLfloat *>malloc(_GL_GET_SIZE[pname] * sizeof(GLfloat))
+    cdef GLfloat *params = <GLfloat *>calloc(_GL_GET_SIZE[pname], sizeof(GLfloat))
     if params == NULL:
         raise MemoryError('glGetFloatv()')
     cgl.glGetFloatv(pname, params)
@@ -894,7 +895,7 @@ def glGetFramebufferAttachmentParameteriv(GLenum target, GLenum attachment, GLen
 
     Unlike the C specification, the value will be the result of call.
     '''
-    cdef GLint *params = <GLint *>malloc(_GL_GET_SIZE[pname] * sizeof(GLint))
+    cdef GLint *params = <GLint *>calloc(_GL_GET_SIZE[pname], sizeof(GLint))
     if params == NULL:
         raise MemoryError('glGetFramebufferAttachmentParameteriv()')
     cgl.glGetFramebufferAttachmentParameteriv(target, attachment, pname, params)
@@ -908,7 +909,7 @@ def glGetIntegerv(GLenum pname):
 
     Unlike the C specification, the value(s) will be the result of the call
     '''
-    cdef GLint *params = <GLint *>malloc(_GL_GET_SIZE[pname] * sizeof(GLint) * 2)
+    cdef GLint *params = <GLint *>calloc(_GL_GET_SIZE[pname] * 2, sizeof(GLint))
     if params == NULL:
         raise MemoryError('glGetIntegerv()')
     cgl.glGetIntegerv(pname, params)
@@ -935,7 +936,7 @@ def glGetProgramInfoLog(GLuint program, GLsizei bufsize):
     cdef GLint size = 0
     cdef GLchar *infolog
     cdef bytes p_infolog
-    infolog = <GLchar *>malloc(sizeof(GLchar) * 2048)
+    infolog = <GLchar *>calloc(2048, sizeof(GLchar))
     if infolog == NULL:
         raise MemoryError('glGetProgramInfoLog()')
     cgl.glGetProgramInfoLog(program, 2048, &size, infolog)
@@ -972,7 +973,7 @@ def glGetShaderInfoLog(GLuint shader, GLsizei bufsize):
     cdef GLint size = 0
     cdef GLchar *infolog
     cdef bytes p_infolog
-    infolog = <GLchar *>malloc(sizeof(GLchar) * 2048)
+    infolog = <GLchar *>calloc(2048, sizeof(GLchar))
     if infolog == NULL:
         raise MemoryError('glGetShaderInfoLog()')
     cgl.glGetShaderInfoLog(shader, 2048, &size, infolog)
@@ -998,7 +999,7 @@ def glGetShaderSource(GLuint shader):
     cdef GLint size = 0
     cdef GLchar *source
     cdef bytes p_source
-    source = <GLchar *>malloc(sizeof(GLchar) * 65535)
+    source = <GLchar *>calloc(65535, sizeof(GLchar))
     if source == NULL:
         raise MemoryError('glGetShaderInfoLog()')
     cgl.glGetShaderSource(shader, 65535, &size, source)
