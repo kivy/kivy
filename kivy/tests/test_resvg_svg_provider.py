@@ -82,12 +82,25 @@ def test_element_overrides(provider, style):
     assert render(4, 4)[3] == 255
 
 
-def test_current_color(provider):
+@pytest.mark.parametrize(
+    'spelling', ['currentColor', 'currentcolor', 'CURRENTCOLOR'])
+def test_current_color(provider, spelling):
     assert provider.load_data(svg(
         'width="4" height="4"',
-        '<rect width="4" height="4" fill="currentColor"/>'))
+        f'<rect width="4" height="4" fill="{spelling}"/>'))
     assert provider.render(4, 4, current_color=(0, 1, 0, 1))[:4] == bytes(
         (0, 255, 0, 255))
+
+
+def test_current_color_keeps_override_ids_containing_token(provider):
+    assert provider.load_data(svg(
+        'width="4" height="4"',
+        '<rect id="currentColorFill" width="4" height="4" '
+        'fill="currentColor"/>'))
+    rgba = provider.render(
+        4, 4, current_color=(1, 0, 0, 1),
+        element_overrides={'currentColorFill': {'visible': False}})
+    assert rgba[3] == 0
 
 
 def test_render_centers_padding(provider):
