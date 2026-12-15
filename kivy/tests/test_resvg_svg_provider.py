@@ -90,6 +90,33 @@ def test_current_color(provider):
         (0, 255, 0, 255))
 
 
+@pytest.mark.parametrize(('language', 'color'), [
+    ('en', (255, 0, 0, 255)),
+    ('en-GB', (255, 0, 0, 255)),
+    ('en-US', (255, 0, 0, 255)),
+    ('fr', (0, 0, 255, 255)),
+])
+def test_system_language(provider, language, color, monkeypatch):
+    from kivy.core.svg import svg_resvg
+
+    languages = []
+    rasterize = svg_resvg.svg_to_bytes
+
+    def capture_languages(**kwargs):
+        languages.append(tuple(kwargs.get('languages', ())))
+        return rasterize(**kwargs)
+
+    monkeypatch.setattr(svg_resvg, 'svg_to_bytes', capture_languages)
+    assert provider.load_data(svg(
+        'width="4" height="4"',
+        '<switch>'
+        f'<rect width="4" height="4" systemLanguage="{language}" fill="red"/>'
+        '<rect width="4" height="4" fill="blue"/>'
+        '</switch>'))
+    assert provider.render(4, 4) == bytes(color) * 16
+    assert languages == [('en',), ('en',)]
+
+
 def test_render_centers_padding(provider):
     from PIL import Image
 
