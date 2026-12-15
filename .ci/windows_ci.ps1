@@ -77,7 +77,7 @@ function Upload-windows-wheels-to-server($ip) {
 }
 
 function Install-kivy {
-    python -m pip install -e .[dev,full,gstreamer-restricted]
+    python -m pip install -e .[dev,full,gstreamer-restricted,resvg]
 }
 
 function Install-kivy-wheel {
@@ -113,6 +113,13 @@ function Test-kivy {
     # code manually, so the CI job fails if something goes wrong.
     # See issue https://github.com/kivy/kivy/issues/8484 for more details.
     Handle-NonZero-ExitCode -ExitCode $LastExitCode
+
+    # SVG widget tests with the optional resvg provider (kivy[resvg]).
+    $env:KIVY_SVG = 'resvg'
+    python -m pytest -rs --timeout=400 --cov=kivy --cov-append --cov-report= --cov-branch "$(pwd)/kivy/tests/test_uix_svg.py"
+    $svg_exit_code = $LastExitCode
+    Remove-Item Env:KIVY_SVG
+    Handle-NonZero-ExitCode -ExitCode $svg_exit_code
 
     # Logging tests, with non-default log modes
     $env:KIVY_LOG_MODE = 'PYTHON'
