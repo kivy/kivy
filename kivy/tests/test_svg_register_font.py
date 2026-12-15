@@ -114,7 +114,7 @@ def test_thorvg_svg_draws_registered_font():
     family = register_font(_font_path('RobotoMono-Regular.ttf'))
     pixels = render(family)
     assert any(pixels[3::4])
-    # An unregistered family draws in the default font instead.
+    # An unregistered family draws in the fallback font instead.
     assert pixels != render('Font Never Registered')
 
 
