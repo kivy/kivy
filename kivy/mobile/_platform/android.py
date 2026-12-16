@@ -474,11 +474,15 @@ def get_safe_area() -> dict[str, float]:
 _kb_subscribers: list = []
 _kb_last: float = 0.0
 _kb_poll_scheduled: bool = False
+_kb_poll_event = None
+_kb_poll_in_flight: bool = False
+_kb_poll_active: bool = False
+_kb_poll_runnable = None
+_kb_caller_thread = None
 
 
-def _poll_keyboard(_dt) -> None:
+def _notify_kb_subscribers(height: float) -> None:
     global _kb_last
-    height = get_keyboard_height()
     if height != _kb_last:
         _kb_last = height
         for cb in list(_kb_subscribers):
@@ -492,6 +496,90 @@ def _poll_keyboard(_dt) -> None:
                 Logger.exception(
                     "kivy.mobile: keyboard-height subscriber %r raised" % cb
                 )
+    if not _kb_poll_active and _kb_last == 0.0:
+        _stop_kb_poll()
+
+
+def _finish_kb_poll(height: float) -> None:
+    global _kb_poll_in_flight
+    _kb_poll_in_flight = False
+    _notify_kb_subscribers(height)
+
+
+def _stop_kb_poll() -> None:
+    global _kb_poll_scheduled, _kb_poll_event
+    if _kb_poll_event is not None:
+        _kb_poll_event.cancel()
+        _kb_poll_event = None
+    _kb_poll_scheduled = False
+
+
+def _start_kb_poll() -> None:
+    global _kb_poll_scheduled, _kb_poll_event
+    if not _kb_poll_scheduled and _kb_subscribers:
+        from kivy.clock import Clock
+
+        _kb_poll_event = Clock.schedule_interval(_poll_keyboard, 1 / 10.0)
+        _kb_poll_scheduled = True
+
+
+def set_keyboard_polling_active(active: bool) -> None:
+    """Enable or pause the 10 Hz IME height poll.
+
+    When deactivated while the keyboard is still visible (``_kb_last > 0``),
+    polling continues until the keyboard height returns to ``0.0`` so a
+    subsequent system dismiss is still observed before stopping.
+    """
+    global _kb_poll_active
+    _kb_poll_active = active
+    if active:
+        _start_kb_poll()
+    elif _kb_last == 0.0:
+        _stop_kb_poll()
+
+
+def _poll_keyboard(_dt) -> None:
+    global _kb_poll_in_flight, _kb_poll_runnable, _kb_caller_thread
+    if _kb_poll_in_flight:
+        return
+    try:
+        wit = _window_insets_type()
+        if wit is None:
+            return
+        activity = _activity()
+        if activity is None:
+            return
+    except ActivityProviderMissing:
+        raise
+    except Exception:
+        return
+
+    _kb_caller_thread = threading.current_thread()
+    _kb_poll_in_flight = True
+
+    def work():
+        height = 0.0
+        try:
+            insets = _root_insets()
+            if insets is not None:
+                height = float(insets.getInsets(wit.ime()).bottom)
+        except Exception:
+            height = 0.0
+        if threading.current_thread() is _kb_caller_thread:
+            _finish_kb_poll(height)
+        else:
+            from kivy.clock import Clock
+
+            Clock.schedule_once(lambda _dt, h=height: _finish_kb_poll(h), 0)
+
+    try:
+        if _kb_poll_runnable is None:
+            _kb_poll_runnable = _Runnable(work)
+        else:
+            _kb_poll_runnable._func = work
+        activity.runOnUiThread(_kb_poll_runnable)
+    except Exception:
+        _kb_poll_in_flight = False
 
 
 def subscribe_keyboard_height(callback) -> None:
@@ -500,15 +588,10 @@ def subscribe_keyboard_height(callback) -> None:
     The callback runs on the Kivy main thread, so it is safe to update Kivy
     properties directly.  It is invoked with 0.0 when the keyboard hides.
     """
-    global _kb_poll_scheduled
     if callback in _kb_subscribers:
         return
     _kb_subscribers.append(callback)
-    if not _kb_poll_scheduled:
-        from kivy.clock import Clock
-
-        Clock.schedule_interval(_poll_keyboard, 1 / 10.0)
-        _kb_poll_scheduled = True
+    set_keyboard_polling_active(True)
 
 
 # ---------------------------------------------------------------------------

@@ -703,6 +703,9 @@ class WindowBase(EventDispatcher):
     _softinput_offset = 0
     _system_pans_softinput = False
 
+    def _on_mobile_keyboard_height(self, _height):
+        self.trigger_keyboard_height()
+
     def _free_kanimation(self, *largs):
         WindowBase._kanimation = None
 
@@ -1251,13 +1254,8 @@ class WindowBase(EventDispatcher):
         # next frame so the first value isn't stuck at all-zeros.
         Clock.schedule_once(self._refresh_safe_area, 0)
 
-        if platform in {'ios', 'android'}:
+        if platform == 'ios':
             from kivy.mobile import subscribe_keyboard_height
-            # subscribe_keyboard_height fires on every IME height change; route
-            # it through trigger_keyboard_height for parity with iOS. That is a
-            # 0.5s Clock trigger, so keyboard_height lags briefly but always
-            # re-reads the live value (a shorter/zero-delay trigger is a
-            # possible future refinement).
             subscribe_keyboard_height(
                 lambda h: self.trigger_keyboard_height()
             )
@@ -2581,6 +2579,16 @@ class WindowBase(EventDispatcher):
             keyboard = self._system_keyboard
             keyboard.callback = callback
             keyboard.target = target
+            if platform == 'android':
+                try:
+                    from kivy.mobile import subscribe_keyboard_height
+                    from kivy.mobile._platform.android import (
+                        set_keyboard_polling_active,
+                    )
+                    subscribe_keyboard_height(self._on_mobile_keyboard_height)
+                    set_keyboard_polling_active(True)
+                except ImportError:
+                    pass
 
         # use system (hardware) keyboard according to flag
         if self.allow_vkeyboard and self.use_syskeyboard:
@@ -2619,6 +2627,14 @@ class WindowBase(EventDispatcher):
             callback = self._system_keyboard.callback
             self._system_keyboard.callback = None
             callback()
+            if platform == 'android':
+                try:
+                    from kivy.mobile._platform.android import (
+                        set_keyboard_polling_active,
+                    )
+                    set_keyboard_polling_active(False)
+                except ImportError:
+                    pass
             return True
 
     def grab_mouse(self):
