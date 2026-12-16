@@ -47,8 +47,8 @@ via :class:`~kivy.core.image.Image` and pass its texture::
     with widget.canvas:
         Rectangle(texture=tex, pos=self.pos, size=self.size)
 
-The texture is cached keyed by filename and mipmap flag, so subsequent calls
-with the same arguments are cheap.
+The texture is cached keyed by filename, mipmap flag, and any explicit provider
+or render size, so subsequent calls with the same arguments are cheap.
 
 For :class:`~kivy.uix.image.Image` widgets, use the standard ``mipmap``
 property directly::

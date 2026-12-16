@@ -274,5 +274,49 @@ class TestThorvgSvgLoadFailure:
         assert isinstance(result, FallbackSvgLoader)
 
 
+class TestThorvgSvgCacheKey:
+    """Acceptance tests for SVG texture cache key isolation (#9616)."""
+
+    @pytest.fixture
+    def house_svg(self):
+        from kivy.cache import Cache
+
+        Cache.remove('kv.image')
+        Cache.remove('kv.texture')
+        path = os.path.abspath(os.path.join(
+            os.path.dirname(__file__),
+            '..', '..', 'examples', 'svg', 'house.svg',
+        ))
+        if not os.path.exists(path):
+            pytest.skip(f'Example SVG not found: {path}')
+        yield path
+        Cache.remove('kv.image')
+        Cache.remove('kv.texture')
+
+    def test_plain_then_sized_uri_svg(self, thorvg, kivy_window, house_svg):
+        from kivy.core.image import Image as CoreImage
+
+        a = CoreImage(house_svg)
+        b = CoreImage(f'@image_provider:thorvg_svg[size=1024]({house_svg})')
+        assert a.texture.size == (512, 512)
+        assert b.texture.size == (1024, 1024)
+
+    def test_sized_uri_then_plain_svg(self, thorvg, kivy_window, house_svg):
+        from kivy.core.image import Image as CoreImage
+
+        b = CoreImage(f'@image_provider:thorvg_svg[size=1024]({house_svg})')
+        a = CoreImage(house_svg)
+        assert b.texture.size == (1024, 1024)
+        assert a.texture.size == (512, 512)
+
+    def test_two_plain_loads_return_same_cached_texture(
+            self, thorvg, kivy_window, house_svg):
+        from kivy.core.image import Image as CoreImage
+
+        a = CoreImage(house_svg)
+        b = CoreImage(house_svg)
+        assert a.texture is b.texture
+
+
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])
