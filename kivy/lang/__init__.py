@@ -30,9 +30,6 @@ The language consists of several constructs that you can use:
         certain way.
         You can use rules to specify interactive behavior or use them to add
         graphical representations of the widgets they apply to.
-        You can target a specific class of widgets (similar to the CSS
-        concept of a *class*) by using the ``cls`` attribute (e.g.
-        ``cls=MyTestWidget``).
 
     A Root Widget
         You can use the language to create your entire user interface.
@@ -48,6 +45,10 @@ The language consists of several constructs that you can use:
     The deprecated ``[Name@Base]:`` template syntax (introduced in 1.0.5,
     deprecated in 1.7.0) has been removed. Use dynamic classes
     (``<Name@Base>:``) instead.
+
+    The undocumented ``<.name>:`` class-selector rules and ``Widget.cls``
+    have been removed. Use dynamic classes (``<Name@Base>:``) or property
+    bindings instead.
 
 
 Syntax of a kv File
