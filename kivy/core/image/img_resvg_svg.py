@@ -5,6 +5,7 @@ from kivy.core.image import (
     ImageData, ImageLoader, ImageLoaderBase, _apply_min_raster_size,
 )
 from kivy.core.svg.svg_resvg import SvgProviderResvg
+from kivy.logger import Logger
 from kivy.resources import resource_find
 
 
@@ -40,8 +41,19 @@ class ImageLoaderResvgSvg(ImageLoaderBase):
         minimum = self._render_size
         if minimum is None:
             minimum = Config.getdefaultint('svg', 'default_size', 512)
+        maximum = Config.getdefaultint('svg', 'max_size', 4096)
+        document_size = provider.get_document_size()
+        uncapped = _apply_min_raster_size(*document_size, minimum, 0)
         width, height = _apply_min_raster_size(
-            *provider.get_document_size(), minimum)
+            *document_size, minimum, maximum)
+        if (width, height) != uncapped:
+            Logger.debug(
+                'ImageResvgSvg: [svg] max_size %d capped the raster size '
+                'from %dx%d to %dx%d (floor %d%s)', maximum,
+                uncapped[0], uncapped[1], width, height, minimum,
+                ', [size=%d]' % self._render_size
+                if self._render_size is not None else ''
+            )
 
         rgba = provider.render(width, height)
         if rgba is None:

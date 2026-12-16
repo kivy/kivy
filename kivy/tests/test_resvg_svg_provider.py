@@ -330,3 +330,51 @@ def test_fallback_font_comes_before_registered_fonts(resvg, monkeypatch):
     assert os.path.exists(svg_resvg._FALLBACK_FONT_FILE)
     assert options['sans_serif_family'] == 'DejaVu Sans'
     assert options['skip_system_fonts'] is True
+
+
+def test_image_loader_clamps_to_max_size(resvg, monkeypatch, tmp_path):
+    from kivy.config import Config
+    from kivy.core.image import ImageLoader, img_resvg_svg
+
+    monkeypatch.setitem(Config['svg'], 'max_size', '256')
+    messages = []
+    monkeypatch.setattr(
+        img_resvg_svg.Logger, 'debug',
+        lambda msg, *args: messages.append(msg % args if args else msg),
+    )
+
+    huge = tmp_path / 'huge.svg'
+    huge.write_text(svg('width="100000" height="50000"'), encoding='utf-8')
+    image = ImageLoader.load(
+        f'@image_provider:resvg_svg({huge.as_posix()})', _lazy=False)
+    assert image.size == (256, 128)
+
+    small = tmp_path / 'small.svg'
+    small.write_text(svg('width="24" height="24"'), encoding='utf-8')
+    image2 = ImageLoader.load(
+        f'@image_provider:resvg_svg[size=512]({small.as_posix()})',
+        _lazy=False)
+    assert image2.size == (256, 256)
+    assert any('max_size' in m for m in messages)
+
+
+def test_image_loader_logs_cap_below_max_size(resvg, monkeypatch, tmp_path):
+    # The floor applies to the shorter side, so a [size=N] smaller than the
+    # cap can still be capped, and that has to be visible in the log too.
+    from kivy.config import Config
+    from kivy.core.image import ImageLoader, img_resvg_svg
+
+    monkeypatch.setitem(Config['svg'], 'max_size', '512')
+    messages = []
+    monkeypatch.setattr(
+        img_resvg_svg.Logger, 'debug',
+        lambda msg, *args: messages.append(msg % args if args else msg),
+    )
+
+    wide = tmp_path / 'wide.svg'
+    wide.write_text(svg('width="72" height="24"'), encoding='utf-8')
+    image = ImageLoader.load(
+        f'@image_provider:resvg_svg[size=2048]({wide.as_posix()})',
+        _lazy=False)
+    assert image.size == (512, 171)
+    assert any('capped' in m for m in messages)
