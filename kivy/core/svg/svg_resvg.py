@@ -23,6 +23,7 @@ from kivy.logger import Logger
 
 _SVG_NAMESPACE = '{http://www.w3.org/2000/svg}'
 _DPI = 96
+_DEFAULT_LANGUAGES = ('en',)
 _LENGTH_UNITS = {
     '': 1,
     'px': 1,
@@ -174,7 +175,8 @@ class SvgProviderResvg(SvgProviderBase):
             # aspect ratio, so use the same fonts as the final render.
             png = svg_to_bytes(
                 svg_string=markup, width=probe_size, height=probe_size, dpi=_DPI,
-                resources_dir=resources_dir, **_font_options())
+                resources_dir=resources_dir, languages=_DEFAULT_LANGUAGES,
+                **_font_options())
             if probe_size != 1:
                 with PngImageFile(BytesIO(png)) as image:
                     probe_width, probe_height = image.size
@@ -237,7 +239,8 @@ class SvgProviderResvg(SvgProviderBase):
         try:
             png = svg_to_bytes(
                 svg_string=markup, width=width, height=height, dpi=_DPI,
-                resources_dir=resources_dir, **_font_options())
+                resources_dir=resources_dir, languages=_DEFAULT_LANGUAGES,
+                **_font_options())
             # resvg generated this PNG within the requested raster bounds.
             # The PNG decoder can open it without Image.open's global limit.
             with PngImageFile(BytesIO(png)) as image:
