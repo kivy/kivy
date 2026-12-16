@@ -318,7 +318,12 @@ def _font_path(name):
 
 
 def _render_text(family=None):
-    attr = '' if family is None else ' font-family="{}"'.format(family)
+    if family is None:
+        attr = ''
+    elif '"' in family:
+        attr = " font-family='{}'".format(family)
+    else:
+        attr = ' font-family="{}"'.format(family)
     svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60">'
            '<text x="5" y="40" font-size="32"{}>Hello</text>'
            '</svg>').format(attr).encode()
@@ -334,7 +339,7 @@ def _render_text(family=None):
 
 @pytest.mark.parametrize('family', [
     None, 'sans-serif', 'serif', tvg.DEFAULT_FONT_NAME,
-    'Font Never Registered'])
+    'Font Never Registered', "'Font Never Registered', monospace"])
 def test_text_draws_with_default_font(family):
     # ThorVG draws text only with registered fonts. The fallback font
     # (DejaVu Sans) is registered at import and stands in for any
@@ -359,6 +364,29 @@ def test_font_load_data_registers_font_by_name():
     del data  # The binding keeps the font data alive.
     pixels = _render_text('Kivy Test Mono')
     assert any(pixels[3::4])
+    assert pixels != _render_text(tvg.DEFAULT_FONT_NAME)
+
+
+@pytest.fixture(scope='module')
+def list_mono_font():
+    with open(_font_path('RobotoMono-Regular.ttf'), 'rb') as f:
+        assert tvg.font_load_data('Kivy List Mono', f.read()) \
+            == tvg.Result.SUCCESS
+    return 'Kivy List Mono'
+
+
+@pytest.mark.parametrize('family', [
+    "'Kivy List Mono', monospace",
+    'Kivy List Mono, sans-serif',
+    '"Kivy List Mono"',
+    "Nope, 'Kivy List Mono'"])
+def test_text_matches_font_family_list(list_mono_font, family):
+    # SVG font-family is a list of optionally quoted names; the first
+    # registered one is used. Needs Kivy's ThorVG patch
+    # tools/thorvg-patches/svg-font-family-list.patch.
+    pixels = _render_text(family)
+    assert any(pixels[3::4])
+    assert pixels == _render_text(list_mono_font)
     assert pixels != _render_text(tvg.DEFAULT_FONT_NAME)
 
 

@@ -47,9 +47,9 @@ device: register the font, by path, to use one.
 .. versionadded:: 3.0.0
 '''
 
+import re
 from abc import ABC, abstractmethod
 from os.path import abspath
-import re
 
 from kivy.logger import Logger
 from kivy.core import core_register_libs, get_provider_modules, make_provider_tuple

@@ -16,8 +16,7 @@ from resvg_py import svg_to_bytes
 from kivy import kivy_data_dir, kivy_options
 from kivy.config import Config
 from kivy.core.svg import (
-    SvgLoader, SvgProviderBase, _apply_current_color,
-    _registered_font_files)
+    SvgLoader, SvgProviderBase, _apply_current_color, _registered_font_files)
 from kivy.logger import Logger
 
 
