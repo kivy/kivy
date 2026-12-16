@@ -1362,6 +1362,9 @@ class Image(EventDispatcher):
             _texture = Cache.get('kv.texture', uid)
             if _texture:
                 self._texture = _texture
+                # drop any loader left from a previous filename
+                self._image = None
+                self._size = _texture.size
                 return
 
         # if image not already in cache then load

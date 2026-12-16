@@ -1155,6 +1155,35 @@ class TestTextureCacheKey:
         assert Cache.get('kv.image', f'{fake_svg_file}|0|0') is not None
         assert Cache.get('kv.texture', f'{fake_svg_file}|0|0') is not None
 
+    def test_remove_from_cache_after_filename_change_to_cached_texture(
+            self, fake_svg_file, tmp_path, kivy_window):
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage, ImageLoader
+
+        other_file = str(tmp_path / 'other.kivysvg')
+        (tmp_path / 'other.kivysvg').write_text('dummy2')
+
+        # fills kv.texture only, so CoreImage reuses the texture directly
+        other_tex = ImageLoader.load(other_file).texture
+        img = CoreImage(fake_svg_file)
+        first_tex = img.texture
+        img.filename = other_file
+        assert img.texture is other_tex
+
+        img.remove_from_cache()
+        assert Cache.get('kv.texture', f'{other_file}|0|0') is None
+        assert Cache.get('kv.texture', f'{fake_svg_file}|0|0') is first_tex
+
+    def test_size_is_set_when_texture_already_cached(
+            self, fake_svg_file, kivy_window):
+        from kivy.core.image import Image as CoreImage, ImageLoader
+
+        texture = ImageLoader.load(fake_svg_file).texture
+        img = CoreImage(fake_svg_file)
+        assert img.texture is texture
+        assert tuple(img.size) == (512, 512)
+        assert (img.width, img.height) == (512, 512)
+
 
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])
