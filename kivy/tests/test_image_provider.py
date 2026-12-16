@@ -1062,6 +1062,63 @@ class TestTextureCacheKey:
         assert reloaded.texture is not sized_tex
         assert reloaded.texture.size == (1024, 1024)
 
+    def test_remove_from_cache_when_texture_already_cached_with_provider(
+            self, fake_svg_file, kivy_window):
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage, ImageLoader
+
+        loader = ImageLoader.load(
+            fake_svg_file, image_provider='fake_sized_a'
+        )
+        assert loader.texture is not None
+        img = CoreImage(fake_svg_file, image_provider='fake_sized_a')
+        assert img._image is None
+
+        img.remove_from_cache()
+        assert Cache.get(
+            'kv.image', f'{fake_svg_file}|0|0|provider=fake_sized_a'
+        ) is None
+        assert Cache.get(
+            'kv.texture', f'{fake_svg_file}|0|0|provider=fake_sized_a'
+        ) is None
+
+    def test_remove_from_cache_on_copied_image_with_provider(
+            self, fake_svg_file, kivy_window):
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage
+
+        a = CoreImage(fake_svg_file, image_provider='fake_sized_a')
+        assert a.texture is not None
+        b = CoreImage(a)
+
+        b.remove_from_cache()
+        assert Cache.get(
+            'kv.image', f'{fake_svg_file}|0|0|provider=fake_sized_a'
+        ) is None
+        assert Cache.get(
+            'kv.texture', f'{fake_svg_file}|0|0|provider=fake_sized_a'
+        ) is None
+
+    def test_remove_from_cache_after_replacing_image(
+            self, fake_svg_file, tmp_path, kivy_window):
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage, ImageLoader
+
+        other_file = str(tmp_path / 'other.kivysvg')
+        (tmp_path / 'other.kivysvg').write_text('dummy2')
+
+        other = CoreImage(other_file)
+        assert other.texture is not None
+        img = CoreImage(fake_svg_file)
+        assert img.texture is not None
+
+        img.image = ImageLoader.load(other_file)
+        img.remove_from_cache()
+        assert Cache.get('kv.image', f'{other_file}|0|0') is None
+        assert Cache.get('kv.texture', f'{other_file}|0|0') is None
+        assert Cache.get('kv.image', f'{fake_svg_file}|0|0') is not None
+        assert Cache.get('kv.texture', f'{fake_svg_file}|0|0') is not None
+
 
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])

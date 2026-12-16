@@ -231,8 +231,9 @@ instructions, load it explicitly via :class:`~kivy.core.image.Image`::
     with widget.canvas:
         Rectangle(texture=tex, pos=self.pos, size=self.size)
 
-The texture is cached (keyed by filename and mipmap flag), so repeated calls
-with the same arguments return the cached result without re-rasterizing.
+The texture is cached (keyed by filename, mipmap flag, and any explicit provider
+or render size), so repeated calls with the same arguments return the cached
+result without re-rasterizing.
 
 Strict mode
 ~~~~~~~~~~~
@@ -474,11 +475,7 @@ class ImageLoaderBase(object):
         self._nocache = kwargs.get('nocache', False)
         self._ext = kwargs.get('ext')
         self._inline = kwargs.get('inline')
-        self._cache_key_suffix = kwargs.get('_cache_key_suffix')
-        if self._cache_key_suffix is None:
-            self._cache_key_suffix = _build_cache_key_suffix(
-                kwargs.get('image_provider'), kwargs.get('render_size')
-            )
+        self._cache_key_suffix = ''
         self.filename = filename
         if self._inline:
             self._data = self.load(kwargs.get('rawdata'))
@@ -1064,7 +1061,8 @@ class Image(EventDispatcher):
     '''
 
     copy_attributes = ('_size', '_filename', '_texture', '_image',
-                       '_mipmap', '_nocache')
+                       '_mipmap', '_nocache', '_image_provider',
+                       '_kv_image_uid')
 
     data_uri_re = re.compile(r'^data:image/([^;,]*)(;[^,]*)?,(.*)$')
 
@@ -1158,10 +1156,10 @@ class Image(EventDispatcher):
                 uid += f'|provider={self._image_provider.lower()}'
         Cache.remove("kv.image", uid)
         tex_fname = self._image.filename if self._image else self.filename
-        suffix = (
-            getattr(self._image, '_cache_key_suffix', '')
-            if self._image else ''
-        )
+        if self._image:
+            suffix = getattr(self._image, '_cache_key_suffix', '')
+        else:
+            suffix = _build_cache_key_suffix(self._image_provider)
         if self._image and getattr(self._image, '_textures', None) is not None:
             for count in range(len(self._image._textures)):
                 Cache.remove(
@@ -1317,6 +1315,7 @@ class Image(EventDispatcher):
 
     def _set_image(self, image):
         self._image = image
+        self._kv_image_uid = None
         if hasattr(image, 'filename'):
             self._filename = image.filename
         if image:
@@ -1347,6 +1346,7 @@ class Image(EventDispatcher):
         if image:
             # we found an image, yeah ! but reset the texture now.
             self.image = image
+            self._kv_image_uid = uid
             # if image.__class__ is core image then it's a texture
             # from atlas or other sources and has no data so skip
             if (image.__class__ != self.__class__ and
@@ -1377,6 +1377,7 @@ class Image(EventDispatcher):
             self._size = image.size
         else:
             self.image = image
+            self._kv_image_uid = uid
             if not self._nocache:
                 Cache.append('kv.image', uid, self.image)
 
