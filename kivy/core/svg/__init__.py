@@ -26,9 +26,6 @@ Install ``kivy[resvg]`` to enable the optional resvg provider. Set
 that list to give resvg priority, or use
 ``@image_provider:resvg_svg(icons/house.svg)`` for an individual image.
 
-The first resvg render that uses system fonts can incur a one-time font
-loading delay. With ``SvgWidget``, that render runs on the main thread.
-
 Fonts
 -----
 
@@ -40,9 +37,12 @@ Lottie provider then use it wherever a document names its family::
 
     register_font('fonts/Roboto-Regular.ttf')  # returns 'Roboto'
 
-The providers differ for fonts that are not registered. ThorVG does not use
-system fonts: it draws any other family in Kivy's bundled DejaVu Sans. resvg
-also searches the system's fonts.
+Both providers draw text only in registered fonts and Kivy's bundled
+DejaVu Sans, the fallback font. Generic families (``serif``,
+``sans-serif``, ``monospace``, ...), text with no family, and families that
+have not been registered draw in DejaVu Sans, on every platform. Fonts
+installed on the system are not used, so text looks the same on every
+device: register the font, by path, to use one.
 
 .. versionadded:: 3.0.0
 '''
