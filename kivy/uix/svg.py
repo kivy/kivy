@@ -232,8 +232,11 @@ class SvgWidget(Widget):
     current_color = ColorProperty([0, 0, 0, 1])
     '''RGB colour injected for the CSS ``currentColor`` keyword at render time.
 
-    Every ``currentColor`` token in the SVG source is replaced with this
-    colour before rasterization.  Changing this property triggers a
+    Each whole ``currentColor`` keyword in the SVG source, in any letter
+    case, is replaced with this colour before rasterization.  Ids and
+    classes that only contain the word (``currentColorFill``) are left
+    untouched; an id or class that is exactly ``currentColor`` is replaced
+    too.  Changing this property triggers a
     re-render at the current raster size.
 
     Per the SVG spec, ``currentColor`` is a pure RGB value - opacity is a
