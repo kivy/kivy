@@ -186,7 +186,15 @@ _THORVG_TARBALL="$THORVG_BUILD_ROOT/thorvg-$THORVG_VERSION.tar.gz"
 
 if [ ! -d "$_THORVG_SRC_DIR" ]; then
   if [ ! -f "$_THORVG_TARBALL" ]; then
-    curl -fsSL \
+    _curl_retry="--retry 5"
+    if [ "$IS_WINDOWS" = "1" ]; then
+      # Plain --retry skips TLS errors, such as schannel failing to reach the
+      # certificate revocation server. Windows only, because it needs curl
+      # 7.71 and the Linux build images may have an older one.
+      _curl_retry="$_curl_retry --retry-all-errors"
+    fi
+    # shellcheck disable=SC2086
+    curl -fsSL $_curl_retry \
       -o "$_THORVG_TARBALL" \
       "https://github.com/thorvg/thorvg/archive/refs/tags/v${THORVG_VERSION}.tar.gz"
   fi

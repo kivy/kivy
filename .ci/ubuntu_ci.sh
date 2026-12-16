@@ -322,5 +322,17 @@ upload_file_to_server() {
   chmod 600 ~/.ssh/id_ed25519
 
   echo -e "Host $ip\n\tStrictHostKeyChecking no\n" >>~/.ssh/config
-  rsync -avh -e "ssh -p 2458" --include="*/" --include="$file_pat" --exclude="*" "$file_path/" "root@$ip:/web/downloads/ci/$server_path"
+
+  # The server sometimes resets the connection, so try more than once.
+  local attempt
+  for attempt in 1 2 3; do
+    if rsync -avh -e "ssh -p 2458" --include="*/" --include="$file_pat" --exclude="*" "$file_path/" "root@$ip:/web/downloads/ci/$server_path"; then
+      return 0
+    fi
+    echo "Upload attempt $attempt of 3 failed" >&2
+    if [ "$attempt" -lt 3 ]; then
+      sleep 20
+    fi
+  done
+  return 1
 }

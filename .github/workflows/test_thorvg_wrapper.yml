@@ -110,7 +110,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p thorvg_build
-          curl -fsSL -o thorvg_build/thorvg.tar.gz \
+          curl -fsSL --retry 5 --retry-all-errors \
+            -o thorvg_build/thorvg.tar.gz \
             "https://github.com/thorvg/thorvg/archive/refs/tags/v${THORVG_VERSION}.tar.gz"
           tar -xzf thorvg_build/thorvg.tar.gz -C thorvg_build
           mv "thorvg_build/thorvg-${THORVG_VERSION}" thorvg_build/src

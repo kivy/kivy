@@ -39,11 +39,11 @@ mkdir ios-kivy-dependencies
 echo "Downloading dependencies..."
 mkdir ios-kivy-dependencies/download
 pushd ios-kivy-dependencies/download
-curl -L $IOS__SDL3__URL -o "${IOS__SDL3__FOLDER}.tar.gz"
-curl -L $IOS__SDL3_IMAGE__URL -o "${IOS__SDL3_IMAGE__FOLDER}.tar.gz"
-curl -L $IOS__SDL3_MIXER__URL -o "${IOS__SDL3_MIXER__FOLDER}.tar.gz"
-curl -L $IOS__SDL3_TTF__URL -o "${IOS__SDL3_TTF__FOLDER}.tar.gz"
-curl -L $IOS__ANGLE_URL -o "${IOS__ANGLE__FOLDER}.tar.gz"
+curl -fL --retry 5 $IOS__SDL3__URL -o "${IOS__SDL3__FOLDER}.tar.gz"
+curl -fL --retry 5 $IOS__SDL3_IMAGE__URL -o "${IOS__SDL3_IMAGE__FOLDER}.tar.gz"
+curl -fL --retry 5 $IOS__SDL3_MIXER__URL -o "${IOS__SDL3_MIXER__FOLDER}.tar.gz"
+curl -fL --retry 5 $IOS__SDL3_TTF__URL -o "${IOS__SDL3_TTF__FOLDER}.tar.gz"
+curl -fL --retry 5 $IOS__ANGLE_URL -o "${IOS__ANGLE__FOLDER}.tar.gz"
 popd
 
 # Extract the dependencies into build folder
