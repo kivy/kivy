@@ -128,6 +128,24 @@ class WindowSoftinputTest(GraphicUnitTest):
         self.target.y = 150
         self.show_keyboard(100, target=None)
         assert self.drawn_offset() == 0
+
+    def test_android_keyboard_height_cached_when_idle(self):
+        win = self.Window
+        calls = []
+        sys.modules['kivy.mobile'].get_keyboard_height = (
+            lambda: (calls.append(1) or 42.0)
+        )
+        try:
+            win._system_keyboard.target = None
+            win._mobile_kheight = None
+            assert win.keyboard_height == 0.0
+            assert calls == []
+
+            win._on_mobile_keyboard_height(320.0)
+            assert win.keyboard_height == 320.0
+            assert calls == []
+        finally:
+            win._mobile_kheight = None
         assert self.touch_y(170) == pytest.approx(170)
 
     def test_vkeyboard_height_is_already_target_relative(self):

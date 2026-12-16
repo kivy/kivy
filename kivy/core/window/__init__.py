@@ -702,8 +702,10 @@ class WindowBase(EventDispatcher):
     _kanimation = None
     _softinput_offset = 0
     _system_pans_softinput = False
+    _mobile_kheight = None
 
-    def _on_mobile_keyboard_height(self, _height):
+    def _on_mobile_keyboard_height(self, height):
+        self._mobile_kheight = height
         self.trigger_keyboard_height()
 
     def _free_kanimation(self, *largs):
@@ -754,7 +756,14 @@ class WindowBase(EventDispatcher):
         return 0
 
     def _get_kheight(self):
-        if platform in {'android', 'ios'}:
+        if platform == 'android':
+            if self._mobile_kheight is not None:
+                return self._mobile_kheight
+            if not self._system_keyboard.target:
+                return 0.0
+            from kivy.mobile import get_keyboard_height
+            return get_keyboard_height()
+        if platform == 'ios':
             from kivy.mobile import get_keyboard_height
             return get_keyboard_height()
         return self._get_kivy_vkheight()
