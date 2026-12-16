@@ -715,7 +715,9 @@ class TestAndroidPlatform:
             scheduled.append((cb, interval))
             return _FakeEvent()
 
-        monkeypatch.setattr("kivy.clock.Clock.schedule_interval", _fake_schedule_interval)
+        monkeypatch.setattr(
+            "kivy.clock.Clock.schedule_interval", _fake_schedule_interval
+        )
         insets = _default_insets()
         with _fake_jnius(insets) as android:
             seen = []
