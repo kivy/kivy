@@ -13,7 +13,7 @@ download_cache_curl() {
     if [ ! -d $key ]; then
       mkdir "$key"
     fi
-    curl -L "$url" -o "$fname"
+    curl -fL --retry 5 "$url" -o "$fname"
     cp "$fname" "$key"
   else
     cp "$key/$fname" .
