@@ -356,7 +356,7 @@ def test_font_load_data_registers_font_by_name():
     with open(_font_path('RobotoMono-Regular.ttf'), 'rb') as f:
         data = f.read()
     assert tvg.font_load_data('Kivy Test Mono', data) == tvg.Result.SUCCESS
-    del data  # ThorVG keeps its own copy.
+    del data  # The binding keeps the font data alive.
     pixels = _render_text('Kivy Test Mono')
     assert any(pixels[3::4])
     assert pixels != _render_text(tvg.DEFAULT_FONT_NAME)

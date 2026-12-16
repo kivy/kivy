@@ -15,7 +15,7 @@ from resvg_py import svg_to_bytes
 from kivy import kivy_options
 from kivy.config import Config
 from kivy.core.svg import (
-    SvgLoader, SvgProviderBase, _apply_current_color)
+    SvgLoader, SvgProviderBase, _apply_current_color, _registered_font_files)
 from kivy.logger import Logger
 
 
@@ -150,6 +150,7 @@ class SvgProviderResvg(SvgProviderBase):
             png = svg_to_bytes(
                 svg_string=markup, width=probe_size, height=probe_size, dpi=_DPI,
                 resources_dir=resources_dir, skip_system_fonts=probe_size == 1,
+                font_files=list(_registered_font_files()) or None,
                 languages=_DEFAULT_LANGUAGES)
             if probe_size != 1:
                 with PngImageFile(BytesIO(png)) as image:
@@ -213,7 +214,9 @@ class SvgProviderResvg(SvgProviderBase):
         try:
             png = svg_to_bytes(
                 svg_string=markup, width=width, height=height, dpi=_DPI,
-                resources_dir=resources_dir, languages=_DEFAULT_LANGUAGES)
+                resources_dir=resources_dir,
+                font_files=list(_registered_font_files()) or None,
+                languages=_DEFAULT_LANGUAGES)
             # resvg generated this PNG within the requested raster bounds.
             # The PNG decoder can open it without Image.open's global limit.
             with PngImageFile(BytesIO(png)) as image:

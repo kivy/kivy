@@ -29,14 +29,32 @@ that list to give resvg priority, or use
 The first resvg render that uses system fonts can incur a one-time font
 loading delay. With ``SvgWidget``, that render runs on the main thread.
 
+Fonts
+-----
+
+To draw text in a particular typeface, ship the font with the app and
+register it with :func:`register_font`. Both SVG providers and the ThorVG
+Lottie provider then use it wherever a document names its family::
+
+    from kivy.core.svg import register_font
+
+    register_font('fonts/Roboto-Regular.ttf')  # returns 'Roboto'
+
+The providers differ for fonts that are not registered. ThorVG does not use
+system fonts: it draws any other family in Kivy's bundled DejaVu Sans. resvg
+also searches the system's fonts.
+
 .. versionadded:: 3.0.0
 '''
 
-from abc import ABC, abstractmethod
 import re
+from abc import ABC, abstractmethod
+from os.path import abspath
 
 from kivy.logger import Logger
 from kivy.core import core_register_libs, get_provider_modules, make_provider_tuple
+from kivy.core.svg._font_names import read_font_names
+from kivy.resources import resource_find
 from kivy.utils import path_to_str
 
 
@@ -254,6 +272,82 @@ class SvgLoader:
                 )
         Logger.error('SvgLoader: no provider could load in-memory SVG data')
         return None
+
+
+# Registered font files, in registration order. Replaced, never mutated, so
+# a render on another thread always sees a complete tuple.
+_font_files = ()
+_font_families = {}
+
+
+def register_font(filename):
+    '''Register a font file for SVG and Lottie text.
+
+    Text whose ``font-family`` (SVG) or font name (Lottie) names the font
+    draws in it, with every SVG provider and the ThorVG Lottie provider. The
+    font is known by the family name stored in the font file, which is not
+    necessarily its file name.
+
+    :param filename: Path to a TrueType (``.ttf``) or OpenType (``.otf``)
+        font, resolved with :func:`kivy.resources.resource_find`.
+    :returns: The font's family name, the name a document uses for it.
+    :raises IOError: If the file is not found.
+    :raises ValueError: If the file is not a single TrueType or OpenType
+        font. Font collections (``.ttc``) are not supported.
+
+    Registering the same file again does nothing. A font cannot be
+    unregistered.
+
+    ThorVG keeps one font per family name, the first registered, and
+    simulates bold and italic text from it. Register the regular face of a
+    family first. resvg chooses among a family's registered faces by weight
+    and style. Lottie text names a font by its PostScript name (for example
+    ``Roboto-Bold``), which selects that face with ThorVG.
+
+    ThorVG cannot use OpenType fonts with CFF outlines (most ``.otf``
+    files). Such a font is still registered for resvg, and a warning is
+    logged.
+    '''
+    global _font_files
+    filename = path_to_str(filename)
+    path = resource_find(filename)
+    if path is None:
+        raise IOError(f'File {filename} not found')
+    path = abspath(path)
+    if path in _font_families:
+        return _font_families[path]
+    with open(path, 'rb') as f:
+        data = f.read()
+    family, postscript = read_font_names(data)
+    _register_thorvg_font(path, data, family, postscript)
+    _font_families[path] = family
+    _font_files = _font_files + (path,)
+    return family
+
+
+def _register_thorvg_font(path, data, family, postscript):
+    # ThorVG matches an SVG font-family against the family name and a Lottie
+    # font against its PostScript name, so register the data under both.
+    try:
+        from kivy.lib import thorvg
+    except ImportError:
+        return
+    names = [family]
+    if postscript and postscript != family:
+        names.append(postscript)
+    for name in names:
+        result = thorvg.font_load_data(name, data)
+        if result != thorvg.Result.SUCCESS:
+            Logger.warning(
+                f'Svg: ThorVG cannot use the font {path!r} ({result!r}); '
+                f'only resvg draws text in {family!r}')
+            return
+
+
+def _registered_font_files():
+    '''Return the paths of the fonts registered with
+    :func:`register_font`, in registration order.'''
+    return _font_files
 
 
 _svg_providers = get_provider_modules('svg')

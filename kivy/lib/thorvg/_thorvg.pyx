@@ -114,11 +114,17 @@ def font_load(path):
     return _wrap_result(tvg.tvg_font_load(_p))
 
 
+# Font data registered without a copy. ThorVG reads it for the rest of the
+# process (fonts cannot be reliably unloaded), so it is never released.
+cdef list _font_buffers = []
+
+
 def font_load_data(name, data, mimetype='ttf'):
     """Register in-memory font *data* (TrueType) under *name*.
 
-    ThorVG copies *data*, so the caller need not keep it alive. Returns a
-    :class:`Result`.
+    The binding keeps *data* alive, so the caller need not. ThorVG does not
+    copy it: registering the same ``bytes`` object under several names
+    stores it once. Returns a :class:`Result`.
     """
     cdef bytes _n = _to_bytes(name)
     cdef bytes _d = _to_bytes(data)
@@ -126,8 +132,11 @@ def font_load_data(name, data, mimetype='ttf'):
     if not _d:
         # ThorVG treats a NULL/empty buffer as a request to unload *name*.
         return Result.INVALID_ARGUMENT
+    # Keep the buffer whatever the result, in case ThorVG holds on to it.
+    if not any(b is _d for b in _font_buffers):
+        _font_buffers.append(_d)
     return _wrap_result(tvg.tvg_font_load_data(
-        _n, _d, <uint32_t>len(_d), _mt, True))
+        _n, _d, <uint32_t>len(_d), _mt, False))
 
 
 #: Family name of the fallback font for SVG and Lottie text, registered at
