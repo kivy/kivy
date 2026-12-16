@@ -429,9 +429,12 @@ class ParserRule(object):
                 # classical selectors.
 
                 if rule[0] == '.':
-                    crule = ParserSelectorClass(rule[1:])
-                else:
-                    crule = ParserSelectorName(rule)
+                    raise ParserException(
+                        self.ctx, self.line,
+                        'Class selector rules (<.name>:) have been removed. '
+                        'Use dynamic classes (<Name@Base>:) or property '
+                        'bindings instead.')
+                crule = ParserSelectorName(rule)
 
             self.ctx.rules.append((crule, self))
 
@@ -771,12 +774,6 @@ class ParserSelector(object):
 
     def __repr__(self):
         return '<%s key=%s>' % (self.__class__.__name__, self.key)
-
-
-class ParserSelectorClass(ParserSelector):
-
-    def match(self, widget):
-        return self.key in widget.cls
 
 
 class ParserSelectorName(ParserSelector):

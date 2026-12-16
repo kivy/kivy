@@ -22,8 +22,6 @@ class BaseClass(object):
         self.binded_func = {}
         self.id = None
         self.ids = {}
-        self.cls = []
-        self.ids = {}
         self.uid = BaseClass.uid
         BaseClass.uid += 1
 
@@ -509,6 +507,15 @@ class LangTestCase(unittest.TestCase):
             assert rect_b.pos == (20, 0)
         finally:
             Factory.unregister('SyncRequeueWidget')
+
+    def test_class_selector_removed(self):
+        from kivy.lang import ParserException
+
+        Builder = self.import_builder()
+        for kv in ('<.danger>:\n\tobj: 1', '<TLangClass, .danger>:\n\tobj: 1'):
+            with self.assertRaises(ParserException) as ctx:
+                Builder.load_string(kv)
+            self.assertIn('dynamic classes', str(ctx.exception).lower())
 
 
 if __name__ == '__main__':
