@@ -1740,8 +1740,10 @@ class WindowBase(EventDispatcher):
         if smode in {'pan', 'below_target'}:
             # touches must follow the content as update_viewport drew it
             kheight = self._softinput_offset
-        else:
+        elif smode == 'scale':
             kheight = self.keyboard_height
+        else:
+            kheight = 0
         me.scale_for_screen(
             width, height,
             rotation=self.rotation,
