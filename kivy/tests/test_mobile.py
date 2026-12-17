@@ -449,9 +449,15 @@ class TestIosPlatform:
         assert seen == [1041.0, 0.0]
 
     def test_keyboard_subscribers_isolated(self, monkeypatch):
-        # A subscriber raising must not stop later subscribers.
+        # A subscriber raising must not stop later subscribers, and must be
+        # logged with its traceback.
+        from kivy.logger import Logger
         ios = _load("ios")
         monkeypatch.setattr(ios, "_layout_scale", lambda: 3.0)
+        logged = []
+        monkeypatch.setattr(
+            Logger, "exception",
+            lambda msg: logged.append((msg, sys.exc_info()[1])))
         seen = []
 
         def boom(_h):
@@ -461,6 +467,9 @@ class TestIosPlatform:
         ios.subscribe_keyboard_height(seen.append)
         ios._on_keyboard_frame(347.0, is_hide=False)
         assert seen == [1041.0]
+        (message, error), = logged
+        assert "boom" in message
+        assert str(error) == "subscriber error"
 
     # Rects in points; the window is an iPhone 18 Pro Max's unless noted.
     @pytest.mark.parametrize("keyboard, window, expected", [
