@@ -29,7 +29,7 @@ def test_delayed_release_reaches_the_child(kivy_init, kivy_clock_advance, offset
 
     def child_up(instance, touch):
         if instance.collide_point(*touch.pos):
-            releases.append("release")
+            releases.append((touch.pos, touch.opos, touch.ppos))
 
     child.bind(on_touch_up=child_up)
     try:
@@ -41,7 +41,11 @@ def test_delayed_release_reaches_the_child(kivy_init, kivy_clock_advance, offset
         Window.add_widget(overlay)
         touch.touch_up()
         kivy_clock_advance(0.2)
-        assert releases == ["release"]
+        assert len(releases) == 1
+        # A tap must not read as a drag of the parent's offset.
+        pos, opos, ppos = releases[0]
+        assert opos == pos
+        assert ppos == pos
     finally:
         Window.remove_widget(overlay)
         Window.remove_widget(parent)

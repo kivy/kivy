@@ -223,17 +223,19 @@ class DragBehavior(object):
         touch.push()
         for name, value in parent_xy.items():
             setattr(touch, name, value)
-        super(DragBehavior, self).on_touch_up(touch)
-        # don't forget about grab event!
-        for x in touch.grab_list[:]:
-            touch.grab_list.remove(x)
-            x = x()
-            if not x:
-                continue
-            touch.grab_current = x
+        try:
             super(DragBehavior, self).on_touch_up(touch)
-        touch.grab_current = None
-        touch.pop()
+            # don't forget about grab event!
+            for x in touch.grab_list[:]:
+                touch.grab_list.remove(x)
+                x = x()
+                if not x:
+                    continue
+                touch.grab_current = x
+                super(DragBehavior, self).on_touch_up(touch)
+        finally:
+            touch.grab_current = None
+            touch.pop()
 
     def _change_touch_mode(self, *largs):
         if not self._drag_touch:
