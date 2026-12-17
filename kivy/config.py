@@ -384,8 +384,10 @@ Available configuration tokens
         ``[size=N]`` parameter), images whose longest dimension exceeds
         ``max_size`` are scaled down proportionally so that
         ``max(width, height) <= max_size``. This prevents unbounded memory
-        allocations or exceeding GPU texture size limits when loading SVGs
-        with very large declared dimensions.
+        allocations when loading SVGs with very large declared dimensions.
+
+        The default is within the texture size limit of most GPUs. Lower
+        ``max_size`` for devices with a smaller limit.
 
         Set ``max_size`` to ``0`` to disable the cap and rasterize at the full
         requested size.

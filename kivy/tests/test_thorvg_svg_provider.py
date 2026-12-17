@@ -195,9 +195,13 @@ class TestThorvgSvgLoad:
         assert picture.load_data(svg, 'svg') == Result.SUCCESS
         assert ImageLoaderThorvgSvg._resolve_size(picture, 100) == (100, 100)
 
-    def test_resolve_size_clamps_huge_svg_to_max_size(self, thorvg):
+    def test_resolve_size_clamps_huge_svg_to_max_size(
+            self, thorvg, monkeypatch):
+        from kivy.config import Config
         from kivy.core.image.img_thorvg_svg import ImageLoaderThorvgSvg
         from kivy.lib.thorvg import Picture, Result
+
+        monkeypatch.setitem(Config['svg'], 'max_size', '4096')
         svg = (
             b'<svg xmlns="http://www.w3.org/2000/svg" '
             b'width="100000" height="50000"/>'
@@ -209,10 +213,12 @@ class TestThorvgSvgLoad:
 
     def test_resolve_size_clamps_render_size_above_max_with_debug_log(
             self, thorvg, monkeypatch):
+        from kivy.config import Config
         from kivy.core.image import img_thorvg_svg
         from kivy.core.image.img_thorvg_svg import ImageLoaderThorvgSvg
         from kivy.lib.thorvg import Picture, Result
 
+        monkeypatch.setitem(Config['svg'], 'max_size', '4096')
         messages = []
         monkeypatch.setattr(
             img_thorvg_svg.Logger, 'debug',
@@ -233,10 +239,12 @@ class TestThorvgSvgLoad:
         """The floor applies to the shorter side, so a request below
         max_size can still be capped: 72x24 asked for [size=2048] resolves to
         6144x2048 and comes back capped."""
+        from kivy.config import Config
         from kivy.core.image import img_thorvg_svg
         from kivy.core.image.img_thorvg_svg import ImageLoaderThorvgSvg
         from kivy.lib.thorvg import Picture, Result
 
+        monkeypatch.setitem(Config['svg'], 'max_size', '4096')
         messages = []
         monkeypatch.setattr(
             img_thorvg_svg.Logger, 'debug',

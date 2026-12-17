@@ -190,7 +190,9 @@ configuration setting. The result is still capped at ``[svg] max_size``
 (``4096`` by default), so a request that would exceed the cap, either
 because ``size`` is larger or because the aspect ratio pushes the longer
 side past it, is scaled down and a debug message reports the capped size.
-Set ``[svg] max_size`` to ``0`` to remove the cap::
+Set ``[svg] max_size`` to ``0`` to remove the cap.
+
+For example, to rasterize at a minimum of 256 pixels::
 
     @image_provider:thorvg_svg[size=256](icons/house.svg)
     @image_provider:resvg_svg[size=256](icons/house.svg)
