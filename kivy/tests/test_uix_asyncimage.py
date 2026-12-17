@@ -127,6 +127,70 @@ class AsyncImageTestCase(GraphicUnitTest):
         remove(source)
         rmtree(temp_dir)
 
+    def test_local_corrupt_image_dispatches_on_error(self):
+        from kivy.uix.image import AsyncImage
+
+        temp_dir = mkdtemp()
+        try:
+            bad_path = join(temp_dir, 'bad.gif')
+            with open(bad_path, 'wb') as f:
+                f.write(b'not a valid gif')
+
+            event = Event()
+            errors = []
+            loads = []
+            image = AsyncImage()
+            image.bind(
+                on_error=lambda inst, err: (errors.append(err), event.set()),
+                on_load=lambda *args: loads.append(True),
+            )
+            image.source = bad_path
+            self.wait_for_event_or_timeout(event)
+            self.assertTrue(event.is_set(), 'on_error was not dispatched')
+            self.assertEqual(len(errors), 1)
+            self.assertEqual(loads, [])
+        finally:
+            rmtree(temp_dir)
+
+    def test_loader_callback_exception_dispatches_on_error(self):
+        from kivy.loader import Loader
+
+        event = Event()
+        errors = []
+
+        def failing_callback(filename):
+            raise ValueError('bad transparency mask')
+
+        proxy = Loader.image(
+            '__test_bad_callback__.gif',
+            load_callback=failing_callback,
+        )
+        proxy.bind(
+            on_error=lambda inst, error=None: (
+                errors.append(error),
+                event.set(),
+            ),
+        )
+        self.wait_for_event_or_timeout(event)
+        self.assertTrue(event.is_set(), 'on_error was not dispatched')
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], ValueError)
+        self.assertIn('bad transparency mask', str(errors[0]))
+
+    def test_remote_missing_image_dispatches_on_error(self):
+        from kivy.uix.image import AsyncImage
+
+        event = Event()
+        errors = []
+        image = AsyncImage()
+        image.bind(
+            on_error=lambda inst, err: (errors.append(err), event.set()),
+        )
+        image.source = 'http://localhost:8000/does_not_exist_99999.png'
+        self.wait_for_event_or_timeout(event)
+        self.assertTrue(event.is_set(), 'on_error was not dispatched')
+        self.assertEqual(len(errors), 1)
+
 
 if __name__ == '__main__':
     import unittest
