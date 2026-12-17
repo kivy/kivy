@@ -477,6 +477,35 @@ class TestMarkupLabelProvider:
             expected_cls = get_markup_label_class(provider)
             assert label._label.__class__ is expected_cls
 
+    def test_widget_refs_and_anchors_follow_mixed_font_sizes(
+            self, kivy_window, monkeypatch):
+        from kivy.uix.label import Label
+
+        label = Label(
+            markup=True,
+            text=("[ref=large][size=40]Large[/size][/ref] "
+                  "[ref=small][anchor=small]Small[/ref]"),
+            font_size=16,
+        )
+        positions = {}
+        render_text = label._label._render_text
+
+        def record_position(text, x, y):
+            positions[text] = (x, y)
+            render_text(text, x, y)
+
+        monkeypatch.setattr(label._label, "_render_text", record_position)
+        label.texture_update()
+
+        large_box, = label.refs["large"]
+        small_box, = label.refs["small"]
+        assert small_box[:2] == positions["Small"]
+        assert large_box[:2] == positions["Large"]
+        assert small_box[1] > large_box[1]
+        width, height = label._label.get_extents("Small")
+        assert small_box[2:] == (small_box[0] + width, small_box[1] + height)
+        assert label.anchors["small"] == positions["Small"]
+
 
 class TestRegisterProvider:
     """Tests for LabelBase.register_provider() method."""
