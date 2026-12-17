@@ -128,6 +128,7 @@ class WindowSoftinputTest(GraphicUnitTest):
         self.target.y = 150
         self.show_keyboard(100, target=None)
         assert self.drawn_offset() == 0
+        assert self.touch_y(170) == pytest.approx(170)
 
     def test_android_keyboard_height_cached_when_idle(self):
         win = self.Window
@@ -146,7 +147,6 @@ class WindowSoftinputTest(GraphicUnitTest):
             assert calls == []
         finally:
             win._mobile_kheight = None
-        assert self.touch_y(170) == pytest.approx(170)
 
     def test_vkeyboard_height_is_already_target_relative(self):
         win = self.Window

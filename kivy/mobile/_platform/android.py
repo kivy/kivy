@@ -78,9 +78,8 @@ sync when adding bootstrap-coupled features:
 
 Note that the Activity is *pulled* on every access, never cached: Android
 recreates it on configuration changes and after process death, so a stored
-instance both goes stale and pins a JNI reference to a dead Activity.  Because
-nothing is registered or cached, this backend holds no mutable cross-thread
-state beyond the one-time module import.
+instance both goes stale and pins a JNI reference to a dead Activity.  Mutable
+module state is limited to the keyboard-height subscription and poll tracking.
 
 This module is imported automatically by ``kivy.mobile`` when
 ``kivy.utils.platform == 'android'``.  Do not import it directly.
@@ -448,10 +447,11 @@ def get_safe_area() -> dict[str, float]:
 # the first subscription.  Subscribers are notified only when the height
 # changes (including back to 0 on hide).
 #
-# The poll runs on the Kivy/SDL thread, so successive ticks never overlap
-# (each read completes before the next tick), and each UI-thread hop normally
-# returns in well under a millisecond.  Like the iOS notification observer, the
-# subscription persists for the app's lifetime.
+# The poll dispatches a non-blocking ``runOnUiThread`` read from the Kivy/SDL
+# thread (skipping ticks while a read is already in flight) and delivers
+# changes back on the Kivy thread.  For Window's on-demand subscription, polling
+# runs only while a keyboard is active or visible; external subscribers keep
+# polling active for the app's lifetime.
 #
 # Polling (rather than an event-driven Java listener) is a deliberate choice:
 #   * python-for-android reached the same conclusion.  Its ``android`` module
@@ -472,6 +472,7 @@ def get_safe_area() -> dict[str, float]:
 # ---------------------------------------------------------------------------
 
 _kb_subscribers: list = []
+_kb_on_demand: set = set()
 _kb_last: float = 0.0
 _kb_poll_scheduled: bool = False
 _kb_poll_event = None
@@ -479,6 +480,15 @@ _kb_poll_in_flight: bool = False
 _kb_poll_active: bool = False
 _kb_poll_runnable = None
 _kb_caller_thread = None
+
+
+def _kb_poll_needed() -> bool:
+    return (
+        _kb_poll_active
+        or _kb_poll_in_flight
+        or _kb_last != 0.0
+        or len(_kb_subscribers) > len(_kb_on_demand)
+    )
 
 
 def _notify_kb_subscribers(height: float) -> None:
@@ -496,7 +506,7 @@ def _notify_kb_subscribers(height: float) -> None:
                 Logger.exception(
                     "kivy.mobile: keyboard-height subscriber %r raised" % cb
                 )
-    if not _kb_poll_active and _kb_last == 0.0:
+    if not _kb_poll_needed():
         _stop_kb_poll()
 
 
@@ -534,7 +544,7 @@ def set_keyboard_polling_active(active: bool) -> None:
     _kb_poll_active = active
     if active:
         _start_kb_poll()
-    elif _kb_last == 0.0:
+    elif not _kb_poll_needed():
         _stop_kb_poll()
 
 
@@ -548,6 +558,7 @@ def _poll_keyboard(_dt) -> None:
             return
         activity = _activity()
         if activity is None:
+            # Keep last known height if the Activity is temporarily absent.
             return
     except ActivityProviderMissing:
         raise
@@ -582,16 +593,23 @@ def _poll_keyboard(_dt) -> None:
         _kb_poll_in_flight = False
 
 
-def subscribe_keyboard_height(callback) -> None:
+def subscribe_keyboard_height(callback, *, on_demand: bool = False) -> None:
     """Register *callback(height: float)* for keyboard-height changes.
 
     The callback runs on the Kivy main thread, so it is safe to update Kivy
     properties directly.  It is invoked with 0.0 when the keyboard hides.
+    If *on_demand* is True, this subscription alone does not keep the 10 Hz
+    poll running while :func:`set_keyboard_polling_active` is False.
     """
     if callback in _kb_subscribers:
         return
     _kb_subscribers.append(callback)
-    set_keyboard_polling_active(True)
+    if on_demand:
+        _kb_on_demand.add(callback)
+        if _kb_poll_needed():
+            _start_kb_poll()
+    else:
+        _start_kb_poll()
 
 
 # ---------------------------------------------------------------------------

@@ -759,7 +759,9 @@ class WindowBase(EventDispatcher):
         if platform == 'android':
             if self._mobile_kheight is not None:
                 return self._mobile_kheight
-            if not self._system_keyboard.target:
+            if not self._system_keyboard.target and not any(
+                kb.target is not None for kb in self._keyboards.values()
+            ):
                 return 0.0
             from kivy.mobile import get_keyboard_height
             return get_keyboard_height()
@@ -1263,11 +1265,17 @@ class WindowBase(EventDispatcher):
         # next frame so the first value isn't stuck at all-zeros.
         Clock.schedule_once(self._refresh_safe_area, 0)
 
-        if platform == 'ios':
+        if platform in {'ios', 'android'}:
             from kivy.mobile import subscribe_keyboard_height
-            subscribe_keyboard_height(
-                lambda h: self.trigger_keyboard_height()
-            )
+            if platform == 'android':
+                try:
+                    subscribe_keyboard_height(
+                        self._on_mobile_keyboard_height, on_demand=True
+                    )
+                except TypeError:
+                    subscribe_keyboard_height(self._on_mobile_keyboard_height)
+            else:
+                subscribe_keyboard_height(self._on_mobile_keyboard_height)
 
         self.bind(show_cursor=lambda *dt: self._set_cursor_state(dt[1]))
 
@@ -2590,16 +2598,15 @@ class WindowBase(EventDispatcher):
             keyboard = self._system_keyboard
             keyboard.callback = callback
             keyboard.target = target
-            if platform == 'android':
-                try:
-                    from kivy.mobile import subscribe_keyboard_height
-                    from kivy.mobile._platform.android import (
-                        set_keyboard_polling_active,
-                    )
-                    subscribe_keyboard_height(self._on_mobile_keyboard_height)
-                    set_keyboard_polling_active(True)
-                except ImportError:
-                    pass
+
+        if platform == 'android':
+            try:
+                from kivy.mobile._platform.android import (
+                    set_keyboard_polling_active,
+                )
+                set_keyboard_polling_active(True)
+            except ImportError:
+                pass
 
         # use system (hardware) keyboard according to flag
         if self.allow_vkeyboard and self.use_syskeyboard:
@@ -2633,6 +2640,16 @@ class WindowBase(EventDispatcher):
             self.remove_widget(keyboard.widget)
             if key != 'single' and key in self._keyboards:
                 del self._keyboards[key]
+            if platform == 'android' and not any(
+                kb.target is not None for kb in self._keyboards.values()
+            ):
+                try:
+                    from kivy.mobile._platform.android import (
+                        set_keyboard_polling_active,
+                    )
+                    set_keyboard_polling_active(False)
+                except ImportError:
+                    pass
         elif self._system_keyboard.callback:
             # this way will prevent possible recursion.
             callback = self._system_keyboard.callback
