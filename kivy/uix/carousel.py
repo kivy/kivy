@@ -551,7 +551,7 @@ class Carousel(StencilView):
             'mode': 'unknown',
             'time': touch.time_start}
         self._change_touch_mode_ev = Clock.schedule_once(
-            self._change_touch_mode, self.scroll_timeout / 1000.)
+            self._change_touch_mode_from_clock, self.scroll_timeout / 1000.)
         self.touch_mode_change = False
         return True
 
@@ -628,6 +628,22 @@ class Carousel(StencilView):
             touch.grab_current = x
             super(Carousel, self).on_touch_up(touch)
         touch.grab_current = None
+
+    def _change_touch_mode_from_clock(self, *largs):
+        # The Clock runs outside the touch dispatch, when the touch is back in
+        # window coordinates, while on_touch_move calls _change_touch_mode with
+        # the touch already in our parent's coordinates. Only this path has to
+        # convert before the slides see the touch.
+        touch = self._touch
+        if touch is None or self.parent is None:
+            self._change_touch_mode()
+            return
+        touch.push()
+        touch.apply_transform_2d(self.parent.to_widget)
+        try:
+            self._change_touch_mode()
+        finally:
+            touch.pop()
 
     def _change_touch_mode(self, *largs):
         if not self._touch:
