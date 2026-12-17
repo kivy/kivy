@@ -251,6 +251,17 @@ class VectorTestCase(unittest.TestCase):
             v = (6.5, float(st))
             almost(result, Vector.segment_intersection(v1, v2, v3, v))
 
+    def test_inplace_ops_with_sequence(self):
+        v = Vector(1, 2)
+        v += (3, 4)
+        self.assertEqual(v, [4, 6])
+        v -= (1, 2)
+        self.assertEqual(v, [3, 4])
+        v *= (2, 3)
+        self.assertEqual(v, [6, 12])
+        v.__idiv__((2, 3))
+        self.assertEqual(v, [3, 4])
+
 
 if __name__ == '__main__':
     unittest.main()
