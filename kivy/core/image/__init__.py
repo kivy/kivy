@@ -186,7 +186,13 @@ name and the path. Parameters are ``key=value`` pairs separated by commas::
 
 The ``size`` parameter sets the minimum rasterization size in pixels for
 ``thorvg_svg`` and ``resvg_svg``, overriding the ``[svg] default_size``
-configuration setting::
+configuration setting. The result is still capped at ``[svg] max_size``
+(``4096`` by default), so a request that would exceed the cap, either
+because ``size`` is larger or because the aspect ratio pushes the longer
+side past it, is scaled down and a debug message reports the capped size.
+Set ``[svg] max_size`` to ``0`` to remove the cap.
+
+For example, to rasterize at a minimum of 256 pixels::
 
     @image_provider:thorvg_svg[size=256](icons/house.svg)
     @image_provider:resvg_svg[size=256](icons/house.svg)
@@ -1602,15 +1608,28 @@ def load(filename):
     return Image.load(filename)
 
 
-def _apply_min_raster_size(w, h, min_size=512):
-    """Scale up to the minimum raster size while preserving aspect ratio."""
+def _apply_min_raster_size(w, h, min_size=512, max_size=4096):
+    """Clamp raster dimensions to ``[min_size, max_size]`` preserving aspect ratio.
+
+    Applies the ``min_size`` floor first (scaling up if either axis is smaller
+    than ``min_size``), then caps the longest axis at ``max_size`` when
+    ``max_size`` is positive, returning integer dimensions of at least 1.
+    """
     if w <= 0 or h <= 0:
-        return min_size, min_size
-    if w >= min_size and h >= min_size:
-        return int(w), int(h)
-    scale = max(min_size / w, min_size / h)
-    # round(), not int(): min_size / w * w can land just below min_size.
-    return round(w * scale), round(h * scale)
+        w, h = int(min_size), int(min_size)
+    elif w < min_size or h < min_size:
+        scale = max(min_size / w, min_size / h)
+        # round(), not int(): min_size / w * w can land just below min_size.
+        w, h = round(w * scale), round(h * scale)
+    else:
+        w, h = int(w), int(h)
+
+    if max_size is not None and max_size > 0 and max(w, h) > max_size:
+        scale = max_size / max(w, h)
+        w = max(1, min(max_size, round(w * scale)))
+        h = max(1, min(max_size, round(h * scale)))
+
+    return w, h
 
 
 # load image loaders
