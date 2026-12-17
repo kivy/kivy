@@ -203,24 +203,25 @@ class DragBehavior(object):
                 # release has to land where the touch did. Everything the hit
                 # test reads comes along, or a tap looks like a drag of the
                 # parent's offset.
-                ud['parent_xy'] = {
+                parent_xy = {
                     name: getattr(touch, name)
                     for name in ('x', 'y', 'pos', 'px', 'py', 'ox', 'oy',
                                  'dx', 'dy')}
                 super(DragBehavior, self).on_touch_down(touch)
-                Clock.schedule_once(partial(self._do_touch_up, touch), .1)
+                Clock.schedule_once(
+                    partial(self._do_drag_touch_up, touch, parent_xy), .1)
         else:
             if self._drag_touch is not touch:
                 super(DragBehavior, self).on_touch_up(touch)
         return self._get_uid() in touch.ud
 
-    def _do_touch_up(self, touch, *largs):
+    def _do_drag_touch_up(self, touch, parent_xy, *largs):
         # This runs from the Clock, when the touch is back in window
         # coordinates and we may have moved or lost our parent. Put back the
         # position the finger lifted at, all of it: leaving px, ox and pos in
         # window coordinates makes a tap read as a drag of the parent's offset.
         touch.push()
-        for name, value in touch.ud[self._get_uid()]['parent_xy'].items():
+        for name, value in parent_xy.items():
             setattr(touch, name, value)
         super(DragBehavior, self).on_touch_up(touch)
         # don't forget about grab event!
