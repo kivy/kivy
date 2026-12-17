@@ -198,6 +198,15 @@ class DragBehavior(object):
             self._drag_touch = None
             ud = touch.ud[self._get_uid()]
             if ud['mode'] == 'unknown':
+                # Remember where the finger lifted, in our parent's
+                # coordinates, before the press below fires: the delayed
+                # release has to land where the touch did. Everything the hit
+                # test reads comes along, or a tap looks like a drag of the
+                # parent's offset.
+                ud['parent_xy'] = {
+                    name: getattr(touch, name)
+                    for name in ('x', 'y', 'pos', 'px', 'py', 'ox', 'oy',
+                                 'dx', 'dy')}
                 super(DragBehavior, self).on_touch_down(touch)
                 Clock.schedule_once(partial(self._do_touch_up, touch), .1)
         else:
@@ -206,6 +215,13 @@ class DragBehavior(object):
         return self._get_uid() in touch.ud
 
     def _do_touch_up(self, touch, *largs):
+        # This runs from the Clock, when the touch is back in window
+        # coordinates and we may have moved or lost our parent. Put back the
+        # position the finger lifted at, all of it: leaving px, ox and pos in
+        # window coordinates makes a tap read as a drag of the parent's offset.
+        touch.push()
+        for name, value in touch.ud[self._get_uid()]['parent_xy'].items():
+            setattr(touch, name, value)
         super(DragBehavior, self).on_touch_up(touch)
         # don't forget about grab event!
         for x in touch.grab_list[:]:
@@ -216,6 +232,7 @@ class DragBehavior(object):
             touch.grab_current = x
             super(DragBehavior, self).on_touch_up(touch)
         touch.grab_current = None
+        touch.pop()
 
     def _change_touch_mode(self, *largs):
         if not self._drag_touch:
