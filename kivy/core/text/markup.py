@@ -496,21 +496,22 @@ class MarkupLabel(MarkupLabelBase):
                 else:
                     script_pos = (lh - wh) / 1.25
                     psp = pph = 0
+                word_y = y + script_pos
                 if len(word.text):
-                    render_text(word.text, x, y + script_pos)
+                    render_text(word.text, x, word_y)
 
                 # should we record refs ?
                 ref = options['_ref']
                 if ref is not None:
                     if ref not in refs:
                         refs[ref] = []
-                    refs[ref].append((x, y, x + word.lw, y + wh))
+                    refs[ref].append((x, word_y, x + word.lw, word_y + wh))
 
                 # Should we record anchors?
                 anchor = options['_anchor']
                 if anchor is not None:
                     if anchor not in anchors:
-                        anchors[anchor] = (x, y)
+                        anchors[anchor] = (x, word_y)
                 x += word.lw
             y += lh
         return y
