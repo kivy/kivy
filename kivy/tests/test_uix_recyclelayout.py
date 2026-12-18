@@ -28,10 +28,6 @@ def build_rv(params):
     return Builder.load_string(KV.format(**params))
 
 
-def view_map(layout):
-    return {view: idx for view, idx in layout.view_indices.items()}
-
-
 @pytest.mark.parametrize(
     "params, axis", [(VERTICAL, 'width'), (HORIZONTAL, 'height')])
 def test_resize_along_non_layout_axis_keeps_view_mapping(
@@ -42,13 +38,13 @@ def test_resize_along_non_layout_axis_keeps_view_mapping(
     rv = build_rv(params)
     kivy_clock.tick()
     layout = rv.ids.layout
-    before = view_map(layout)
+    before = dict(layout.view_indices)
     assert before
 
     for i in range(4):
         setattr(rv, axis, 300 + 20 * (i + 1))
         kivy_clock.tick()
-        assert view_map(layout) == before
+        assert dict(layout.view_indices) == before
 
 
 @pytest.mark.parametrize(
@@ -62,7 +58,7 @@ def test_grid_resize_along_non_layout_axis_keeps_view_mapping(
     rv = Builder.load_string(grid_kv.format(**dict(params, orientation='lr-tb')))
     kivy_clock.tick()
     layout = rv.ids.layout
-    before = view_map(layout)
+    before = dict(layout.view_indices)
     assert before
 
     for i in range(4):
@@ -71,23 +67,23 @@ def test_grid_resize_along_non_layout_axis_keeps_view_mapping(
         kivy_clock.tick()
         # Grid extent changes schedule another layout pass.
         kivy_clock.tick()
-        assert view_map(layout) == before
+        assert dict(layout.view_indices) == before
         assert all(getattr(view, axis) == size for view in before)
 
 
-def test_invalidate_keeps_view_to_index_assignment(kivy_clock):
+def test_refresh_from_layout_keeps_view_to_index_assignment(kivy_clock):
     '''After the layout is recomputed, each index must get back the view it
     showed before, not the view of the mirrored index.
     '''
     rv = build_rv(VERTICAL)
     kivy_clock.tick()
     layout = rv.ids.layout
-    before = view_map(layout)
+    before = dict(layout.view_indices)
 
     rv.refresh_from_layout()
     kivy_clock.tick()
 
-    assert view_map(layout) == before
+    assert dict(layout.view_indices) == before
 
 
 @pytest.mark.parametrize(
@@ -99,12 +95,12 @@ def test_scroll_then_resize_keeps_visible_views(kivy_clock, params, axis, scroll
     setattr(rv, scroll, .5)
     kivy_clock.tick()
     layout = rv.ids.layout
-    before = view_map(layout)
+    before = dict(layout.view_indices)
     assert before and rv.view_adapter.dirty_views
     for size in (340, 280, 360):
         setattr(rv, axis, size)
         kivy_clock.tick()
-        assert view_map(layout) == before
+        assert dict(layout.view_indices) == before
         assert all(getattr(view, axis) == size for view in before)
 
 
@@ -332,3 +328,92 @@ def test_custom_layout_dirty_and_invalidated_lifecycle(kivy_clock):
     kivy_clock.tick()
     assert 'invalidate' in events
     assert rv.view_adapter.views[7].opacity == .5
+
+
+def index_view_class():
+    from kivy.properties import NumericProperty
+    from kivy.uix.label import Label
+    from kivy.uix.recycleview.views import RecycleDataViewBehavior
+
+    class IndexView(RecycleDataViewBehavior, Label):
+        index = NumericProperty(None, allownone=True)
+
+        def refresh_view_attrs(self, rv, index, data):
+            self.index = index
+            return super().refresh_view_attrs(rv, index, data)
+
+    return IndexView
+
+
+def build_index_rv(params, grid=False):
+    from kivy.lang import Builder
+    kv = KV
+    if grid:
+        kv = kv.replace('RecycleBoxLayout:', 'RecycleGridLayout:\n        cols: 1')
+        params = dict(params, orientation='lr-tb')
+    rv = Builder.load_string(kv.format(**params))
+    rv.viewclass = index_view_class()
+    return rv
+
+
+def assert_index_capture(layout):
+    '''The docs examples store self.index in refresh_view_attrs and use it
+    later; a view that keeps its index must still carry the index it shows.
+    '''
+    assert layout.view_indices
+    for view, index in layout.view_indices.items():
+        assert view.index == index
+
+
+@pytest.mark.parametrize(
+    'params, axis, scroll', [(VERTICAL, 'width', 'scroll_y'),
+                             (HORIZONTAL, 'height', 'scroll_x')])
+def test_index_capture_survives_scroll_then_resize(kivy_clock, params, axis,
+                                                   scroll):
+    rv = build_index_rv(params)
+    kivy_clock.tick()
+    setattr(rv, scroll, .5)
+    kivy_clock.tick()
+    layout = rv.ids.layout
+    assert_index_capture(layout)
+
+    for size in (340, 280):
+        setattr(rv, axis, size)
+        kivy_clock.tick()
+        assert_index_capture(layout)
+
+
+@pytest.mark.parametrize('axis', ['width', 'height'])
+def test_grid_index_capture_survives_scroll_then_resize(kivy_clock, axis):
+    params = VERTICAL if axis == 'width' else HORIZONTAL
+    rv = build_index_rv(params, grid=True)
+    kivy_clock.tick()
+    setattr(rv, 'scroll_y', .5)
+    kivy_clock.tick()
+    layout = rv.ids.layout
+    assert_index_capture(layout)
+
+    for size in (340, 280):
+        setattr(rv, axis, size)
+        kivy_clock.tick()
+        kivy_clock.tick()
+        assert_index_capture(layout)
+
+
+def test_index_capture_survives_data_change_then_resize(kivy_clock):
+    rv = build_index_rv(VERTICAL)
+    kivy_clock.tick()
+    layout = rv.ids.layout
+
+    rv.data.insert(0, {})
+    kivy_clock.tick()
+    assert_index_capture(layout)
+
+    rv.data.pop(0)
+    kivy_clock.tick()
+    assert_index_capture(layout)
+
+    rv.width = 320
+    kivy_clock.tick()
+    assert_index_capture(layout)
+

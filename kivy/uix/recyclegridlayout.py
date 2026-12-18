@@ -140,6 +140,8 @@ class RecycleGridLayout(RecycleLayout, GridLayout):
                 changed and not self._update_rows_cols_sizes(changed)):
             return
 
+        # Only layout information changed. Keep the data/index associations;
+        # compute_sizes_from_data invalidates them when the data changes.
         self.remove_views()
         if not self._init_rows_cols_sizes(n):
             self._cols_pos = None
