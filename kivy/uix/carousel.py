@@ -607,6 +607,16 @@ class Carousel(StencilView):
                 ev = self._change_touch_mode_ev
                 if ev is not None:
                     ev.cancel()
+                # Remember where the finger lifted, in our parent's
+                # coordinates, before the press below fires: the delayed
+                # release has to land where the touch did. Everything the hit
+                # test reads comes along, or a tap looks like a drag of the
+                # parent's offset. A Carousel that moves itself is not covered
+                # here, since the point is relative to our parent.
+                ud['parent_xy'] = {
+                    name: getattr(touch, name)
+                    for name in ('x', 'y', 'pos', 'px', 'py', 'ox', 'oy',
+                                 'dx', 'dy')}
                 super(Carousel, self).on_touch_down(touch)
                 Clock.schedule_once(partial(self._do_touch_up, touch), .1)
             else:
@@ -618,6 +628,14 @@ class Carousel(StencilView):
         return self._get_uid() in touch.ud
 
     def _do_touch_up(self, touch, *largs):
+        # This runs from the Clock, after the parents have already restored
+        # the touch to window coordinates, and by now we may have moved or lost
+        # our parent. Put back the position the finger lifted at, all of it:
+        # leaving px, ox and pos in window coordinates makes a tap read as a
+        # drag of the parent's offset.
+        touch.push()
+        for name, value in touch.ud[self._get_uid()]['parent_xy'].items():
+            setattr(touch, name, value)
         super(Carousel, self).on_touch_up(touch)
         # don't forget about grab event!
         for x in touch.grab_list[:]:
