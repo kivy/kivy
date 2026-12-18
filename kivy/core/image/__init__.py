@@ -426,7 +426,7 @@ class ImageData(object):
                     self.width, self.height, self.fmt,
                     self.source, len(self.mipmaps)))
 
-    def add_mipmap(self, level, width, height, data, rowlength):
+    def add_mipmap(self, level, width, height, data, rowlength=0):
         '''Add a image for a specific mipmap level.
 
         .. versionadded:: 1.0.7
