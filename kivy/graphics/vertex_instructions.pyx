@@ -1176,6 +1176,7 @@ cdef class Ellipse(Rectangle):
         self._points = []
 
         if self.w == 0 or self.h == 0:
+            self.batch.clear_data()
             return
 
 
@@ -1435,6 +1436,7 @@ cdef class RoundedRectangle(Rectangle):
 
         # zero size of the figure
         if self.w == 0 or self.h == 0:
+            self.batch.clear_data()
             return
 
 

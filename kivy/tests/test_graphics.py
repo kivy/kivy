@@ -1018,6 +1018,25 @@ class FBOInstructionTestCase(GraphicUnitTest):
         data = fbo.pixels
         fbo.texture.save('results.png')
 
+    def test_fbo_zero_size_shape(self):
+        from kivy.graphics import (
+            Fbo, ClearColor, ClearBuffers, Color, Ellipse, RoundedRectangle)
+
+        empty = bytes(64 * 64 * 4)
+        for shape_cls in (Ellipse, RoundedRectangle):
+            fbo = Fbo(size=(64, 64))
+            with fbo:
+                ClearColor(0, 0, 0, 0)
+                ClearBuffers()
+                Color(1, 1, 1, 1)
+                shape = shape_cls(pos=(0, 0), size=(64, 64))
+            fbo.draw()
+            self.assertNotEqual(fbo.pixels, empty)
+
+            shape.size = (64, 0)
+            fbo.draw()
+            self.assertEqual(fbo.pixels, empty)
+
 
 class TransformationsTestCase(GraphicUnitTest):
 
