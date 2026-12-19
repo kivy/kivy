@@ -79,7 +79,7 @@ seconds; it happens in the background and only once.
     Avoid GStreamer 1.28.7 (wheels or installer): it can abort the process
     when an HLS or DASH stream stops, and always does after an HLS stream
     fails for want of the MPEG-TS demuxer (``gstreamer-restricted`` not
-    installed). Kivy's extras install 1.28.9, which has the fix, and Kivy
+    installed). Kivy's extras install 1.28.10, which has the fix, and Kivy
     logs a warning when it loads 1.28.7.
 
 Making Python available anywhere
