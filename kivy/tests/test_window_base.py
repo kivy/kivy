@@ -130,6 +130,47 @@ class WindowSoftinputTest(GraphicUnitTest):
         assert self.drawn_offset() == 0
         assert self.touch_y(170) == pytest.approx(170)
 
+    def test_android_keyboard_height_cached_when_idle(self):
+        win = self.Window
+        calls = []
+        sys.modules['kivy.mobile'].get_keyboard_height = (
+            lambda: (calls.append(1) or 42.0)
+        )
+        try:
+            win._system_keyboard.target = None
+            win._mobile_kheight = None
+            assert win.keyboard_height == 0.0
+            assert calls == []
+
+            win._on_mobile_keyboard_height(320.0)
+            assert win.keyboard_height == 320.0
+            assert calls == []
+        finally:
+            win._mobile_kheight = None
+
+    def test_request_and_release_toggle_mobile_polling(self):
+        win = self.Window
+        events = []
+        with mock.patch.object(
+            win, '_set_mobile_keyboard_polling', side_effect=events.append
+        ):
+            # System keyboard with and without callback
+            kb = win.request_keyboard(None, self.target)
+            kb.release()
+            assert events == [True, False]
+
+            events.clear()
+            kb = win.request_keyboard(lambda: None, self.target)
+            kb.release()
+            assert events == [True, False]
+
+            # VKeyboard / dock mode
+            events.clear()
+            with mock.patch.object(win, 'allow_vkeyboard', True):
+                kb = win.request_keyboard(lambda: None, self.target)
+                kb.release()
+                assert events == [True, False]
+
     def test_vkeyboard_height_is_already_target_relative(self):
         win = self.Window
         with mock.patch.object(win, 'allow_vkeyboard', True):
