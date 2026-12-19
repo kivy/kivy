@@ -504,7 +504,28 @@ class TestMarkupLabelProvider:
         assert small_box[1] > large_box[1]
         width, height = label._label.get_extents("Small")
         assert small_box[2:] == (small_box[0] + width, small_box[1] + height)
-        assert label.anchors["small"] == positions["Small"]
+        # An anchor marks the top of its line rather than the rendered position of the word,
+        # so it sits above a word whose font is smaller than the line's.
+        assert label.anchors["small"][0] == positions["Small"][0]
+        assert label.anchors["small"][1] < positions["Small"][1]
+
+    def test_widget_refs_and_anchors_are_not_negative_with_fractional_line_height(
+            self, kivy_window):
+        from kivy.uix.label import Label
+
+        label = Label(
+            markup=True,
+            text="[ref=link]A link[/ref] and [anchor=mark]text",
+            font_size=16,
+            line_height=1.1,
+        )
+        label.texture_update()
+
+        link_box, = label.refs["link"]
+        # The word is not taller than its line, so the box starts at the top of the line,
+        # where the anchor is, instead of a fraction above it.
+        assert link_box[1] == label.anchors["mark"][1]
+        assert link_box[1] >= 0
 
 
 class TestRegisterProvider:

@@ -494,7 +494,9 @@ class MarkupLabel(MarkupLabelBase):
                     pph = wh
                     psp = script_pos
                 else:
-                    script_pos = (lh - wh) / 1.25
+                    # A fractional line_height can make the word slightly taller than the
+                    # truncated line height, which would put the word above the line.
+                    script_pos = max(0, (lh - wh) / 1.25)
                     psp = pph = 0
                 word_y = y + script_pos
                 if len(word.text):
@@ -511,7 +513,9 @@ class MarkupLabel(MarkupLabelBase):
                 anchor = options['_anchor']
                 if anchor is not None:
                     if anchor not in anchors:
-                        anchors[anchor] = (x, word_y)
+                        # An anchor is a position to scroll to, not a box around a word, so it
+                        # stays at the top of its line.
+                        anchors[anchor] = (x, y)
                 x += word.lw
             y += lh
         return y
