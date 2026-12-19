@@ -25,7 +25,7 @@ def runtime_known_issue(version):
     aborts the process (``soup-session.c: message_completed: assertion
     failed``). The error after a missing MPEG-TS demuxer triggers it
     every time. Fixed in 1.28.8 (upstream work item 5296; 1.28.8 has no
-    wheels for regular CPython on Windows, so Kivy pins 1.28.9). Nothing
+    wheels for regular CPython on Windows; Kivy pins 1.28.10). Nothing
     on Kivy's side avoids it: the drain runs in whichever thread sets the
     pipeline's state, and the context it needs is private to the element.
     '''
@@ -33,7 +33,7 @@ def runtime_known_issue(version):
         return (
             'GStreamer 1.28.7 can abort the process when an HLS or DASH '
             'stream stops (always after a missing MPEG-TS demuxer); use '
-            '1.28.9 or newer. See https://gitlab.freedesktop.org/'
+            '1.28.10 or newer. See https://gitlab.freedesktop.org/'
             'gstreamer/gstreamer/-/work_items/5296')
     return None
 
