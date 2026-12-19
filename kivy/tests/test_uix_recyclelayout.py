@@ -365,6 +365,43 @@ def assert_index_capture(layout):
         assert view.index == index
 
 
+def test_swapping_view_adapter_back_refreshes_the_views(kivy_clock):
+    """A view adapter swap is a data change: the views the incoming adapter
+    still holds are marked dirty by remove_views(), so a layout-only pass would
+    count them as in sync and keep showing the attributes they had before.
+    """
+    from kivy.lang import Builder
+    from kivy.uix.recycleview.views import RecycleDataAdapter
+
+    rv = Builder.load_string('''
+RecycleView:
+    viewclass: 'Label'
+    size: 300, 300
+    RecycleBoxLayout:
+        id: layout
+        orientation: 'vertical'
+        size_hint: (1, None)
+        height: self.minimum_height
+        default_size: (None, 30)
+        default_size_hint: (1, None)
+''')
+    rv.data = [{'text': 'old{}'.format(i)} for i in range(20)]
+    kivy_clock.tick()
+    first = rv.view_adapter
+    assert first is not None
+
+    rv.view_adapter = RecycleDataAdapter()
+    kivy_clock.tick()
+    rv.data = [{'text': 'new{}'.format(i)} for i in range(20)]
+    kivy_clock.tick()
+    rv.view_adapter = first
+    kivy_clock.tick()
+
+    texts = [view.text for view in rv.view_adapter.views.values()]
+    assert texts, 'the layout has no views'
+    assert texts[0] == 'new0'
+
+
 @pytest.mark.parametrize(
     'params, axis, scroll', [(VERTICAL, 'width', 'scroll_y'),
                              (HORIZONTAL, 'height', 'scroll_x')])
