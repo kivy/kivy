@@ -297,7 +297,7 @@ class AbstractStore(EventDispatcher):
         return self.get(key)
 
     def __delitem__(self, key):
-        return self.keys()
+        self.delete(key)
 
     def __contains__(self, key):
         return self.exists(key)

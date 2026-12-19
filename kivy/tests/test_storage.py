@@ -10,6 +10,28 @@ import os
 
 
 class StorageTestCase(unittest.TestCase):
+    def test_delitem_persists(self):
+        from tempfile import TemporaryDirectory
+        from kivy.storage.dictstore import DictStore
+        from kivy.storage.jsonstore import JsonStore
+
+        with TemporaryDirectory() as folder:
+            for store_cls in (DictStore, JsonStore):
+                with self.subTest(store=store_cls.__name__):
+                    filename = join(folder, store_cls.__name__)
+                    store = store_cls(filename)
+                    store['first'] = {'name': 'Alice'}
+                    store['second'] = {'name': 'Bob'}
+
+                    del store['first']
+
+                    self.assertNotIn('first', store)
+                    reopened = store_cls(filename)
+                    self.assertNotIn('first', reopened)
+                    self.assertEqual(reopened['second'], {'name': 'Bob'})
+                    with self.assertRaises(KeyError):
+                        del reopened['first']
+
     def test_dict_storage(self):
         from kivy.storage.dictstore import DictStore
         from tempfile import mkstemp
