@@ -1267,15 +1267,9 @@ class WindowBase(EventDispatcher):
 
         if platform in {'ios', 'android'}:
             from kivy.mobile import subscribe_keyboard_height
+            subscribe_keyboard_height(self._on_mobile_keyboard_height)
             if platform == 'android':
-                try:
-                    subscribe_keyboard_height(
-                        self._on_mobile_keyboard_height, on_demand=True
-                    )
-                except TypeError:
-                    subscribe_keyboard_height(self._on_mobile_keyboard_height)
-            else:
-                subscribe_keyboard_height(self._on_mobile_keyboard_height)
+                self._mobile_kheight = 0.0
 
         self.bind(show_cursor=lambda *dt: self._set_cursor_state(dt[1]))
 
@@ -2488,6 +2482,13 @@ class WindowBase(EventDispatcher):
             if keyboard:
                 keyboard.release()
 
+    def _set_mobile_keyboard_polling(self, active):
+        if platform == 'android':
+            from kivy.mobile._platform.android import (
+                set_keyboard_polling_active,
+            )
+            set_keyboard_polling_active(active)
+
     def request_keyboard(
             self, callback, target, input_type='text', keyboard_suggestions=True
     ):
@@ -2599,14 +2600,7 @@ class WindowBase(EventDispatcher):
             keyboard.callback = callback
             keyboard.target = target
 
-        if platform == 'android':
-            try:
-                from kivy.mobile._platform.android import (
-                    set_keyboard_polling_active,
-                )
-                set_keyboard_polling_active(True)
-            except ImportError:
-                pass
+        self._set_mobile_keyboard_polling(True)
 
         # use system (hardware) keyboard according to flag
         if self.allow_vkeyboard and self.use_syskeyboard:
@@ -2640,30 +2634,23 @@ class WindowBase(EventDispatcher):
             self.remove_widget(keyboard.widget)
             if key != 'single' and key in self._keyboards:
                 del self._keyboards[key]
-            if platform == 'android' and not any(
-                kb.target is not None for kb in self._keyboards.values()
-            ):
-                try:
-                    from kivy.mobile._platform.android import (
-                        set_keyboard_polling_active,
-                    )
-                    set_keyboard_polling_active(False)
-                except ImportError:
-                    pass
-        elif self._system_keyboard.callback:
-            # this way will prevent possible recursion.
+            if not any(kb.target is not None for kb in self._keyboards.values()):
+                self._set_mobile_keyboard_polling(False)
+        else:
             callback = self._system_keyboard.callback
-            self._system_keyboard.callback = None
-            callback()
-            if platform == 'android':
-                try:
-                    from kivy.mobile._platform.android import (
-                        set_keyboard_polling_active,
-                    )
-                    set_keyboard_polling_active(False)
-                except ImportError:
-                    pass
-            return True
+            was_active = (
+                callback is not None
+                or self._system_keyboard.target is not None
+            )
+            if callback:
+                # this way will prevent possible recursion.
+                self._system_keyboard.callback = None
+                callback()
+            self._system_keyboard.target = None
+            if was_active:
+                self._set_mobile_keyboard_polling(False)
+            if callback:
+                return True
 
     def grab_mouse(self):
         '''Grab mouse - so won't leave window

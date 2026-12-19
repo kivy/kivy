@@ -703,7 +703,7 @@ class TestAndroidPlatform:
             android._poll_keyboard(0)
             assert seen == [800.0]
 
-    def test_polling_pauses_when_deactivated_and_keyboard_hidden(self, monkeypatch):
+    def test_polling_switches_between_idle_and_active_rates(self, monkeypatch):
         scheduled = []
         cancelled = []
 
@@ -712,7 +712,7 @@ class TestAndroidPlatform:
                 cancelled.append(True)
 
         def _fake_schedule_interval(cb, interval):
-            scheduled.append((cb, interval))
+            scheduled.append(interval)
             return _FakeEvent()
 
         monkeypatch.setattr(
@@ -721,58 +721,32 @@ class TestAndroidPlatform:
         insets = _default_insets()
         with _fake_jnius(insets) as android:
             seen = []
-            android.subscribe_keyboard_height(seen.append, on_demand=True)
-            android.set_keyboard_polling_active(True)
-            assert len(scheduled) == 1
-            assert android._kb_poll_scheduled is True
+            android.subscribe_keyboard_height(seen.append)
+            assert scheduled == [1.0]
 
-            # Keyboard opens -> deactivating keeps poll alive until 0.0.
+            # Active keyboard request switches to 10 Hz.
+            android.set_keyboard_polling_active(True)
+            assert scheduled == [1.0, 0.1]
+            assert len(cancelled) == 1
+
+            # Keyboard opens -> deactivating keeps 10 Hz until 0.0.
             android._poll_keyboard(0)
             assert seen == [800.0]
             android.set_keyboard_polling_active(False)
-            assert android._kb_poll_scheduled is True
-            assert cancelled == []
+            assert android._kb_poll_interval == 0.1
+            assert len(cancelled) == 1
 
-            # Keyboard hides -> poll stops automatically.
+            # Keyboard hides -> drops back to 1 Hz idle poll.
             insets._mapping["ime"] = _FakeInsets(bottom=0)
             android._poll_keyboard(0)
             assert seen == [800.0, 0.0]
-            assert android._kb_poll_scheduled is False
-            assert len(cancelled) == 1
-
-    def test_external_subscriber_keeps_polling_alive(self, monkeypatch):
-        scheduled = []
-
-        class _FakeEvent:
-            def cancel(self):
-                pass
-
-        monkeypatch.setattr(
-            "kivy.clock.Clock.schedule_interval",
-            lambda cb, interval: scheduled.append(cb) or _FakeEvent(),
-        )
-        insets = _default_insets()
-        with _fake_jnius(insets) as android:
-            ext_seen = []
-            win_seen = []
-            android.subscribe_keyboard_height(win_seen.append, on_demand=True)
-            android.subscribe_keyboard_height(ext_seen.append)
-            assert android._kb_poll_scheduled is True
-
-            # Deactivating on-demand polling must not stop the external one.
-            android.set_keyboard_polling_active(False)
-            assert android._kb_poll_scheduled is True
-
-            android._poll_keyboard(0)
-            assert ext_seen == [800.0] and win_seen == [800.0]
-            insets._mapping["ime"] = _FakeInsets(bottom=0)
-            android._poll_keyboard(0)
-            assert ext_seen == [800.0, 0.0]
-            assert android._kb_poll_scheduled is True
+            assert scheduled == [1.0, 0.1, 1.0]
+            assert len(cancelled) == 2
 
     def test_cross_thread_delivery_and_inflight_release(self, monkeypatch):
         import threading
 
+        scheduled = []
         scheduled_once = []
         cancelled = []
 
@@ -782,7 +756,7 @@ class TestAndroidPlatform:
 
         monkeypatch.setattr(
             "kivy.clock.Clock.schedule_interval",
-            lambda cb, interval: _FakeEvent(),
+            lambda cb, interval: scheduled.append(interval) or _FakeEvent(),
         )
         monkeypatch.setattr(
             "kivy.clock.Clock.schedule_once",
@@ -791,8 +765,9 @@ class TestAndroidPlatform:
         insets = _default_insets()
         with _fake_jnius(insets) as android:
             seen = []
-            android.subscribe_keyboard_height(seen.append, on_demand=True)
+            android.subscribe_keyboard_height(seen.append)
             android.set_keyboard_polling_active(True)
+            assert scheduled == [1.0, 0.1]
 
             # Run the posted Runnable on a worker thread (simulating UI thread).
             orig_run = android._activity().runOnUiThread
@@ -808,24 +783,23 @@ class TestAndroidPlatform:
             android._poll_keyboard(0)
             assert android._kb_poll_in_flight is True
             android.set_keyboard_polling_active(False)
-            assert android._kb_poll_scheduled is True
-            assert cancelled == []
+            assert android._kb_poll_interval == 0.1
 
             # Deliver the in-flight 800.0 via Clock.schedule_once callback.
             assert len(scheduled_once) == 1
             scheduled_once.pop(0)(0)
             assert seen == [800.0]
             assert android._kb_poll_in_flight is False
-            assert android._kb_poll_scheduled is True
+            assert android._kb_poll_interval == 0.1
 
-            # Keyboard closes -> next poll delivers 0.0 and stops.
+            # Keyboard closes -> next poll delivers 0.0 and slows to 1 Hz.
             insets._mapping["ime"] = _FakeInsets(bottom=0)
             android._poll_keyboard(0)
             assert len(scheduled_once) == 1
             scheduled_once.pop(0)(0)
             assert seen == [800.0, 0.0]
-            assert android._kb_poll_scheduled is False
-            assert len(cancelled) == 1
+            assert android._kb_poll_interval == 1.0
+            assert scheduled == [1.0, 0.1, 1.0]
 
     def test_poll_skips_when_in_flight_and_reuses_runnable(self):
         insets = _default_insets()

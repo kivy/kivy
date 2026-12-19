@@ -148,6 +148,29 @@ class WindowSoftinputTest(GraphicUnitTest):
         finally:
             win._mobile_kheight = None
 
+    def test_request_and_release_toggle_mobile_polling(self):
+        win = self.Window
+        events = []
+        with mock.patch.object(
+            win, '_set_mobile_keyboard_polling', side_effect=events.append
+        ):
+            # System keyboard with and without callback
+            kb = win.request_keyboard(None, self.target)
+            kb.release()
+            assert events == [True, False]
+
+            events.clear()
+            kb = win.request_keyboard(lambda: None, self.target)
+            kb.release()
+            assert events == [True, False]
+
+            # VKeyboard / dock mode
+            events.clear()
+            with mock.patch.object(win, 'allow_vkeyboard', True):
+                kb = win.request_keyboard(lambda: None, self.target)
+                kb.release()
+                assert events == [True, False]
+
     def test_vkeyboard_height_is_already_target_relative(self):
         win = self.Window
         with mock.patch.object(win, 'allow_vkeyboard', True):
