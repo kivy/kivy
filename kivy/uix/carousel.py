@@ -62,6 +62,7 @@ Kv Example::
 __all__ = ('Carousel', )
 
 from functools import partial
+import weakref
 from kivy.clock import Clock
 from kivy.factory import Factory
 from kivy.animation import Animation
@@ -617,6 +618,12 @@ class Carousel(StencilView):
                     name: getattr(touch, name)
                     for name in ('x', 'y', 'pos', 'px', 'py', 'ox', 'oy',
                                  'dx', 'dy')}
+                # Those values only mean anything in the parent's
+                # coordinates, so remember which parent they belong to: a
+                # press handler that moves us elsewhere, the Window for
+                # instance, makes the restore wrong.
+                ud['parent'] = (weakref.ref(self.parent)
+                                if self.parent is not None else None)
                 super(Carousel, self).on_touch_down(touch)
                 Clock.schedule_once(partial(self._do_touch_up, touch), .1)
             else:
@@ -633,19 +640,37 @@ class Carousel(StencilView):
         # our parent. Put back the position the finger lifted at, all of it:
         # leaving px, ox and pos in window coordinates makes a tap read as a
         # drag of the parent's offset.
+        ud = touch.ud[self._get_uid()]
+        saved = ud.get('parent')
+        saved_parent = saved() if saved is not None else None
         touch.push()
-        for name, value in touch.ud[self._get_uid()]['parent_xy'].items():
-            setattr(touch, name, value)
-        super(Carousel, self).on_touch_up(touch)
-        # don't forget about grab event!
-        for x in touch.grab_list[:]:
-            touch.grab_list.remove(x)
-            x = x()
-            if not x:
-                continue
-            touch.grab_current = x
+        try:
+            if saved is None or self.parent is saved_parent:
+                for name, value in ud['parent_xy'].items():
+                    setattr(touch, name, value)
+            elif self.parent is not None:
+                # We are in a different parent now, so the saved values point
+                # into the wrong coordinate space; convert the touch as it
+                # stands instead, which is what the new parent expects.
+                touch.apply_transform_2d(self.parent.to_widget)
+            else:
+                for name, value in ud['parent_xy'].items():
+                    setattr(touch, name, value)
             super(Carousel, self).on_touch_up(touch)
-        touch.grab_current = None
+            # don't forget about grab event!
+            for x in touch.grab_list[:]:
+                touch.grab_list.remove(x)
+                x = x()
+                if not x:
+                    continue
+                touch.grab_current = x
+                super(Carousel, self).on_touch_up(touch)
+            touch.grab_current = None
+        finally:
+            # The push above is ours to undo: leaving it on the stack keeps
+            # the parent-relative values on the touch for whoever reads it
+            # next, a ScrollView's own delayed release included.
+            touch.pop()
 
     def _change_touch_mode_from_clock(self, *largs):
         # The Clock runs outside the touch dispatch, when the touch is back in

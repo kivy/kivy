@@ -269,6 +269,103 @@ def test_grabbed_tap_releases_after_leaving_the_parent(
         Window.remove_widget(parent)
 
 
+def test_grabbed_tap_leaves_the_touch_in_window_coordinates(
+    kivy_init, kivy_clock_advance
+):
+    from kivy.core.window import Window
+    from kivy.tests.common import UnitTestTouch, advance_frames
+    from kivy.uix.button import Button
+    from kivy.uix.carousel import Carousel
+    from kivy.uix.relativelayout import RelativeLayout
+    from kivy.uix.widget import Widget
+
+    parent = RelativeLayout(pos=(70, 50), size=(180, 150), size_hint=(None, None))
+    carousel = Carousel()
+    button = Button(always_release=False)
+    carousel.add_widget(button)
+    parent.add_widget(carousel)
+    Window.add_widget(parent)
+
+    overlay = Widget()
+    overlay.bind(on_touch_up=lambda *_: True)
+
+    events = []
+    button.bind(on_press=lambda *_: events.append("press"))
+    button.bind(on_release=lambda *_: events.append("release"))
+    try:
+        advance_frames(2)
+        touch = UnitTestTouch(parent.x + 155, parent.y + 125)
+        touch.touch_down()
+        lifted = tuple(touch.pos)
+        Window.add_widget(overlay)
+        touch.touch_up()
+        assert events == ["press"]
+
+        kivy_clock_advance(0.2)
+        assert events == ["press", "release"]
+
+        # The delayed release converts the touch for the slides and then puts
+        # it back: a ScrollView's own delayed touch-up would convert the
+        # shifted point a second time.
+        assert tuple(touch.pos) == lifted
+        assert touch.push_attrs_stack == []
+    finally:
+        Window.remove_widget(overlay)
+        Window.remove_widget(parent)
+
+
+def test_grabbed_tap_releases_after_moving_to_the_window(
+    kivy_init, kivy_clock_advance
+):
+    from kivy.core.window import Window
+    from kivy.tests.common import UnitTestTouch, advance_frames
+    from kivy.uix.button import Button
+    from kivy.uix.carousel import Carousel
+    from kivy.uix.relativelayout import RelativeLayout
+    from kivy.uix.widget import Widget
+
+    parent = RelativeLayout(pos=(70, 50), size=(180, 150), size_hint=(None, None))
+    carousel = Carousel(size_hint=(None, None), size=(180, 150))
+    button = Button(always_release=False)
+    carousel.add_widget(button)
+    parent.add_widget(carousel)
+    Window.add_widget(parent)
+
+    overlay = Widget()
+    overlay.bind(on_touch_up=lambda *_: True)
+
+    events = []
+
+    def pressed(*_):
+        events.append("press")
+        # Bringing a carousel to the front moves it to the Window, at the same
+        # place on screen, so the parent the tap was measured in is gone by
+        # the time the delayed release runs.
+        parent.remove_widget(carousel)
+        carousel.pos = (70, 50)
+        Window.add_widget(carousel)
+
+    button.bind(on_press=pressed)
+    button.bind(on_release=lambda *_: events.append("release"))
+    try:
+        advance_frames(2)
+        # Near the bottom-left corner: measured in the Window's coordinates
+        # the point is inside the carousel, but the saved parent-relative one
+        # is not, so the restore alone loses the release.
+        touch = UnitTestTouch(parent.x + 20, parent.y + 20)
+        touch.touch_down()
+        Window.add_widget(overlay)
+        touch.touch_up()
+        assert events == ["press"]
+
+        kivy_clock_advance(0.2)
+        assert events == ["press", "release"]
+    finally:
+        Window.remove_widget(overlay)
+        if carousel.parent is not None:
+            carousel.parent.remove_widget(carousel)
+        Window.remove_widget(parent)
+
 
 @pytest.mark.parametrize(
     "offset", [(0, 0), (70, 50)], ids=["origin", "offset"]
