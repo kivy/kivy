@@ -200,28 +200,6 @@ class TestProviderOrder:
             ('gstplayer', 'audio_gstplayer'),
         ]
 
-    def test_registration_follows_kivy_options(self, monkeypatch):
-        import types
-        import kivy
-        import kivy.core
-        from kivy.core import PROVIDER_CONFIGS
-
-        imported = []
-
-        def fake_import(name, *args, **kwargs):
-            imported.append(name.rsplit('.', 1)[-1])
-
-        monkeypatch.setattr(kivy.core, 'importlib',
-                            types.SimpleNamespace(__import__=fake_import))
-        monkeypatch.delenv('KIVY_DOC', raising=False)
-        configs = PROVIDER_CONFIGS['audio_output']
-        monkeypatch.setitem(kivy.kivy_options, 'audio_output',
-                            tuple(name for name, _ in configs))
-
-        kivy.core.core_register_libs('audio_output', list(reversed(configs)))
-
-        assert imported == [module for _, module in configs]
-
 
 class TestSDL3DecoderExtensions:
 

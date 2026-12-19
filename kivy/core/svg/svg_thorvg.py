@@ -13,7 +13,8 @@ import math
 import xml.etree.ElementTree as ET
 
 from kivy.logger import Logger
-from kivy.core.svg import SvgProviderBase, SvgLoader
+from kivy.core.svg import (
+    SvgProviderBase, SvgLoader, _apply_current_color)
 
 # Module-level Accessor singleton.  The Accessor is stateless for the
 # ``accessor_generate_id()`` use-case and can be reused across calls - it's
@@ -92,27 +93,6 @@ def _extract_element_ids_accessible(pic):
     return ids
 
 
-def _apply_current_color(svg_bytes, color_tuple):
-    '''Replace every ``currentColor`` token in *svg_bytes* with a hex colour.
-
-    ``currentColor`` is an SVG reserved keyword and will not appear inside
-    element names or IDs, so a plain byte-string replacement is safe.
-
-    Per the SVG 1.1 spec, ``currentColor`` carries only RGB - opacity is
-    expressed separately via ``fill-opacity`` / ``stroke-opacity``.  Only
-    the first three components of *color_tuple* are used.
-
-    :param bytes svg_bytes: Raw SVG source.
-    :param tuple color_tuple: ``(r, g, b[, a])`` floats 0.0-1.0.  The alpha
-        component, if present, is ignored.
-    :returns: Modified SVG bytes.
-    '''
-    r, g, b = color_tuple[:3]
-    hex_color = (f'#{int(r * 255):02x}{int(g * 255):02x}{int(b * 255):02x}'
-                 ).encode('ascii')
-    return svg_bytes.replace(b'currentColor', hex_color)
-
-
 def _svg_parse_dim(s):
     '''Parse *s* as a positive finite float; return ``None`` on failure.
 
@@ -154,8 +134,12 @@ class SvgProviderThorvg(SvgProviderBase):
         both the intrinsic document size and the addressable element IDs via
         :func:`_extract_element_ids_accessible`.
 
-        :returns: ``True`` on success.
+        :returns: ``True`` on success, ``False`` if the file cannot be read
+            or ThorVG cannot parse it, so that :class:`SvgLoader` can try
+            the next provider.
         '''
+        if not _thorvg_available:
+            return False
         try:
             with open(source, 'rb') as fh:
                 data = fh.read()
@@ -163,24 +147,36 @@ class SvgProviderThorvg(SvgProviderBase):
             Logger.error(f'SvgThorvg: cannot read {source!r}: {exc}')
             return False
 
+        probe = self._probe_from_data(data)
+        if probe is None:
+            return False
+
         self._source_path = source
         self._source_data = data
-        self._doc_size, self._element_ids = self._probe_from_data(data)
+        self._doc_size, self._element_ids = probe
         Logger.debug(f'SvgThorvg: loaded {source!r}  size={self._doc_size}')
         return True
 
     def load_data(self, data, mimetype='svg'):
         '''Load an SVG from raw *data* bytes.
 
-        :returns: ``True`` on success.
+        :returns: ``True`` on success, ``False`` if *data* is empty or
+            ThorVG cannot parse it, so that :class:`SvgLoader` can try the
+            next provider.
         '''
+        if not _thorvg_available:
+            return False
         if not data:
             Logger.error('SvgThorvg: load_data() called with empty data')
             return False
 
+        probe = self._probe_from_data(data)
+        if probe is None:
+            return False
+
         self._source_path = None
         self._source_data = data
-        self._doc_size, self._element_ids = self._probe_from_data(data)
+        self._doc_size, self._element_ids = probe
         Logger.debug(
             f'SvgThorvg: loaded in-memory SVG ({len(data)} bytes)'
             f'  size={self._doc_size}'
@@ -197,35 +193,44 @@ class SvgProviderThorvg(SvgProviderBase):
         Falls back to XML dimension parsing when ThorVG returns non-finite
         dimensions (e.g. an SVG with only a ``height`` attribute).
 
-        :returns: ``((w, h), element_ids)`` tuple.
+        Falls back to :func:`_extract_element_ids_xml` when the
+        accessible-mode ID lookup fails.
+
+        :returns: ``((w, h), element_ids)`` tuple, or ``None`` when ThorVG
+            is unavailable or cannot parse *data*.
         '''
         try:
             from kivy.lib import thorvg as tvg
             pic = tvg.Picture()
             pic.set_accessible(True)
-
             result = pic.load_data(data, 'svg', None, False)
-            if result != tvg.Result.SUCCESS:
-                Logger.warning(
-                    f'SvgThorvg: could not probe SVG (result={result})'
-                )
-                return (0.0, 0.0), []
-
-            # --- size ---
-            res, w, h = pic.get_size()
-            if math.isfinite(w) and math.isfinite(h) and w > 0 and h > 0:
-                size = (w, h)
-            else:
-                size = self._probe_size_from_xml(data)
-
-            # --- element IDs ---
-            element_ids = _extract_element_ids_accessible(pic)
-
-            return size, element_ids
-
         except Exception as exc:
-            Logger.warning(f'SvgThorvg: probe failed: {exc}')
-            return (0.0, 0.0), []
+            Logger.debug(f'SvgThorvg: cannot load SVG: {exc}')
+            return None
+        if result != tvg.Result.SUCCESS:
+            Logger.debug(f'SvgThorvg: cannot parse SVG (result={result})')
+            return None
+
+        # --- size ---
+        try:
+            res, w, h = pic.get_size()
+        except Exception as exc:
+            Logger.warning(f'SvgThorvg: Picture.get_size() failed: {exc}')
+            w = h = 0.0
+        if math.isfinite(w) and math.isfinite(h) and w > 0 and h > 0:
+            size = (w, h)
+        else:
+            size = self._probe_size_from_xml(data)
+
+        # --- element IDs ---
+        try:
+            element_ids = _extract_element_ids_accessible(pic)
+        except Exception as exc:
+            Logger.warning(
+                f'SvgThorvg: accessible ID lookup failed, using XML: {exc}')
+            element_ids = _extract_element_ids_xml(data)
+
+        return size, element_ids
 
     def _probe_size_from_xml(self, data):
         '''Parse width/height/viewBox directly from the SVG XML.'''
@@ -279,8 +284,9 @@ class SvgProviderThorvg(SvgProviderBase):
 
         :param int width: Output width in pixels (must be > 0).
         :param int height: Output height in pixels (must be > 0).
-        :param current_color: If set, every ``currentColor`` token in the SVG
-            source is replaced with this colour before loading into ThorVG.
+        :param current_color: If set, ``currentColor`` keywords in the SVG
+            source are replaced with this colour before loading into ThorVG,
+            as described in :meth:`SvgProviderBase.render`.
         :param element_overrides: Per-element visibility/opacity dict.
         :returns: A :class:`kivy.lib.thorvg.SwCanvas` exposing ``width *
             height * 4`` RGBA bytes via the Python buffer protocol, or
@@ -375,5 +381,15 @@ class SvgProviderThorvg(SvgProviderBase):
         return canvas
 
 
-# Self-register when this module is imported.
+try:
+    from kivy.lib import thorvg as _thorvg
+except ImportError:
+    _thorvg_available = False
+    Logger.debug(
+        'SvgThorvg: kivy.lib.thorvg is not available. '
+        'This build of Kivy was compiled without ThorVG support.'
+    )
+else:
+    _thorvg_available = True
+
 SvgLoader.register(SvgProviderThorvg)

@@ -161,7 +161,7 @@ class DragBehavior(object):
             'mode': 'unknown',
             'dx': 0,
             'dy': 0}
-        Clock.schedule_once(self._change_touch_mode,
+        Clock.schedule_once(self._change_drag_touch_mode,
                             self.drag_timeout / 1000.)
         return True
 
@@ -198,26 +198,52 @@ class DragBehavior(object):
             self._drag_touch = None
             ud = touch.ud[self._get_uid()]
             if ud['mode'] == 'unknown':
+                # Remember where the finger lifted, in our parent's
+                # coordinates, in case we have no parent by the time the
+                # delayed release runs. Everything the hit test reads comes
+                # along, or a tap looks like a drag of the parent's offset.
+                parent_xy = {
+                    name: getattr(touch, name)
+                    for name in ('x', 'y', 'pos', 'px', 'py', 'ox', 'oy',
+                                 'dx', 'dy')}
                 super(DragBehavior, self).on_touch_down(touch)
-                Clock.schedule_once(partial(self._do_touch_up, touch), .1)
+                Clock.schedule_once(
+                    partial(self._do_drag_touch_up, touch, parent_xy), .1)
         else:
             if self._drag_touch is not touch:
                 super(DragBehavior, self).on_touch_up(touch)
         return self._get_uid() in touch.ud
 
-    def _do_touch_up(self, touch, *largs):
-        super(DragBehavior, self).on_touch_up(touch)
-        # don't forget about grab event!
-        for x in touch.grab_list[:]:
-            touch.grab_list.remove(x)
-            x = x()
-            if not x:
-                continue
-            touch.grab_current = x
+    def _do_drag_touch_up(self, touch, parent_xy, *largs):
+        # This runs from the Clock, when the touch is back in window
+        # coordinates. Convert it to our current parent, which may not be
+        # the one the finger lifted in. With no parent left, put back the
+        # position saved at the lift, all of it: leaving px, ox and pos in
+        # window coordinates makes a tap read as a drag of the parent's offset.
+        touch.push()
+        if self.parent is not None:
+            touch.apply_transform_2d(self.parent.to_widget)
+        else:
+            for name, value in parent_xy.items():
+                setattr(touch, name, value)
+        try:
             super(DragBehavior, self).on_touch_up(touch)
-        touch.grab_current = None
+            # don't forget about grab event!
+            for x in touch.grab_list[:]:
+                touch.grab_list.remove(x)
+                x = x()
+                if not x:
+                    continue
+                touch.grab_current = x
+                super(DragBehavior, self).on_touch_up(touch)
+        finally:
+            touch.grab_current = None
+            touch.pop()
 
-    def _change_touch_mode(self, *largs):
+    def _change_drag_touch_mode(self, *largs):
+        # Not _change_touch_mode: Carousel and ScrollView schedule a method of
+        # that name for their own touch, and in a class mixed with either of
+        # them it must still reach theirs.
         if not self._drag_touch:
             return
         uid = self._get_uid()
@@ -227,6 +253,9 @@ class DragBehavior(object):
             return
         touch.ungrab(self)
         self._drag_touch = None
+        if self.parent is None:
+            # removed while pressed, there is nothing left to touch
+            return
         touch.push()
         touch.apply_transform_2d(self.parent.to_widget)
         super(DragBehavior, self).on_touch_down(touch)

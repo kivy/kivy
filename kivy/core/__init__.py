@@ -83,6 +83,7 @@ PROVIDER_CONFIGS = {
         ('sdl3', 'img_sdl3'),
         ('pil', 'img_pil'),
         ('thorvg_svg', 'img_thorvg_svg'),
+        ('resvg_svg', 'img_resvg_svg'),
     ],
     'camera': [
         ('opencv', 'camera_opencv'),
@@ -112,6 +113,7 @@ PROVIDER_CONFIGS = {
     ],
     'svg': [
         ('thorvg', 'svg_thorvg'),
+        ('resvg', 'svg_resvg'),
     ],
 }
 

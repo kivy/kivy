@@ -11,11 +11,35 @@ directly, so a failing provider can't fall back to another one.
 Needs an audio device. A provider that can't play here is skipped with
 the reason; ``KIVY_TEST_AUDIO=0`` skips the whole file.
 
+Each provider plays one format (``GATE_FORMATS``), plus the format cases
+in ``_GATE_EXTRA`` and ``_ERROR_REQUIRED``, which check Kivy logic of
+their own. ``KIVY_TEST_AUDIO_FORMATS=all`` plays every format, as CI does
+when a change touches the audio providers or their dependencies; see
+``kivy/tests/audio_common.py``.
+
 How long a sound takes to start, and how late its end is reported, depend
-on the provider and the platform. The tests only assume both are under
-``LATE_END`` (1 s); a provider or device that needs more gets a
+on the provider and the platform. The tests wait up to ``LATE_END`` (1 s)
+for either; a provider or device that needs more gets a
 ``_KNOWN_FAILURES`` entry saying so.
+
+The ``test_timing_*`` tests check how fast a provider is: the end reported
+within ``LATE_END``, a seek while playing landing within 0.15 s, a paused
+position steady within 0.05 s. They run only with
+``KIVY_TEST_AUDIO_TIMING=1``; the other tests check the same behavior
+without a time limit a busy machine could miss.
+
+Waits for a condition (a load, a start, an end) are longer under CI, and
+``KIVY_TEST_AUDIO_REQUIRE`` turns a provider's skips into failures; see
+``kivy/tests/audio_common.py``.
 ``test_audio_contracts.py`` checks the same rules without a device.
+
+What CI doesn't check: runners have no audio device, so sdl3 plays to
+SDL's dummy driver, and the ``test_timing_*`` tests are skipped: there
+they would time the runner, not the provider. ``mediafoundation`` can't
+open a file without a device, so its tests here skip; ``android`` and
+``avplayer`` on devices run only as fakes (``test_audio_android.py``,
+``test_audio_avplayer.py``). For a change to a provider, run this file with
+``KIVY_TEST_AUDIO_TIMING=1`` on a machine with an audio device.
 
 Files in ``audio_fixtures/``, each in every format of ``EXTENSIONS``:
 
@@ -34,6 +58,9 @@ import pytest
 if os.environ.get('KIVY_TEST_AUDIO') == '0':
     pytest.skip('Audio is not available', allow_module_level=True)
 
+from kivy.tests.audio_common import (
+    audio_timing, formats_wanted, required_providers, skip_or_fail, timeout)
+
 FIXTURES = os.path.join(os.path.dirname(__file__), 'audio_fixtures')
 EXTENSIONS = ('wav', 'flac', 'mp3', 'ogg', 'opus', 'aiff', 'm4a', 'aac', 'caf')
 
@@ -44,6 +71,7 @@ _KNOWN_FAILURES = {
     # No on_eos, pause, SoundLoadError or on_error yet.
     ('avplayer', '*', '*', 'test_play_to_end'),
     ('avplayer', '*', '*', 'test_pause'),
+    ('avplayer', '*', '*', 'test_timing_pause'),
     ('avplayer', '*', '*', 'test_seek_paused'),
     ('avplayer', '*', '*', 'test_notaudio'),
     ('avplayer', '*', '*', 'test_source_notaudio'),
@@ -75,12 +103,28 @@ _ERROR_REQUIRED = {
     ('mediafoundation', 'win', 'm4a'),
 }
 
+# Unless KIVY_TEST_AUDIO_FORMATS says otherwise, each test plays the first
+# of these a provider claims. Every provider plays mp3, through a decoder
+# plugin (the path of the GStreamer deadlock, see test_unload_cycles).
+GATE_FORMATS = ('mp3', 'wav')
+
+# Format cases that check Kivy logic of their own, run besides the gate
+# format: (provider, platform, ext, test), as in _KNOWN_FAILURES. The
+# damaged files in _ERROR_REQUIRED also run test_damaged.
+_GATE_EXTRA = {
+    # Raw ADTS has no duration field; providers estimate the length.
+    ('*', '*', 'aac', 'test_load'),
+}
+
 LENGTH = 1.0
 # The end may come this much before LENGTH after play(), or this much
 # after it (start and end timing depend on the provider; see the module
 # docstring).
 EARLY_END = 0.3
 LATE_END = 1.0
+# After a restart, the position may be ahead of the time since play() by
+# this much (audio the provider has already buffered).
+RESTART_AHEAD = 0.18
 VOLUME = 0.1
 
 
@@ -88,6 +132,20 @@ def _matches(entries, key):
     return any(
         all(want in ('*', got) for want, got in zip(entry, key))
         for entry in entries)
+
+
+def _selected(key, claimed):
+    '''Whether the case ``key`` (provider, platform, ext, test) runs.'''
+    wanted = formats_wanted()
+    name, platform, ext, test = key
+    if wanted == 'all':
+        return True
+    if wanted:
+        return ext in wanted
+    gate = next((e for e in GATE_FORMATS + EXTENSIONS if e in claimed), None)
+    return (ext == gate or _matches(_GATE_EXTRA, key)
+            or test == 'test_damaged'
+            and _matches(_ERROR_REQUIRED, (name, platform, ext)))
 
 
 def pytest_generate_tests(metafunc):
@@ -98,11 +156,11 @@ def pytest_generate_tests(metafunc):
     cases = []
     for provider in SoundLoader._classes:
         name = provider._provider_name
-        claimed = provider.extensions()
-        for ext in EXTENSIONS:
-            if ext not in claimed:
-                continue
+        claimed = [ext for ext in EXTENSIONS if ext in provider.extensions()]
+        for ext in claimed:
             key = (name, platform, ext, metafunc.function.__name__)
+            if not _selected(key, claimed):
+                continue
             marks = []
             if _matches(_KNOWN_CRASHES, key):
                 marks.append(pytest.mark.xfail(
@@ -142,8 +200,8 @@ def _pump(clock):
     _sleep(0.01)
 
 
-def _wait_for(clock, condition, timeout):
-    deadline = time.monotonic() + timeout
+def _wait_for(clock, condition, seconds):
+    deadline = time.monotonic() + timeout(seconds)
     while not condition():
         if time.monotonic() > deadline:
             return False
@@ -209,15 +267,16 @@ class _Harness:
         sound.volume = VOLUME
         return sound, _Events(sound)
 
-    def wait(self, seconds, each=None):
+    def wait(self, seconds):
+        '''A fixed wait, the same under CI: for checking that something
+        does not happen.'''
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             _pump(self.clock)
-            if each is not None:
-                each()
 
-    def wait_for(self, condition, timeout):
-        return _wait_for(self.clock, condition, timeout)
+    def wait_for(self, condition, seconds):
+        '''Waits for ``condition``, up to ``seconds`` (longer under CI).'''
+        return _wait_for(self.clock, condition, seconds)
 
     def close(self):
         for sound in self.sounds:
@@ -228,9 +287,12 @@ class _Harness:
 def audio(provider, ext, kivy_clock):
     name = provider._provider_name
     if name not in _cannot_play:
-        _cannot_play[name] = _why_cannot_play(provider, kivy_clock)
+        # Once more before deciding: a stall during the probe shouldn't
+        # skip every test of the provider.
+        _cannot_play[name] = (_why_cannot_play(provider, kivy_clock)
+                              and _why_cannot_play(provider, kivy_clock))
     if _cannot_play[name]:
-        pytest.skip('%s: %s' % (name, _cannot_play[name]))
+        skip_or_fail(name, '%s: %s' % (name, _cannot_play[name]))
     harness = _Harness(provider, ext, kivy_clock)
     try:
         yield harness
@@ -242,27 +304,67 @@ def _play_to_end(audio, sound):
     return audio.wait_for(lambda: sound.state == 'stop', LENGTH + LATE_END)
 
 
-def test_load(audio):
-    sound, events = audio.load()
-    assert isinstance(sound, audio.provider)
+def _assert_restarted(sound, restarted):
+    # A busy runner can stall the test well past a short wait while the
+    # sound plays on, so compare with the time that actually passed. A
+    # sound that kept its old position (about 0.5 s) is still caught.
+    pos = sound.get_pos()
+    assert pos < time.monotonic() - restarted + RESTART_AHEAD
+
+
+def test_required_providers_are_registered():
+    from kivy.core.audio_output import SoundLoader
+    registered = {provider._provider_name
+                  for provider in SoundLoader._classes}
+    assert required_providers() <= registered, (
+        'KIVY_TEST_AUDIO_REQUIRE names providers that are not registered')
+
+
+def _assert_length(audio, sound):
     # Raw ADTS has no duration field; frameworks estimate it.
     tolerance = 0.1 if audio.ext == 'aac' else 0.05
     assert sound.length == pytest.approx(LENGTH, abs=tolerance)
+
+
+def test_load(audio):
+    sound, events = audio.load()
+    assert isinstance(sound, audio.provider)
+    _assert_length(audio, sound)
     assert sound.state == 'stop'
     assert events == []
 
 
-def test_play_to_end(audio):
+def test_length_and_volume_kept_over_play(audio):
     sound, events = audio.load()
     sound.play()
+    audio.wait(0.2)
+    _assert_length(audio, sound)
+    sound.stop()
+    _assert_length(audio, sound)
+    assert sound.volume == VOLUME
+
+
+def test_play_to_end(audio):
+    sound, events = audio.load()
+    # Timed from before play(), so a stall anywhere only makes the sound
+    # seem longer: an end reported early is still caught.
     started = time.monotonic()
+    sound.play()
     assert sound.state == 'play'
     assert events == ['on_play']
     assert audio.wait_for(lambda: sound.state == 'stop', LENGTH + LATE_END + 1)
-    played = time.monotonic() - started
-    assert LENGTH - EARLY_END < played < LENGTH + LATE_END
+    assert time.monotonic() - started > LENGTH - EARLY_END
     audio.wait(0.2)
     assert events == ['on_play', 'on_eos', 'on_stop']
+
+
+@audio_timing
+def test_timing_end(audio):
+    sound, events = audio.load()
+    sound.play()
+    started = time.monotonic()
+    assert audio.wait_for(lambda: sound.state == 'stop', LENGTH + LATE_END + 1)
+    assert time.monotonic() - started < LENGTH + LATE_END
 
 
 def test_loop(audio):
@@ -270,12 +372,16 @@ def test_loop(audio):
     sound.loop = True
     sound.play()
     positions = []
-    audio.wait(LENGTH + LATE_END + 0.5,
-               each=lambda: positions.append(sound.get_pos()))
+
+    def wrapped():
+        positions.append(sound.get_pos())
+        return any(later < earlier - 0.5
+                   for earlier, later in zip(positions, positions[1:]))
+    assert audio.wait_for(wrapped, LENGTH + LATE_END + 0.5)
+    # A late on_eos for the pass that just ended would arrive now.
+    audio.wait(0.2)
     assert sound.state == 'play'
     assert events == ['on_play']
-    assert any(later < earlier - 0.5
-               for earlier, later in zip(positions, positions[1:]))
     sound.stop()
     assert sound.state == 'stop'
     assert events == ['on_play', 'on_stop']
@@ -292,7 +398,9 @@ def test_pause(audio):
     assert paused_at > 0.15
     audio.wait(0.3)
     assert sound.state == 'pause'
-    assert sound.get_pos() == pytest.approx(paused_at, abs=0.05)
+    # A sound that kept playing would be 0.3 s on; how still a paused
+    # position stays is test_timing_pause's.
+    assert sound.get_pos() == pytest.approx(paused_at, abs=0.15)
     sound.resume()
     assert sound.state == 'play'
     assert audio.wait_for(lambda: sound.get_pos() > paused_at + 0.05,
@@ -302,7 +410,32 @@ def test_pause(audio):
     assert events == ['on_play', 'on_eos', 'on_stop']
 
 
+@audio_timing
+def test_timing_pause(audio):
+    sound, events = audio.load()
+    sound.play()
+    assert audio.wait_for(lambda: sound.get_pos() > 0.2, LATE_END + 0.2)
+    sound.pause()
+    paused_at = sound.get_pos()
+    audio.wait(0.3)
+    assert sound.get_pos() == pytest.approx(paused_at, abs=0.05)
+
+
 def test_seek_playing(audio):
+    # Where the seek lands is test_seek_paused's and test_timing_seek's:
+    # while the sound plays on, a check of the position is a race against
+    # the clock.
+    sound, events = audio.load()
+    sound.play()
+    audio.wait(0.1)
+    sound.seek(0.5)
+    audio.wait(0.15)
+    assert sound.state == 'play'
+    assert events == ['on_play']
+
+
+@audio_timing
+def test_timing_seek(audio):
     sound, events = audio.load()
     sound.play()
     audio.wait(0.1)
@@ -311,8 +444,6 @@ def test_seek_playing(audio):
     # can't reach 0.4 s within this wait.
     audio.wait_for(lambda: abs(sound.get_pos() - 0.5) <= 0.1, 0.15)
     assert sound.get_pos() == pytest.approx(0.5, abs=0.1)
-    assert sound.state == 'play'
-    assert events == ['on_play']
 
 
 def test_seek_paused(audio):
@@ -322,12 +453,24 @@ def test_seek_paused(audio):
     sound.pause()
     assert sound.state == 'pause'
     sound.seek(0.6)
+    # Paused, the position can't move by itself: waiting longer is safe.
     audio.wait_for(lambda: abs(sound.get_pos() - 0.6) <= 0.1, 0.3)
     assert sound.get_pos() == pytest.approx(0.6, abs=0.1)
+    seeked = sound.get_pos()
     sound.resume()
     audio.wait(0.05)
-    assert sound.get_pos() > 0.55
-    assert events == ['on_play']
+    # Plays on from the seek, never from where it paused (about 0.2 s).
+    positions = []
+
+    def moved_on():
+        if sound.state != 'play':
+            return True
+        positions.append(sound.get_pos())
+        return positions[-1] > seeked + 0.1
+    assert audio.wait_for(moved_on, LATE_END)
+    assert all(pos > seeked - 0.05 for pos in positions)
+    # A stall after resume() can let it play to its end.
+    assert events in (['on_play'], ['on_play', 'on_eos', 'on_stop'])
 
 
 def test_volume_pitch(audio):
@@ -365,11 +508,12 @@ def test_restart(audio):
     sound, events = audio.load()
     sound.play()
     audio.wait(0.5)
+    restarted = time.monotonic()
     sound.play()
     assert sound.state == 'play'
     assert events == ['on_play', 'on_stop', 'on_play']
     audio.wait(0.02)
-    assert sound.get_pos() < 0.2
+    _assert_restarted(sound, restarted)
 
 
 def test_restart_from_pause(audio):
@@ -378,11 +522,12 @@ def test_restart_from_pause(audio):
     audio.wait(0.5)
     sound.pause()
     assert sound.state == 'pause'
+    restarted = time.monotonic()
     sound.play()
     assert sound.state == 'play'
     assert events == ['on_play', 'on_stop', 'on_play']
     audio.wait(0.02)
-    assert sound.get_pos() < 0.2
+    _assert_restarted(sound, restarted)
 
 
 def test_stop_when_stopped(audio):
@@ -437,7 +582,28 @@ def test_source_change_playing(audio, tmp_path):
     assert events == ['on_play', 'on_stop']
 
 
+def _skip_gstreamer_deadlock(audio):
+    '''GStreamer before 1.28.10 can deadlock while a pipeline starts: its
+    urisourcebin sets up parsebin on typefind's streaming thread while the
+    pipeline goes from READY to PAUSED, and each thread waits for a lock the
+    other holds (GStreamer issue 4472, fixed in 1.28.10). On Windows CI
+    runners, with the 1.28.9 wheels, it hangs a gstplayer load now and then,
+    and the 50 loads per format of test_unload_cycles hit it most; the hung
+    pipeline can make the next loads fail too. Kivy pins 1.28.10 on Windows,
+    so this only skips the test with an older GStreamer.
+    '''
+    module = sys.modules[audio.provider.__module__]
+    if (module.__name__.endswith('.audio_gstplayer')
+            and sys.platform == 'win32'
+            and tuple(module._version[:3]) < (1, 28, 10)):
+        pytest.skip(
+            'GStreamer %s can deadlock starting a pipeline (fixed in '
+            '1.28.10): https://gitlab.freedesktop.org/gstreamer/gstreamer'
+            '/-/issues/4472' % '.'.join(map(str, module._version[:3])))
+
+
 def test_unload_cycles(audio):
+    _skip_gstreamer_deadlock(audio)
     recorded = []
     for _ in range(50):
         sound = audio.provider(source=audio.path())

@@ -10,17 +10,19 @@ Rasterization size
 ------------------
 
 SVG is a vector format with no fixed pixel size.  The rasterization size is
-the SVG's native size when available, scaled up if the longest axis is
+the SVG's native size when available, scaled up if either axis is
 shorter than the floor value.  The floor defaults to ``[svg] default_size``
 and can be overridden per image via the URI ``size`` parameter::
 
     Image(source='@image_provider:thorvg_svg[size=256](icons/house.svg)')
 
-The minimum floor is read from the ``[svg]`` section of the Kivy configuration::
+The minimum floor and maximum cap are read from the ``[svg]`` section of the
+Kivy configuration::
 
     # ~/.kivy/config.ini
     [svg]
     default_size = 512
+    max_size = 4096
 
 It can also be set programmatically before any SVG is loaded::
 
@@ -47,8 +49,8 @@ via :class:`~kivy.core.image.Image` and pass its texture::
     with widget.canvas:
         Rectangle(texture=tex, pos=self.pos, size=self.size)
 
-The texture is cached keyed by filename and mipmap flag, so subsequent calls
-with the same arguments are cheap.
+The texture is cached keyed by filename, mipmap flag, and any explicit provider
+or render size, so subsequent calls with the same arguments are cheap.
 
 For :class:`~kivy.uix.image.Image` widgets, use the standard ``mipmap``
 property directly::
@@ -76,43 +78,26 @@ try:
 except ImportError:
     _thorvg_available = False
 
-from kivy.logger import Logger
 from kivy.resources import resource_find
 from kivy.core.image import ImageLoaderBase, ImageData, ImageLoader
+from kivy.core.image import _apply_min_raster_size as _apply_min_raster_size
 from kivy.config import Config
+from kivy.logger import Logger
 
-def _apply_min_raster_size(w, h, min_size=512):
-    """Return *(w', h')* with no dimension below *min_size*, aspect ratio preserved.
-
-    If both dimensions already meet *min_size* the values are returned
-    unchanged (cast to ``int``).  If either dimension is zero or negative,
-    ``(min_size, min_size)`` is returned.
-    """
-    if w <= 0 or h <= 0:
-        return min_size, min_size
-    if w >= min_size and h >= min_size:
-        return int(w), int(h)
-    scale = max(min_size / w, min_size / h)
-    return int(w * scale), int(h * scale)
-
-def _render_svg_to_rgba(canvas, picture, width, height, source=None):
+def _render_svg_to_rgba(canvas, picture, width, height):
     """Rasterize the loaded *picture* to RGBA bytes at (*width*, *height*).
 
-    Returns ``(w, h, bytes)`` on success, or ``None`` if any ThorVG step
-    fails (after logging a warning).
+    Returns ``(w, h, bytes)`` on success.
+
+    :raises ValueError: if any ThorVG step fails.
     """
-    label = f' <{source}>' if source else ''
     result = canvas.set_target(width, height)
     if result != Result.SUCCESS:
-        Logger.warning(
-            f'Image: ThorvgSvg SwCanvas.set_target failed{label}: {result}')
-        return None
+        raise ValueError(f'SwCanvas.set_target failed: {result}')
 
     result = picture.set_size(float(width), float(height))
     if result != Result.SUCCESS:
-        Logger.warning(
-            f'Image: ThorvgSvg Picture.set_size failed{label}: {result}')
-        return None
+        raise ValueError(f'Picture.set_size failed: {result}')
 
     canvas.add(picture)
     for op, args, name in [
@@ -122,9 +107,7 @@ def _render_svg_to_rgba(canvas, picture, width, height, source=None):
     ]:
         result = op(*args)
         if result != Result.SUCCESS:
-            Logger.warning(
-                f'Image: ThorvgSvg canvas.{name} failed{label}: {result}')
-            return None
+            raise ValueError(f'canvas.{name} failed: {result}')
 
     # canvas.buffer_arr exposes the raw RGBA pixel buffer allocated by
     # set_target as a buffer-protocol object.  ThorVG's default ABGR8888
@@ -180,25 +163,12 @@ if _thorvg_available:
             canvas = tvg.SwCanvas()
             picture = tvg.Picture()
             try:
-                try:
-                    result = picture.load(path)
-                except Exception as e:
-                    Logger.warning(
-                        f'Image: ThorvgSvg unable to load <{path}>: {e}')
-                    return []
-
+                result = picture.load(path)
                 if result != Result.SUCCESS:
-                    Logger.warning(
-                        f'Image: ThorvgSvg Picture.load failed <{path}>')
-                    return []
+                    raise ValueError(f'Picture.load failed: {result}')
 
                 w, h = self._resolve_size(picture, render_size)
-
-                rendered = _render_svg_to_rgba(
-                    canvas, picture, w, h, source=path)
-                if rendered is None:
-                    return []
-                w, h, rgba = rendered
+                w, h, rgba = _render_svg_to_rgba(canvas, picture, w, h)
             finally:
                 canvas.destroy()
 
@@ -216,23 +186,12 @@ if _thorvg_available:
             canvas = tvg.SwCanvas()
             picture = tvg.Picture()
             try:
-                try:
-                    result = picture.load_data(data, 'svg', None, True)
-                except Exception as e:
-                    Logger.warning(
-                        f'Image: ThorvgSvg unable to load from memory: {e}')
-                    return []
-
+                result = picture.load_data(data, 'svg', None, True)
                 if result != Result.SUCCESS:
-                    Logger.warning('Image: ThorvgSvg Picture.load_data failed')
-                    return []
+                    raise ValueError(f'Picture.load_data failed: {result}')
 
                 w, h = self._resolve_size(picture, render_size)
-
-                rendered = _render_svg_to_rgba(canvas, picture, w, h)
-                if rendered is None:
-                    return []
-                w, h, rgba = rendered
+                w, h, rgba = _render_svg_to_rgba(canvas, picture, w, h)
             finally:
                 canvas.destroy()
 
@@ -245,10 +204,10 @@ if _thorvg_available:
 
             The *render_size* URI parameter (``[size=N]``) and the global
             ``[svg] default_size`` config value both act as a **minimum floor**:
-            the SVG is scaled up if its longest axis is shorter than the
-            floor value, but a native size that already exceeds the floor is
-            left unchanged.  If no native size is available the floor value
-            is used as a square.
+            the SVG is scaled up if either axis is shorter than the floor value.
+            The result is then capped at ``[svg] max_size`` while preserving
+            the aspect ratio.  If no native size is available the floor value
+            is used as a square (still subject to ``max_size``).
 
             *render_size* (from the URI) overrides ``default_size`` as the
             floor when provided.
@@ -257,10 +216,26 @@ if _thorvg_available:
                 min_size = render_size
             else:
                 min_size = Config.getdefaultint('svg', 'default_size', 512)
+            max_size = Config.getdefaultint('svg', 'max_size', 4096)
 
             result, w, h = picture.get_size()
             if result != Result.SUCCESS or w <= 0 or h <= 0:
-                return min_size, min_size
-            return _apply_min_raster_size(w, h, min_size)
+                w, h = 0, 0
+
+            # Comparing against the floor alone catches every case the cap
+            # changes, not only a requested size above the cap: the floor
+            # applies to the shorter side, so a 72x24 SVG asked for
+            # [size=2048] resolves to 6144x2048 and is capped.
+            uncapped = _apply_min_raster_size(w, h, min_size, 0)
+            size = _apply_min_raster_size(w, h, min_size, max_size)
+            if size != uncapped:
+                Logger.debug(
+                    'ImageThorvgSvg: [svg] max_size %d capped the raster size '
+                    'from %dx%d to %dx%d (floor %d%s)', max_size,
+                    uncapped[0], uncapped[1], size[0], size[1], min_size,
+                    ', [size=%d]' % render_size
+                    if render_size is not None else ''
+                )
+            return size
 
     ImageLoader.register(ImageLoaderThorvgSvg)

@@ -22,7 +22,7 @@ from kivy.logger import Logger
 from kivy.base import EventLoop
 from kivy.clock import Clock
 from kivy.config import Config
-from kivy.core.window import WindowBase
+from kivy.core.window import WindowBase, _textedit_range
 try:
     from kivy.core.window._window_sdl3 import _WindowSDL3Storage
 except ImportError:
@@ -162,6 +162,7 @@ class WindowSDL(WindowBase):
         self._cursor_entered = False
         self._drop_pos = None
         self._win = _WindowSDL3Storage()
+        self._sdl_version = self._win.get_sdl_version()
         super(WindowSDL, self).__init__()
         self.titlebar_widget = None
         self._mouse_x = self._mouse_y = -1
@@ -374,7 +375,10 @@ class WindowSDL(WindowBase):
             Logger.exception('Window: cannot set icon')
 
     def _update_density(self):
+        old_density = self._density
         self._density = self._win.get_window_pixel_density()
+        if self.initialized and self._density != old_density:
+            self._schedule_resize()
 
     def _update_dpi(self):
         if self._is_desktop:
@@ -734,8 +738,14 @@ class WindowSDL(WindowBase):
                 self.dispatch('on_textinput', text)
 
             elif action == 'textedit':
-                text = args[0]
-                self.dispatch('on_textedit', text)
+                text, start, length = args
+                self.textedit_start, self.textedit_length = _textedit_range(
+                    text, start, length, platform, self._sdl_version)
+                try:
+                    self.dispatch('on_textedit', text)
+                finally:
+                    self.textedit_start = None
+                    self.textedit_length = 0
 
             # unhandled event !
             else:

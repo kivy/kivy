@@ -77,6 +77,33 @@ class TestApplyMinRasterSize:
         assert isinstance(w, int)
         assert isinstance(h, int)
 
+    def test_above_max_size_scaled_down_preserving_aspect_ratio(self):
+        assert self.fn(100000, 50000, min_size=512, max_size=4096) == (
+            4096, 2048)
+        assert self.fn(50000, 100000, min_size=512, max_size=4096) == (
+            2048, 4096)
+
+    def test_small_svg_floor_unchanged_with_max_size(self):
+        assert self.fn(24, 24, min_size=512, max_size=4096) == (512, 512)
+
+    def test_min_size_above_max_size_clamped(self):
+        assert self.fn(24, 24, min_size=8192, max_size=4096) == (4096, 4096)
+
+    def test_extreme_aspect_ratio_clamped_to_at_least_one(self):
+        assert self.fn(100000, 1, min_size=512, max_size=4096) == (4096, 1)
+        assert self.fn(1, 100000, min_size=512, max_size=4096) == (1, 4096)
+
+    def test_upscale_past_max_size_clamped(self):
+        assert self.fn(1024, 10, min_size=512, max_size=4096) == (4096, 40)
+
+    def test_zero_dims_clamped_to_max_size(self):
+        assert self.fn(0, 0, min_size=8192, max_size=4096) == (4096, 4096)
+
+    def test_max_size_zero_disables_the_cap(self):
+        assert self.fn(100000, 50000, min_size=512, max_size=0) == (
+            100000, 50000)
+        assert self.fn(24, 24, min_size=512, max_size=0) == (512, 512)
+
 
 # ---------------------------------------------------------------------------
 # Config default
@@ -88,6 +115,10 @@ class TestConfigDefaultSize:
     def test_svg_default_size_is_512(self):
         from kivy.config import Config
         assert Config.getint('svg', 'default_size') == 512
+
+    def test_svg_max_size_is_4096(self):
+        from kivy.config import Config
+        assert Config.getint('svg', 'max_size') == 4096
 
     def test_svg_section_exists(self):
         from kivy.config import Config
@@ -148,6 +179,87 @@ class TestThorvgSvgLoad:
         assert frame.height > 0
         assert frame.fmt == 'rgba'
 
+    @pytest.mark.parametrize('svg', [
+        b'<svg xmlns="http://www.w3.org/2000/svg"/>',
+        b'<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>',
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="30"/>',
+    ])
+    def test_resolve_size_without_size_or_content_uses_floor(
+            self, thorvg, svg):
+        """No viewBox, no full width/height and nothing drawable: ThorVG
+        reports a zero dimension, so the floor size is used as a square
+        instead of a random size."""
+        from kivy.core.image.img_thorvg_svg import ImageLoaderThorvgSvg
+        from kivy.lib.thorvg import Picture, Result
+        picture = Picture()
+        assert picture.load_data(svg, 'svg') == Result.SUCCESS
+        assert ImageLoaderThorvgSvg._resolve_size(picture, 100) == (100, 100)
+
+    def test_resolve_size_clamps_huge_svg_to_max_size(
+            self, thorvg, monkeypatch):
+        from kivy.config import Config
+        from kivy.core.image.img_thorvg_svg import ImageLoaderThorvgSvg
+        from kivy.lib.thorvg import Picture, Result
+
+        monkeypatch.setitem(Config['svg'], 'max_size', '4096')
+        svg = (
+            b'<svg xmlns="http://www.w3.org/2000/svg" '
+            b'width="100000" height="50000"/>'
+        )
+        picture = Picture()
+        assert picture.load_data(svg, 'svg') == Result.SUCCESS
+        assert ImageLoaderThorvgSvg._resolve_size(picture, None) == (
+            4096, 2048)
+
+    def test_resolve_size_clamps_render_size_above_max_with_debug_log(
+            self, thorvg, monkeypatch):
+        from kivy.config import Config
+        from kivy.core.image import img_thorvg_svg
+        from kivy.core.image.img_thorvg_svg import ImageLoaderThorvgSvg
+        from kivy.lib.thorvg import Picture, Result
+
+        monkeypatch.setitem(Config['svg'], 'max_size', '4096')
+        messages = []
+        monkeypatch.setattr(
+            img_thorvg_svg.Logger, 'debug',
+            lambda msg, *args: messages.append(msg % args if args else msg),
+        )
+        svg = (
+            b'<svg xmlns="http://www.w3.org/2000/svg" '
+            b'width="24" height="24"/>'
+        )
+        picture = Picture()
+        assert picture.load_data(svg, 'svg') == Result.SUCCESS
+        assert ImageLoaderThorvgSvg._resolve_size(picture, 8192) == (
+            4096, 4096)
+        assert any('max_size' in m for m in messages)
+
+    def test_resolve_size_logs_when_the_floor_pushes_past_max_size(
+            self, thorvg, monkeypatch):
+        """The floor applies to the shorter side, so a request below
+        max_size can still be capped: 72x24 asked for [size=2048] resolves to
+        6144x2048 and comes back capped."""
+        from kivy.config import Config
+        from kivy.core.image import img_thorvg_svg
+        from kivy.core.image.img_thorvg_svg import ImageLoaderThorvgSvg
+        from kivy.lib.thorvg import Picture, Result
+
+        monkeypatch.setitem(Config['svg'], 'max_size', '4096')
+        messages = []
+        monkeypatch.setattr(
+            img_thorvg_svg.Logger, 'debug',
+            lambda msg, *args: messages.append(msg % args if args else msg),
+        )
+        svg = (
+            b'<svg xmlns="http://www.w3.org/2000/svg" '
+            b'width="72" height="24"/>'
+        )
+        picture = Picture()
+        assert picture.load_data(svg, 'svg') == Result.SUCCESS
+        assert ImageLoaderThorvgSvg._resolve_size(picture, 2048) == (
+            4096, 1365)
+        assert any('capped' in m and 'max_size' in m for m in messages)
+
     def test_default_size_applied_when_svg_is_small(
             self, thorvg, kivy_window):
         """An SVG with tiny native dimensions must be upscaled to default_size."""
@@ -206,6 +318,100 @@ class TestThorvgSvgLoad:
         img2 = CoreImage(uri_large_floor, nocache=True)
         assert img2.texture is not None
         assert max(img2.texture.width, img2.texture.height) == 1024
+
+
+# ThorVG rejects this markup cleanly.  Do not use truncated SVG markup here:
+# ThorVG can crash the process on unterminated documents.
+_NOT_SVG = b'<html/>'
+
+
+@pytest.fixture
+def bad_svg_path(tmp_path):
+    path = tmp_path / 'not_really.svg'
+    path.write_bytes(_NOT_SVG)
+    return str(path)
+
+
+class TestThorvgSvgLoadFailure:
+    """A document ThorVG cannot parse must raise, so that ImageLoader moves
+    on to the next SVG-capable loader instead of accepting empty data."""
+
+    def test_unparseable_file_raises(self, thorvg, bad_svg_path):
+        from kivy.core.image.img_thorvg_svg import ImageLoaderThorvgSvg
+        with pytest.raises(ValueError):
+            ImageLoaderThorvgSvg(bad_svg_path, ext='svg')
+
+    def test_unparseable_data_raises(self, thorvg):
+        from io import BytesIO
+        from kivy.core.image.img_thorvg_svg import ImageLoaderThorvgSvg
+        with pytest.raises(ValueError):
+            ImageLoaderThorvgSvg(
+                '__inline__', ext='svg', inline=True,
+                rawdata=BytesIO(_NOT_SVG))
+
+    def test_imageloader_falls_back_to_next_svg_loader(
+            self, thorvg, bad_svg_path, monkeypatch):
+        from kivy.core.image import ImageLoader, ImageLoaderBase
+        from kivy.core.image.img_thorvg_svg import ImageLoaderThorvgSvg
+
+        class FallbackSvgLoader(ImageLoaderBase):
+            _provider_name = 'fallback_svg'
+
+            @staticmethod
+            def extensions():
+                return ('svg', )
+
+            def load(self, filename):
+                return ['fallback']
+
+        monkeypatch.setattr(
+            ImageLoader, 'loaders', [ImageLoaderThorvgSvg, FallbackSvgLoader])
+        result = ImageLoader.load(bad_svg_path, nocache=True)
+        assert isinstance(result, FallbackSvgLoader)
+
+
+class TestThorvgSvgCacheKey:
+    """Acceptance tests for SVG texture cache key isolation (#9616)."""
+
+    @pytest.fixture
+    def house_svg(self):
+        from kivy.cache import Cache
+
+        Cache.remove('kv.image')
+        Cache.remove('kv.texture')
+        path = os.path.abspath(os.path.join(
+            os.path.dirname(__file__),
+            '..', '..', 'examples', 'svg', 'house.svg',
+        ))
+        if not os.path.exists(path):
+            pytest.skip(f'Example SVG not found: {path}')
+        yield path
+        Cache.remove('kv.image')
+        Cache.remove('kv.texture')
+
+    def test_plain_then_sized_uri_svg(self, thorvg, kivy_window, house_svg):
+        from kivy.core.image import Image as CoreImage
+
+        a = CoreImage(house_svg)
+        b = CoreImage(f'@image_provider:thorvg_svg[size=1024]({house_svg})')
+        assert a.texture.size == (512, 512)
+        assert b.texture.size == (1024, 1024)
+
+    def test_sized_uri_then_plain_svg(self, thorvg, kivy_window, house_svg):
+        from kivy.core.image import Image as CoreImage
+
+        b = CoreImage(f'@image_provider:thorvg_svg[size=1024]({house_svg})')
+        a = CoreImage(house_svg)
+        assert b.texture.size == (1024, 1024)
+        assert a.texture.size == (512, 512)
+
+    def test_two_plain_loads_return_same_cached_texture(
+            self, thorvg, kivy_window, house_svg):
+        from kivy.core.image import Image as CoreImage
+
+        a = CoreImage(house_svg)
+        b = CoreImage(house_svg)
+        assert a.texture is b.texture
 
 
 if __name__ == '__main__':

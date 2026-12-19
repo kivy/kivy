@@ -457,6 +457,41 @@ class TestMarkupLabelProvider:
             label.refresh()
             assert label.texture is not None
 
+    def test_widget_refs_and_anchors_with_text_provider(self, kivy_window):
+        """Label should expose refs and anchors for every text provider."""
+        from kivy.core.text import LabelBase
+        from kivy.tests.common import UnitTestTouch
+        from kivy.uix.label import Label
+
+        providers = LabelBase.available_providers()
+        assert providers
+        for provider in providers:
+            label = Label(
+                text="[ref=link]Link[/ref] [anchor=end]end",
+                markup=True,
+                text_provider=provider,
+            )
+            label.texture_update()
+            label.size = label.texture_size
+
+            assert list(label.refs) == ["link"], provider
+            assert list(label.anchors) == ["end"], provider
+            (x1, y1, x2, y2), = label.refs["link"]
+            assert label.anchors["end"][0] >= x2 > x1, provider
+
+            pressed = []
+            label.bind(on_ref_press=lambda _, ref: pressed.append(ref))
+            touch = UnitTestTouch(
+                label.x + (x1 + x2) / 2, label.top - (y1 + y2) / 2)
+            assert label.on_touch_down(touch), provider
+            assert pressed == ["link"], provider
+
+            # removing the text should also remove the refs and anchors
+            label.text = ""
+            label.texture_update()
+            assert label.refs == {}, provider
+            assert label.anchors == {}, provider
+
     def test_widget_markup_with_text_provider(self, kivy_window):
         """Label widget with markup=True and text_provider should work."""
         from kivy.uix.label import Label
@@ -526,6 +561,25 @@ class TestRegisterProvider:
 
         with pytest.raises(ValueError, match="must define a _provider_name"):
             LabelBase.register_provider(LabelNoName)
+
+
+class TestResolveFontNameCache:
+    """resolve_font_name() should cache under the name the caller used."""
+
+    def test_font_name_without_extension_hits_cache(self):
+        from types import SimpleNamespace
+        from kivy.core.text import LabelBase
+
+        cache = {}
+        fake = SimpleNamespace(
+            options={"font_name": "fonts/Roboto-Regular", "font_family": None},
+            _fonts={},
+            _fonts_cache=cache,
+            _font_family_support=False,
+        )
+        LabelBase.resolve_font_name(fake)
+        assert fake.options["font_name_r"].endswith("Roboto-Regular.ttf")
+        assert "fonts/Roboto-Regular" in cache
 
 
 if __name__ == "__main__":
