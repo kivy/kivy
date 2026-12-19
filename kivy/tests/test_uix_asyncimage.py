@@ -191,6 +191,35 @@ class AsyncImageTestCase(GraphicUnitTest):
         self.assertTrue(event.is_set(), 'on_error was not dispatched')
         self.assertEqual(len(errors), 1)
 
+    def test_failed_source_can_be_requested_again(self):
+        from kivy.uix.image import AsyncImage
+
+        temp_dir = mkdtemp()
+        try:
+            bad_path = join(temp_dir, 'bad_retry.gif')
+            with open(bad_path, 'wb') as f:
+                f.write(b'not a valid gif')
+
+            for attempt in range(2):
+                event = Event()
+                errors = []
+                image = AsyncImage()
+                image.bind(
+                    on_error=lambda inst, err, ev=event, errs=errors: (
+                        errs.append(err),
+                        ev.set(),
+                    ),
+                )
+                image.source = bad_path
+                self.wait_for_event_or_timeout(event)
+                self.assertTrue(
+                    event.is_set(),
+                    f'on_error was not dispatched on attempt {attempt + 1}',
+                )
+                self.assertEqual(len(errors), 1)
+        finally:
+            rmtree(temp_dir)
+
 
 if __name__ == '__main__':
     import unittest

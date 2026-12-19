@@ -71,9 +71,7 @@ def _loader_cache_key(filename):
     return normcase(normpath(filename))
 
 
-class _LoadError(object):
-    __slots__ = ('error',)
-
+class _LoadError:
     def __init__(self, error):
         self.error = error
 
@@ -441,6 +439,10 @@ class LoaderBase(object):
                 return
 
             if isinstance(data, _LoadError):
+                # drop the "already queued" marker so the source can be
+                # requested again
+                if Cache.get('kv.loader', key) is False:
+                    Cache.remove('kv.loader', key)
                 error_image = self.error_image
                 for c_key, client in self._client[:]:
                     if key != c_key:
