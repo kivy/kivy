@@ -225,24 +225,27 @@ KIVY_TEXT
 KIVY_VIDEO
     Implementation to use for rendering video
 
-    Values: avfoundation, mediafoundation, gstplayer, ffpyplayer, ffmpeg, android, null
+    Values: avfoundation, mediafoundation, android, gstplayer, null
+
+    .. versionchanged:: 3.0.0
+        ``ffpyplayer`` and ``ffmpeg`` were removed.
 
 KIVY_AUDIO_OUTPUT
     Implementation to use for playing audio
 
-    Values: sdl3, avplayer, mediafoundation, android, gstplayer, ffpyplayer
+    Values: sdl3, avplayer, mediafoundation, android, gstplayer
 
     Default order, where each provider is available:
 
-    - macOS: sdl3, avplayer, ffpyplayer
+    - macOS: sdl3, avplayer
     - iOS: sdl3, avplayer
-    - Windows: sdl3, mediafoundation, gstplayer, ffpyplayer
-    - Linux, Raspberry Pi: sdl3, gstplayer, ffpyplayer
+    - Windows: sdl3, mediafoundation, gstplayer
+    - Linux, Raspberry Pi: sdl3, gstplayer
     - Android: sdl3, android
 
     .. versionchanged:: 3.0.0
         ``sdl3`` is tried first on every platform. ``mediafoundation``
-        (Windows) was added.
+        (Windows) was added. ``ffpyplayer`` was removed.
 
 KIVY_IMAGE
     Implementation to use for reading image
