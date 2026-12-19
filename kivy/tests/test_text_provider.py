@@ -504,8 +504,8 @@ class TestMarkupLabelProvider:
         assert small_box[1] > large_box[1]
         width, height = label._label.get_extents("Small")
         assert small_box[2:] == (small_box[0] + width, small_box[1] + height)
-        # An anchor marks the top of its line rather than the rendered position of the word,
-        # so it sits above a word whose font is smaller than the line's.
+        # An anchor marks the top of its line, not the rendered position of the
+        # word, so it sits above a word whose font is smaller than the line's.
         assert label.anchors["small"][0] == positions["Small"][0]
         assert label.anchors["small"][1] < positions["Small"][1]
 
@@ -522,8 +522,8 @@ class TestMarkupLabelProvider:
         label.texture_update()
 
         link_box, = label.refs["link"]
-        # The word is not taller than its line, so the box starts at the top of the line,
-        # where the anchor is, instead of a fraction above it.
+        # The word is not taller than its line, so the box starts at the top of
+        # the line, where the anchor is, instead of a fraction above it.
         assert link_box[1] == label.anchors["mark"][1]
         assert link_box[1] >= 0
 
