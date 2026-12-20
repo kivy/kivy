@@ -526,7 +526,8 @@ def format_bytes_to_human(size, precision=2):
     fmt = '%%1.%df %%s' % precision
     units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
     for unit in units[:-1]:
-        if size < 1024.0:
+        # compare the rounded value, so 1023.996 KB is not shown as 1024.00 KB
+        if round(size, precision) < 1024.0:
             return fmt % (size, unit)
         size /= 1024.0
     return fmt % (size, units[-1])
