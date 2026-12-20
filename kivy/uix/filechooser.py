@@ -93,6 +93,7 @@ __all__ = ('FileChooserListView', 'FileChooserIconView',
 
 from weakref import ref
 from time import time
+from functools import partial
 
 from kivy.core.text import DEFAULT_FONT
 from kivy.factory import Factory
@@ -916,13 +917,8 @@ class FileChooserController(RelativeLayout):
         total = len(files)
         wself = ref(self)
         for index, fn in enumerate(files):
-
-            def get_nice_size():
-                # Use a closure for lazy-loading here
-                return self.get_nice_size(fn)
-
             entry_kwargs = {'name': basename(fn),
-                            'get_nice_size': get_nice_size,
+                            'get_nice_size': partial(self.get_nice_size, fn),
                             'path': fn,
                             'controller': wself,
                             'isdir': self.file_system.is_dir(fn),

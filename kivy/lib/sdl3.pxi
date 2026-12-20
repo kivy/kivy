@@ -490,6 +490,8 @@ cdef extern from "SDL.h":
 
     cdef char *SDL_HINT_ORIENTATIONS
     cdef char *SDL_HINT_VIDEO_WIN_D3DCOMPILER
+    cdef char *SDL_HINT_VIDEO_FORCE_EGL
+    cdef char *SDL_HINT_OPENGL_ES_DRIVER
     cdef char *SDL_HINT_ANDROID_TRAP_BACK_BUTTON
     cdef char *SDL_HINT_WINDOWS_DPI_AWARENESS
 
@@ -506,7 +508,7 @@ cdef extern from "SDL.h":
     cdef int SDL_INIT_EVENTS         = 0x00004000
     cdef int SDL_INIT_NOPARACHUTE    = 0x00100000  # Don't catch fatal signals */
 
-    cdef void SDL_GetVersion(SDL_version * ver)
+    cdef int SDL_GetVersion()
     cdef SDL_Renderer * SDL_CreateRenderer(SDL_Window * window, int index, Uint32 flags)
     cdef void SDL_DestroyRenderer (SDL_Renderer * renderer)
     cdef SDL_Texture * SDL_CreateTexture(SDL_Renderer * renderer, Uint32 format, int access, int w, int h)
@@ -540,7 +542,9 @@ cdef extern from "SDL.h":
     cdef const char* SDL_GetPixelFormatName(Uint32 format)
     cdef int SDL_GetSurfaceColorKey(SDL_Surface *surface, Uint32 *key)
     cdef SDL_Palette * SDL_GetSurfacePalette(SDL_Surface *surface)
-    cdef int SDL_Init(Uint32 flags)
+    cdef bint SDL_Init(Uint32 flags)
+    cdef bint SDL_InitSubSystem(Uint32 flags)
+    cdef void SDL_QuitSubSystem(Uint32 flags)
     cdef void SDL_Quit()
     cdef int SDL_EnableUNICODE(int enable)
     cdef Uint32 SDL_GetTicks()
@@ -560,6 +564,7 @@ cdef extern from "SDL.h":
     cdef char * SDL_GetError()
     cdef bint SDL_SetHint(char *name, char *value)
     cdef bint SDL_SetHintWithPriority(char *name, char *value, SDL_HintPriority priority)
+    cdef bint SDL_GetHintBoolean(const char *name, bint default_value)
     cdef Uint32 SDL_GetMouseState(int* x,int* y)
     cdef SDL_MouseButtonFlags SDL_GetGlobalMouseState(float *x, float *y)
     cdef SDL_GLContext SDL_GL_CreateContext(SDL_Window* window)
@@ -972,12 +977,14 @@ cdef extern from "SDL_mixer.h":
         pass
     ctypedef struct MIX_Track:
         pass
+    cdef int MIX_Version()
     cdef int MIX_Init()
     cdef MIX_Mixer * MIX_CreateMixerDevice(SDL_AudioDeviceID devid, const SDL_AudioSpec *spec)
     cdef MIX_Audio * MIX_LoadAudio(MIX_Mixer *mixer, const char *path, bint predecode)
     cdef void MIX_DestroyAudio(MIX_Audio *audio)
     cdef bint MIX_SetTrackAudio(MIX_Track *track, MIX_Audio *audio)
-    cdef bint MIX_PlayTrack(MIX_Track *track, SDL_PropertiesID options)
+    cdef bint MIX_PlayTrack(MIX_Track *track, SDL_PropertiesID options) nogil
+    cdef bint MIX_SetTrackLoops(MIX_Track *track, int num_loops)
     cdef bint MIX_SetTrackGain(MIX_Track *track, float gain)
     cdef bint MIX_SetTrackFrequencyRatio(MIX_Track *track, float ratio)
     cdef bint MIX_StopTrack(MIX_Track *track, Sint64 fade_out_frames)
@@ -991,3 +998,10 @@ cdef extern from "SDL_mixer.h":
     cdef char* MIX_GetAudioDecoder(int index)
     cdef bint MIX_SetTrackPlaybackPosition(MIX_Track *track, Sint64 frames)
     cdef Sint64 MIX_GetTrackPlaybackPosition(MIX_Track *track)
+    cdef bint MIX_PauseTrack(MIX_Track *track)
+    cdef bint MIX_ResumeTrack(MIX_Track *track)
+    cdef bint MIX_TrackPaused(MIX_Track *track)
+    ctypedef void (*MIX_TrackStoppedCallback)(void *userdata, MIX_Track *track) noexcept nogil
+    ctypedef void (*MIX_TrackMixCallback)(void *userdata, MIX_Track *track, const SDL_AudioSpec *spec, float *pcm, int samples) noexcept nogil
+    cdef bint MIX_SetTrackStoppedCallback(MIX_Track *track, MIX_TrackStoppedCallback cb, void *userdata)
+    cdef bint MIX_SetTrackRawCallback(MIX_Track *track, MIX_TrackMixCallback cb, void *userdata)

@@ -200,6 +200,33 @@ class Keyboard(EventDispatcher):
         return ''
 
 
+def _utf16_range_to_chars(text, start, length):
+    """Convert UTF-16 code-unit (start, length) to Python character counts."""
+    if start < 0:
+        return None, 0
+    encoded = text.encode('utf-16-le')
+    max_units = len(encoded) // 2
+    u_start = min(start, max_units)
+    u_end = min(u_start + max(0, length), max_units)
+    char_start = len(encoded[:u_start * 2].decode('utf-16-le', 'ignore'))
+    char_end = len(encoded[:u_end * 2].decode('utf-16-le', 'ignore'))
+    return char_start, char_end - char_start
+
+
+def _textedit_range(text, start, length, platform, sdl_version):
+    '''Return the IME (start, length) in characters for an SDL text-editing
+    event, or (None, 0) when SDL gives no position.
+
+    SDL sends codepoint offsets everywhere except Windows before SDL 3.4.22,
+    which sends UTF-16 code units.
+    '''
+    if not text or start < 0:
+        return None, 0
+    if platform == 'win' and sdl_version < 3004022:
+        return _utf16_range_to_chars(text, start, length)
+    return start, max(0, length)
+
+
 class WindowBase(EventDispatcher):
     '''WindowBase is an abstract window widget for any window implementation.
 
@@ -348,9 +375,14 @@ class WindowBase(EventDispatcher):
         `on_textedit(self, text)`:
             Fired when inputting with IME.
             The string inputting with IME is set as the parameter of
-            this event.
+            this event. :attr:`textedit_start` and :attr:`textedit_length`
+            provide the composition cursor position and selected clause
+            length within ``text`` during the dispatch.
 
             .. versionadded:: 1.10.1
+
+            .. versionchanged:: 3.0.0
+                Added :attr:`textedit_start` and :attr:`textedit_length`.
     '''
 
     __instance = None
@@ -658,11 +690,18 @@ class WindowBase(EventDispatcher):
 
     .. versionchanged:: 1.9.1
         The 'below_target' option was added.
+
+    .. versionchanged:: 3.0.0
+        On Android, 'pan' and 'below_target' are applied by the system, which
+        pans the whole window; Kivy does not move the content as well, and
+        :attr:`keyboard_padding` has no effect for these modes.
     '''
 
     _keyboard_changed = BooleanProperty(False)
     _kheight = NumericProperty(0)
     _kanimation = None
+    _softinput_offset = 0
+    _system_pans_softinput = False
 
     def _free_kanimation(self, *largs):
         WindowBase._kanimation = None
@@ -1601,7 +1640,6 @@ class WindowBase(EventDispatcher):
             )
 
         widget.parent = self
-        self.children.insert(0, widget)
         canvas = self.canvas.before if canvas == 'before' else \
             self.canvas.after if canvas == 'after' else self.canvas
         canvas.add(widget.canvas)
@@ -1613,6 +1651,11 @@ class WindowBase(EventDispatcher):
             size_hint_min=self._update_childsize,
             size=self._update_childsize,
             pos=self._update_childsize)
+        # Last, so that observers of `children` see a fully added widget. An
+        # observer may remove and re-add it (the Inspector keeps itself on
+        # top that way); adding the canvas after this call would then add
+        # it a second time, and the extra copy could never be removed.
+        self.children.insert(0, widget)
 
     def remove_widget(self, widget):
         '''Remove a widget from a window
@@ -1695,11 +1738,17 @@ class WindowBase(EventDispatcher):
         .. versionadded:: 2.1.0
         '''
         width, height = self.unrotated_size
+        smode = self.softinput_mode
+        if smode in {'pan', 'below_target'}:
+            # touches must follow the content as update_viewport drew it
+            kheight = self._softinput_offset
+        else:
+            kheight = self.keyboard_height
         me.scale_for_screen(
             width, height,
             rotation=self.rotation,
-            smode=self.softinput_mode,
-            kheight=self.keyboard_height
+            smode=smode,
+            kheight=kheight
         )
         if widget is not None:
             parent = widget.parent
@@ -1847,12 +1896,22 @@ class WindowBase(EventDispatcher):
 
         y = 0
         _h = h
-        if smode == 'pan':
+        system_pan = (
+            smode in {'pan', 'below_target'}
+            and self._system_pans_softinput
+            and not self.allow_vkeyboard
+        )
+        if smode == 'pan' and not system_pan:
             y = kheight
-        elif smode == 'below_target':
-            y = 0 if kheight < targettop else (kheight - targettop)
+        elif smode == 'below_target' and not system_pan:
+            if self.allow_vkeyboard:
+                # _get_kivy_vkheight already measures from the target
+                y = kheight
+            elif target:
+                y = max(0, kheight - targettop)
         if smode == 'scale':
             _h -= kheight
+        self._softinput_offset = y
 
         # prepare the viewport
         glViewport(0, 0, w, _h)
@@ -2292,11 +2351,35 @@ class WindowBase(EventDispatcher):
     def on_textedit(self, text):
         '''Event called when inputting with IME.
         The string inputting with IME is set as the parameter of
-        this event.
+        this event. :attr:`textedit_start` and :attr:`textedit_length`
+        provide the composition cursor position and selected clause length
+        within ``text``.
 
         .. versionadded:: 1.10.1
+
+        .. versionchanged:: 3.0.0
+            Added :attr:`textedit_start` and :attr:`textedit_length`.
         '''
         pass
+
+    textedit_start = NumericProperty(None, allownone=True)
+    '''Start index (in characters) of the IME composition cursor/clause
+    within the text passed to :meth:`on_textedit`, or ``None`` if not
+    specified. Resets to ``None`` immediately after :meth:`on_textedit`
+    dispatch, so reading it later (e.g. from a Clock callback) returns
+    ``None``.
+
+    .. versionadded:: 3.0.0
+    '''
+
+    textedit_length = NumericProperty(0)
+    '''Length (in characters) of the selected/converting IME composition
+    clause starting at :attr:`textedit_start`. Resets to ``0`` immediately
+    after :meth:`on_textedit` dispatch, so reading it later (e.g. from a
+    Clock callback) returns ``0``.
+
+    .. versionadded:: 3.0.0
+    '''
 
     dpi = NumericProperty(96.)
     '''Return the DPI of the screen as computed by the window. If the

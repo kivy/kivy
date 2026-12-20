@@ -98,6 +98,24 @@ platform that still  supports it.
 
 Please note that the `egl_rpi` window handler is not supported on Raspberry Pi 4 and higher.
 
+Video on Raspberry Pi
+---------------------
+
+Kivy plays video through Raspberry Pi OS's own GStreamer (the ``gstplayer``
+provider). The Raspberry Pi OS desktop image already has everything it needs;
+on the Lite image, install the runtime (no ``-dev`` packages are needed)::
+
+    sudo apt install -y gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+        gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl
+
+GStreamer 1.22 (Bookworm) is the minimum; Trixie ships 1.26.
+
+The Raspberry Pi 5 decodes HEVC in hardware; H.264 is decoded in software
+there. Hardware-decoded frames reach Kivy without a copy when Kivy's GL
+context is EGL, which it is by default, so 4K HEVC plays at full rate. With
+GLX (``SDL_VIDEO_FORCE_EGL=0``) every frame is copied, 4K HEVC plays at a few
+frames per second, and the provider logs a warning saying so.
+
 Headless support on Raspberry Pi
 --------------------------------
 
@@ -147,7 +165,7 @@ The table below shows the supported combinations of window provider and GL backe
 | egl_rpi                            | gl                                | y*    | y*    | y*    | n     |
 +------------------------------------+-----------------------------------+-------+-------+-------+-------+
 
-*The ``egl_rpi`` (deprecated) window provider is only available on Raspberry Pi OS Buster (32 bit).
+\*The ``egl_rpi`` (deprecated) window provider is only available on Raspberry Pi OS Buster (32 bit).
 
 .. _KIVY_WINDOW: https://kivy.org/doc/stable/guide/environment.html#restrict-core-to-specific-implementation
 .. _KIVY_GL_BACKEND: https://kivy.org/doc/stable/guide/environment.html#restrict-core-to-specific-implementation

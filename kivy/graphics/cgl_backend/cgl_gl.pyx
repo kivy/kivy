@@ -152,7 +152,9 @@ def init_backend():
 
 
 cpdef link_static():
-    IF USE_OPENGL_MOCK:
+    # On Windows the system OpenGL library only exports OpenGL 1.1: every
+    # backend there loads the functions at run time instead.
+    IF USE_OPENGL_MOCK or PLATFORM == "win32":
         pass
     ELSE:
         cgl.glActiveTexture = glActiveTexture

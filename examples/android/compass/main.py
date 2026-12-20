@@ -3,7 +3,7 @@ Compass example
 ===============
 
 This example is a demonstration of Hardware class usage.
-But it has severals drawbacks, like using only the magnetic sensor, and
+But it has several drawbacks, like using only the magnetic sensor, and
 extrapolating values to get the orientation. The compass is absolutely not
 accurate.
 

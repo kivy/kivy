@@ -184,12 +184,20 @@ name and the path. Parameters are ``key=value`` pairs separated by commas::
 
     @image_provider:providername[key=value,key2=value2](path/to/image.ext)
 
-The only parameter currently defined is ``size``, which is recognised by the
-ThorVG SVG provider (``thorvg_svg``) and sets the rasterization size in pixels,
-overriding both the SVG's native size and the ``[svg] default_size`` config
-setting::
+The ``size`` parameter sets the minimum rasterization size in pixels for
+``thorvg_svg`` and ``resvg_svg``, overriding the ``[svg] default_size``
+configuration setting. The result is still capped at ``[svg] max_size``
+(``4096`` by default), so a request that would exceed the cap, either
+because ``size`` is larger or because the aspect ratio pushes the longer
+side past it, is scaled down and a debug message reports the capped size.
+Set ``[svg] max_size`` to ``0`` to remove the cap.
+
+For example, to rasterize at a minimum of 256 pixels::
 
     @image_provider:thorvg_svg[size=256](icons/house.svg)
+    @image_provider:resvg_svg[size=256](icons/house.svg)
+
+The ``resvg_svg`` provider is available after installing ``kivy[resvg]``.
 
 Example in Python::
 
@@ -229,8 +237,9 @@ instructions, load it explicitly via :class:`~kivy.core.image.Image`::
     with widget.canvas:
         Rectangle(texture=tex, pos=self.pos, size=self.size)
 
-The texture is cached (keyed by filename and mipmap flag), so repeated calls
-with the same arguments return the cached result without re-rasterizing.
+The texture is cached (keyed by filename, mipmap flag, and any explicit provider
+or render size), so repeated calls with the same arguments return the cached
+result without re-rasterizing.
 
 Strict mode
 ~~~~~~~~~~~
@@ -320,6 +329,8 @@ from kivy.resources import resource_find
 from kivy.utils import platform, path_to_str
 from kivy.setupconfig import USE_SDL3
 import zipfile
+from collections.abc import Sequence
+from functools import partial
 from io import BytesIO
 
 # late binding
@@ -445,6 +456,17 @@ class ImageData(object):
             yield x, item[0], item[1], item[2], item[3]
 
 
+def _build_cache_key_suffix(image_provider=None, render_size=None):
+    parts = []
+    if image_provider:
+        parts.append(f'provider={image_provider.lower()}')
+    if render_size is not None:
+        parts.append(f'size={render_size}')
+    if not parts:
+        return ''
+    return '|' + '|'.join(parts)
+
+
 class ImageLoaderBase(object):
     '''Base to implement an image loader.'''
 
@@ -453,15 +475,13 @@ class ImageLoaderBase(object):
     # This must be set by provider implementations. Use
     # Image.available_providers() to query available provider names.
 
-    __slots__ = ('_texture', '_data', 'filename', 'keep_data',
-                 '_mipmap', '_nocache', '_ext', '_inline')
-
     def __init__(self, filename, **kwargs):
         self._mipmap = kwargs.get('mipmap', False)
         self.keep_data = kwargs.get('keep_data', False)
         self._nocache = kwargs.get('nocache', False)
         self._ext = kwargs.get('ext')
         self._inline = kwargs.get('inline')
+        self._cache_key_suffix = ''
         self.filename = filename
         if self._inline:
             self._data = self.load(kwargs.get('rawdata'))
@@ -492,6 +512,33 @@ class ImageLoaderBase(object):
     def save(*largs, **kwargs):
         raise NotImplementedError()
 
+    def _get_texture(self, count, imagedata_provider):
+        fname = self.filename
+        base_uid = f'{fname}|{self._mipmap:d}|{count:d}'
+        uid = f'{base_uid}{self._cache_key_suffix}'
+        texture = Cache.get('kv.texture', uid)
+
+        if texture is None:
+            imagedata = imagedata_provider()
+            if imagedata is None:
+                return None
+            source = (f"{'zip|' if fname.endswith('.zip') else ''}"
+                      f"{self._nocache}|")
+            imagedata.source = f'{source}{base_uid}'
+            texture = Texture.create_from_data(
+                imagedata, mipmap=self._mipmap)
+            if not self._nocache:
+                Cache.append('kv.texture', uid, texture)
+            if imagedata.flip_vertical:
+                texture.flip_vertical()
+            if not self.keep_data:
+                imagedata.release_data()
+        elif (not self.keep_data and count < len(self._data) and
+              self._data[count] is not None):
+            self._data[count].release_data()
+
+        return texture
+
     def populate(self):
         self._textures = []
         fname = self.filename
@@ -500,31 +547,9 @@ class ImageLoaderBase(object):
                          (fname, len(self._data)))
 
         for count in range(len(self._data)):
-
-            # first, check if a texture with the same name already exist in the
-            # cache
-            uid = f'{fname}|{self._mipmap:d}|{count:d}'
-            texture = Cache.get('kv.texture', uid)
-
-            # if not create it and append to the cache
-            if texture is None:
-                imagedata = self._data[count]
-                source = (f"{'zip|' if fname.endswith('.zip') else ''}"
-                          f"{self._nocache}|")
-                imagedata.source = f'{source}{uid}'
-                texture = Texture.create_from_data(
-                    imagedata, mipmap=self._mipmap)
-                if not self._nocache:
-                    Cache.append('kv.texture', uid, texture)
-                if imagedata.flip_vertical:
-                    texture.flip_vertical()
-
-            # set as our current texture
+            texture = self._get_texture(
+                count, partial(self._data.__getitem__, count))
             self._textures.append(texture)
-
-            # release data if ask
-            if not self.keep_data:
-                self._data[count].release_data()
 
     @property
     def width(self):
@@ -559,6 +584,11 @@ class ImageLoaderBase(object):
         '''Get the textures list (for mipmapped image or animated image)
 
         .. versionadded:: 1.0.8
+
+        .. versionchanged:: 3.0.0
+            For zip image sequences, this returns a read-only
+            :class:`collections.abc.Sequence` that decodes and uploads
+            frames lazily on first access.
         '''
         if self._textures is None:
             self.populate()
@@ -573,62 +603,234 @@ class ImageLoaderBase(object):
         return self._nocache
 
 
+def _is_ignored_zip_entry(zfilename):
+    if zfilename.endswith('/') or zfilename.startswith('__MACOSX/'):
+        return True
+    name = zfilename.rsplit('/', 1)[-1]
+    return not name or name.startswith('.')
+
+
+def _copy_imagedata(src):
+    w, h, data, rowlength = src.mipmaps[0]
+    copy = ImageData(
+        w, h, src.fmt, data,
+        source=src.source,
+        flip_vertical=src.flip_vertical,
+        source_image=src.source_image,
+        rowlength=rowlength,
+    )
+    for level, (mw, mh, mdata, mrowlen) in src.mipmaps.items():
+        if level != 0:
+            copy.add_mipmap(level, mw, mh, mdata, mrowlen)
+    return copy
+
+
+def _decode_zip_entry(zfile, zfilename, archive_name, image_provider=None,
+                      raise_value_error=True, **kwargs):
+    try:
+        tmpfile = BytesIO(zfile.read(zfilename))
+        ext = zfilename.split('.')[-1].lower()
+        im = ImageLoader._load_single(
+            zfilename, ext,
+            image_provider=image_provider,
+            rawdata=tmpfile,
+            inline=True,
+            require_memory=True,
+            **kwargs
+        )
+        if im is not None:
+            return im
+    except ValueError:
+        if raise_value_error:
+            raise
+    except Exception:
+        pass
+    Logger.warning('Image: Unable to load image'
+                   '<%s> in zip <%s> trying to continue...'
+                   % (zfilename, archive_name))
+    return None
+
+
+class _LazyZipTextures(Sequence):
+    '''Sequence of textures loaded lazily from a zip archive.'''
+
+    def __init__(self, loader, zfile, frame_names, image_provider=None,
+                 load_kwargs=None):
+        self._loader = loader
+        self._zip = zfile
+        self._frame_names = frame_names
+        self._image_provider = image_provider
+        self._load_kwargs = load_kwargs or {}
+        self._textures = [None] * len(frame_names)
+        if len(frame_names) <= 1 and self._zip is not None:
+            self._zip.close()
+            self._zip = None
+
+    def __len__(self):
+        return len(self._frame_names)
+
+    def _load_imagedata(self, idx):
+        if idx == 0:
+            return self._loader._data[0]
+        if self._zip is None:
+            return None
+        zfilename = self._frame_names[idx]
+        im = _decode_zip_entry(
+            self._zip, zfilename, self._loader.filename,
+            image_provider=self._image_provider,
+            raise_value_error=False,
+            **self._load_kwargs
+        )
+        if im is not None:
+            if self._loader.keep_data:
+                self._loader._data[idx] = im._data[0]
+            return im._data[0]
+        return None
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        if index < 0:
+            index += len(self._frame_names)
+        if index < 0 or index >= len(self._frame_names):
+            raise IndexError('texture index out of range')
+
+        if self._textures[index] is not None:
+            return self._textures[index]
+
+        texture = self._loader._get_texture(
+            index, partial(self._load_imagedata, index))
+        if texture is None:
+            texture = self[index - 1]
+        elif (self._loader.keep_data and
+                self._loader._data[index] is None):
+            self._load_imagedata(index)
+        self._textures[index] = texture
+
+        if (self._zip is not None and
+                all(t is not None for t in self._textures[1:])):
+            self._zip.close()
+            self._zip = None
+
+        return texture
+
+    def __del__(self):
+        z = getattr(self, '_zip', None)
+        if z is not None:
+            z.close()
+            self._zip = None
+
+
 class ImageLoader(object):
     loaders = []
     loaders_by_name = {}
 
     @staticmethod
     def zip_loader(filename, **kwargs):
-        '''Read images from an zip file.
+        '''Read images from a zip file.
 
         .. versionadded:: 1.0.8
 
-        Returns an Image with a list of type ImageData stored in Image._data
+        Returns an ImageLoaderBase with the first frame decoded in ``_data``
+        and remaining frames lazy-loaded on first access via ``textures``.
         '''
-        # extract requested provider (if any)
+        # extract requested provider and internal _lazy flag (if any)
         image_provider = kwargs.pop('image_provider', None)
+        lazy = kwargs.pop('_lazy', True)
 
         # read zip in memory for faster access
-        _file = BytesIO(open(filename, 'rb').read())
-        # read all images inside the zip
+        with open(filename, 'rb') as f:
+            _file = BytesIO(f.read())
         z = zipfile.ZipFile(_file)
-        image_data = []
-        # sort filename list
-        znamelist = z.namelist()
-        znamelist.sort()
+        znamelist = sorted(z.namelist())
+
+        all_image_exts = set()
+        all_memory_exts = set()
+        for loader in ImageLoader.loaders:
+            exts = loader.extensions()
+            all_image_exts.update(exts)
+            if loader.can_load_memory():
+                all_memory_exts.update(exts)
+
+        strict = os.environ.get(
+            'KIVY_PROVIDER_STRICT', ''
+        ).lower() in ('1', 'true', 'yes')
+        provider_exts = None
+        if image_provider and strict:
+            provider_cls = ImageLoader.loaders_by_name.get(
+                image_provider.lower()
+            )
+            if provider_cls is not None and provider_cls.can_load_memory():
+                provider_exts = set(provider_cls.extensions())
+
         image = None
-        for zfilename in znamelist:
+        first_zfilename = None
+        first_idx = -1
+
+        for idx, zfilename in enumerate(znamelist):
+            if _is_ignored_zip_entry(zfilename):
+                continue
             try:
-                # read file and store it in mem with fileIO struct around it
-                tmpfile = BytesIO(z.read(zfilename))
-                ext = zfilename.split('.')[-1].lower()
-                im = ImageLoader._load_single(
-                    zfilename, ext,
+                im = _decode_zip_entry(
+                    z, zfilename, filename,
                     image_provider=image_provider,
-                    rawdata=tmpfile,
-                    inline=True,
-                    require_memory=True,
+                    raise_value_error=True,
                     **kwargs
                 )
-                if im is not None:
-                    # append ImageData to local variable before its
-                    # overwritten
-                    image_data.append(im._data[0])
-                    image = im
-                # else: if not image file skip to next
             except ValueError:
                 # Re-raise ValueError (from strict mode provider validation)
+                z.close()
                 raise
-            except Exception:
-                Logger.warning('Image: Unable to load image'
-                               '<%s> in zip <%s> trying to continue...'
-                               % (zfilename, filename))
-        z.close()
-        if len(image_data) == 0:
+            if im is not None:
+                image = im
+                first_zfilename = zfilename
+                first_idx = idx
+                break
+
+        if image is None:
+            z.close()
             raise Exception('no images in zip <%s>' % filename)
-        # replace Image.Data with the array of all the images in the zip
-        image._data = image_data
+
+        frame_names = [first_zfilename]
+        for zfilename in znamelist[first_idx + 1:]:
+            if _is_ignored_zip_entry(zfilename):
+                continue
+            ext = zfilename.split('.')[-1].lower()
+            if provider_exts is not None and ext in all_image_exts:
+                if ext not in provider_exts:
+                    z.close()
+                    raise ValueError(
+                        f"Image provider '{image_provider}' does not support "
+                        f"'{ext}' files (from '{zfilename}')"
+                    )
+            if ext not in all_memory_exts:
+                continue
+            frame_names.append(zfilename)
+
         image.filename = filename
+        if not lazy:
+            image_data = [image._data[0]]
+            for zfilename in frame_names[1:]:
+                im = _decode_zip_entry(
+                    z, zfilename, filename,
+                    image_provider=image_provider,
+                    raise_value_error=False,
+                    **kwargs
+                )
+                image_data.append(
+                    im._data[0] if im is not None
+                    else _copy_imagedata(image_data[-1])
+                )
+            z.close()
+            image._data = image_data
+            return image
+
+        image._data = [image._data[0]] + [None] * (len(frame_names) - 1)
+        image._textures = _LazyZipTextures(
+            image, z, frame_names,
+            image_provider=image_provider,
+            load_kwargs=kwargs
+        )
         return image
 
     @staticmethod
@@ -671,11 +873,19 @@ class ImageLoader(object):
                 return False
             return True
 
+        # Every loader gets the same stream, and one tried earlier may have
+        # read it, so each loader starts where the caller left it.
+        start = None
+        if inline and hasattr(rawdata, 'seek'):
+            start = rawdata.tell()
+
         def try_load(loader, fname):
             """Try to load image with the given loader."""
             try:
                 Logger.debug(f'Image{loader.__name__[11:]}: Load <{fname}>')
                 if inline and rawdata is not None:
+                    if start is not None:
+                        rawdata.seek(start)
                     return loader(fname, ext=ext, rawdata=rawdata,
                                   inline=True, **kwargs)
                 else:
@@ -698,7 +908,7 @@ class ImageLoader(object):
             Logger.warning(f'Image: Unknown <{ext}> type, no loader found.')
             return None
 
-        return load_with_provider_selection(
+        result = load_with_provider_selection(
             filename=filename,
             extension=ext,
             provider_name=image_provider,
@@ -708,6 +918,11 @@ class ImageLoader(object):
             try_load=try_load,
             fallback_load=fallback_load
         )
+        if result is not None:
+            result._cache_key_suffix = _build_cache_key_suffix(
+                image_provider, kwargs.get('render_size')
+            )
+        return result
 
     @staticmethod
     def _load_atlas(filename):
@@ -769,6 +984,7 @@ class ImageLoader(object):
             return result
 
         image_provider = kwargs.pop('image_provider', None)
+        lazy = kwargs.pop('_lazy', True)
 
         # Handle @image_provider:providername[params](path) URI scheme.
         # Must be checked BEFORE resource_find so the URI is not passed to it.
@@ -802,7 +1018,7 @@ class ImageLoader(object):
         # sequence of images contained in the zip.
         if ext == 'zip':
             return ImageLoader.zip_loader(
-                filename, image_provider=image_provider, **kwargs
+                filename, image_provider=image_provider, _lazy=lazy, **kwargs
             )
 
         return ImageLoader._load_single(
@@ -851,7 +1067,8 @@ class Image(EventDispatcher):
     '''
 
     copy_attributes = ('_size', '_filename', '_texture', '_image',
-                       '_mipmap', '_nocache')
+                       '_mipmap', '_nocache', '_image_provider',
+                       '_kv_image_uid')
 
     data_uri_re = re.compile(r'^data:image/([^;,]*)(;[^,]*)?,(.*)$')
 
@@ -877,6 +1094,7 @@ class Image(EventDispatcher):
         # indicator of images having been loded in cache
         self._iteration_done = False
         self._image_provider = kwargs.get('image_provider', None)
+        self._kv_image_uid = None
 
         # Accept os.PathLike (e.g. pathlib.Path) as a filename argument by
         # coercing to str; non-path args (Image, Texture, BytesIO, ...) are
@@ -937,13 +1155,30 @@ class Image(EventDispatcher):
             # this time image will be re-loaded from disk
 
         '''
-        count = 0
-        uid = f'{self.filename}|{self._mipmap:d}|{count:d}'
+        uid = getattr(self, '_kv_image_uid', None)
+        if uid is None:
+            uid = f'{self.filename}|{self._mipmap:d}|0'
+            if self._image_provider:
+                uid += f'|provider={self._image_provider.lower()}'
         Cache.remove("kv.image", uid)
-        while Cache.get("kv.texture", uid):
-            Cache.remove("kv.texture", uid)
-            count += 1
-            uid = f'{self.filename}|{self._mipmap:d}|{count:d}'
+        tex_fname = self._image.filename if self._image else self.filename
+        if self._image:
+            suffix = getattr(self._image, '_cache_key_suffix', '')
+        else:
+            suffix = _build_cache_key_suffix(self._image_provider)
+        if self._image and getattr(self._image, '_textures', None) is not None:
+            for count in range(len(self._image._textures)):
+                Cache.remove(
+                    "kv.texture",
+                    f'{tex_fname}|{self._mipmap:d}|{count:d}{suffix}'
+                )
+        else:
+            count = 0
+            tex_uid = f'{tex_fname}|{self._mipmap:d}|0{suffix}'
+            while Cache.get("kv.texture", tex_uid):
+                Cache.remove("kv.texture", tex_uid)
+                count += 1
+                tex_uid = f'{tex_fname}|{self._mipmap:d}|{count:d}{suffix}'
 
     def _anim(self, *largs):
         if not self._image:
@@ -1086,6 +1321,7 @@ class Image(EventDispatcher):
 
     def _set_image(self, image):
         self._image = image
+        self._kv_image_uid = None
         if hasattr(image, 'filename'):
             self._filename = image.filename
         if image:
@@ -1106,6 +1342,9 @@ class Image(EventDispatcher):
         # construct uid as a key for Cache
         f = self.filename
         uid = f'{f}|{self._mipmap:d}|0'
+        if self._image_provider:
+            uid += f'|provider={self._image_provider.lower()}'
+        self._kv_image_uid = uid
 
         # in case of Image have been asked with keep_data
         # check the kv.image cache instead of texture.
@@ -1113,6 +1352,7 @@ class Image(EventDispatcher):
         if image:
             # we found an image, yeah ! but reset the texture now.
             self.image = image
+            self._kv_image_uid = uid
             # if image.__class__ is core image then it's a texture
             # from atlas or other sources and has no data so skip
             if (image.__class__ != self.__class__ and
@@ -1128,6 +1368,9 @@ class Image(EventDispatcher):
             _texture = Cache.get('kv.texture', uid)
             if _texture:
                 self._texture = _texture
+                # drop any loader left from a previous filename
+                self._image = None
+                self._size = _texture.size
                 return
 
         # if image not already in cache then load
@@ -1143,6 +1386,7 @@ class Image(EventDispatcher):
             self._size = image.size
         else:
             self.image = image
+            self._kv_image_uid = uid
             if not self._nocache:
                 Cache.append('kv.image', uid, self.image)
 
@@ -1364,6 +1608,30 @@ def load(filename):
     return Image.load(filename)
 
 
+def _apply_min_raster_size(w, h, min_size=512, max_size=4096):
+    """Clamp raster dimensions to ``[min_size, max_size]`` preserving aspect ratio.
+
+    Applies the ``min_size`` floor first (scaling up if either axis is smaller
+    than ``min_size``), then caps the longest axis at ``max_size`` when
+    ``max_size`` is positive, returning integer dimensions of at least 1.
+    """
+    if w <= 0 or h <= 0:
+        w, h = int(min_size), int(min_size)
+    elif w < min_size or h < min_size:
+        scale = max(min_size / w, min_size / h)
+        # round(), not int(): min_size / w * w can land just below min_size.
+        w, h = round(w * scale), round(h * scale)
+    else:
+        w, h = int(w), int(h)
+
+    if max_size is not None and max_size > 0 and max(w, h) > max_size:
+        scale = max_size / max(w, h)
+        w = max(1, min(max_size, round(w * scale)))
+        h = max(1, min(max_size, round(h * scale)))
+
+    return w, h
+
+
 # load image loaders
 # Build platform-specific list from registry
 all_providers = get_provider_modules('image')
@@ -1381,6 +1649,7 @@ if USE_SDL3:
 image_libs.append(make_provider_tuple('ffpy', all_providers))
 image_libs.append(make_provider_tuple('pil', all_providers))
 image_libs.append(make_provider_tuple('thorvg_svg', all_providers))
+image_libs.append(make_provider_tuple('resvg_svg', all_providers))
 
 libs_loaded = core_register_libs('image', image_libs)
 

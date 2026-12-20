@@ -24,6 +24,80 @@ def kivy_window():
     yield Window
 
 
+class TestVerticalCentering:
+    """Constrained-height layout should split at the nearest newline."""
+
+    @pytest.fixture
+    def fixed_metrics_label(self):
+        from kivy.core.text import LabelBase
+
+        class FixedMetricsLabel(LabelBase):
+            def get_extents(self, text):
+                return len(text), 10
+
+            def get_cached_extents(self):
+                return self.get_extents
+
+        return FixedMetricsLabel
+
+    @pytest.mark.parametrize("valign", ["middle", "center"])
+    @pytest.mark.parametrize(
+        "height, expected_lines", [(30, 3), (40, 3), (20, 2)],
+        ids=["exact-fit", "fits", "overflows"])
+    def test_constrained_height_wrapped(
+            self, fixed_metrics_label, valign, height, expected_lines):
+        label = fixed_metrics_label(
+            text="Title\n" + "word " * 40,
+            text_size=(100, height), valign=valign)
+        assert label.render() == (100, height)
+        lines = ["".join(word.text for word in line.words)
+                 for line in label._cached_lines]
+        assert len(lines) == expected_lines
+        expected = ["Title", ("word " * 20).rstrip(), "word " * 20]
+        assert lines == expected[:expected_lines]
+        assert label._internal_size[1] <= height
+
+    @pytest.mark.parametrize("valign", ["middle", "center"])
+    def test_constrained_height_max_lines(self, fixed_metrics_label, valign):
+        label = fixed_metrics_label(
+            text="a\nb\nc\nd\ne", text_size=(100, 100),
+            valign=valign)
+        label.options['max_lines'] = 2
+        assert label.render() == (100, 100)
+        lines = ["".join(word.text for word in line.words)
+                 for line in label._cached_lines]
+        assert lines == ["c", "d"]
+
+    @pytest.mark.parametrize("valign", ["middle", "center"])
+    @pytest.mark.parametrize(
+        "text, height, expected",
+        [
+            ("a\nb\ncccccccccc\nd\ne\nf", 60,
+             ["a", "b", "cccccccccc", "d", "e", "f"]),
+            ("a\nb\ncccccccccc\nd\ne\nf", 40,
+             ["b", "cccccccccc", "d", "e"]),
+            ("aaa\nbbb\nc", 20, ["aaa", "bbb"]),
+            ("aa\nbbb\nc", 20, ["aa", "bbb"]),
+            ("a\nbbbbbbb", 20, ["a", "bbbbbbb"]),
+            ("aaaaaaa\nb", 20, ["aaaaaaa", "b"]),
+            ("single", 10, ["single"]),
+        ],
+        ids=["fits", "overflows", "left-closer", "tie",
+             "left-only", "right-only", "no-newline"],
+    )
+    def test_constrained_height(
+            self, fixed_metrics_label, valign, text, height, expected):
+        # Use the real layout routine with fixed metrics, without a texture or
+        # provider-specific font sizes. Every line fits the available width.
+        label = fixed_metrics_label(
+            text=text, text_size=(100, height), valign=valign)
+        assert label.render() == (100, height)
+        lines = ["".join(word.text for word in line.words)
+                 for line in label._cached_lines]
+        assert lines == expected
+        assert label._internal_size[1] <= height
+
+
 class TestAvailableProviders:
     """Tests for LabelBase.available_providers() method."""
 
@@ -214,6 +288,38 @@ class TestSmallFontSize:
             label.get_extents("x")
 
 
+class TestPILLineBreaks:
+    """The PIL provider must not pass line or paragraph separators to Pillow.
+
+    libraqm 0.11, bundled with Pillow 13, rejects them, so measuring the
+    ``'\\n'`` tokens that ``TextInput`` produces raised
+    ``RuntimeError: raqm_layout() failed.``
+    """
+
+    LINE_BREAKS = ["\n", "\r", "\x1c", "\x1d", "\x1e", "\x85", "\u2029"]
+
+    @pytest.fixture
+    def pil_label_class(self, kivy_window):
+        from kivy.core.text import LabelBase
+
+        cls = LabelBase.get_provider_class("pil")
+        if cls is None:
+            pytest.skip("pil text provider is not available")
+        return cls
+
+    @pytest.mark.parametrize("char", LINE_BREAKS, ids=repr)
+    def test_line_break_is_not_measured(self, pil_label_class, char):
+        label = pil_label_class(font_size=20)
+        assert label.get_extents("a" + char + "b") == label.get_extents("ab")
+        assert label.get_extents(char)[0] == 0
+
+    @pytest.mark.parametrize("char", LINE_BREAKS, ids=repr)
+    def test_text_with_line_break_renders(self, pil_label_class, char):
+        label = pil_label_class(text="a" + char + "b", font_size=20)
+        label.refresh()
+        assert label.texture is not None
+
+
 class TestLabelWidgetProvider:
     """Tests for text_provider property on kivy.uix.label.Label widget."""
 
@@ -351,6 +457,41 @@ class TestMarkupLabelProvider:
             label.refresh()
             assert label.texture is not None
 
+    def test_widget_refs_and_anchors_with_text_provider(self, kivy_window):
+        """Label should expose refs and anchors for every text provider."""
+        from kivy.core.text import LabelBase
+        from kivy.tests.common import UnitTestTouch
+        from kivy.uix.label import Label
+
+        providers = LabelBase.available_providers()
+        assert providers
+        for provider in providers:
+            label = Label(
+                text="[ref=link]Link[/ref] [anchor=end]end",
+                markup=True,
+                text_provider=provider,
+            )
+            label.texture_update()
+            label.size = label.texture_size
+
+            assert list(label.refs) == ["link"], provider
+            assert list(label.anchors) == ["end"], provider
+            (x1, y1, x2, y2), = label.refs["link"]
+            assert label.anchors["end"][0] >= x2 > x1, provider
+
+            pressed = []
+            label.bind(on_ref_press=lambda _, ref: pressed.append(ref))
+            touch = UnitTestTouch(
+                label.x + (x1 + x2) / 2, label.top - (y1 + y2) / 2)
+            assert label.on_touch_down(touch), provider
+            assert pressed == ["link"], provider
+
+            # removing the text should also remove the refs and anchors
+            label.text = ""
+            label.texture_update()
+            assert label.refs == {}, provider
+            assert label.anchors == {}, provider
+
     def test_widget_markup_with_text_provider(self, kivy_window):
         """Label widget with markup=True and text_provider should work."""
         from kivy.uix.label import Label
@@ -422,6 +563,24 @@ class TestRegisterProvider:
             LabelBase.register_provider(LabelNoName)
 
 
+class TestResolveFontNameCache:
+    """resolve_font_name() should cache under the name the caller used."""
+
+    def test_font_name_without_extension_hits_cache(self):
+        from types import SimpleNamespace
+        from kivy.core.text import LabelBase
+
+        cache = {}
+        fake = SimpleNamespace(
+            options={"font_name": "fonts/Roboto-Regular", "font_family": None},
+            _fonts={},
+            _fonts_cache=cache,
+            _font_family_support=False,
+        )
+        LabelBase.resolve_font_name(fake)
+        assert fake.options["font_name_r"].endswith("Roboto-Regular.ttf")
+        assert "fonts/Roboto-Regular" in cache
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
-

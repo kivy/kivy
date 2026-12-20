@@ -27,6 +27,11 @@ class UtilsTest(unittest.TestCase):
         self.assertEqual(b, '6.3115 KB')
         c = format_bytes_to_human(646368746541)
         self.assertEqual(c, '601.98 GB')
+        # sizes of 1024 TB and above used to fall off the end of the loop
+        d = format_bytes_to_human(1024 ** 5)
+        self.assertEqual(d, '1.00 PB')
+        e = format_bytes_to_human(1024 ** 6)
+        self.assertEqual(e, '1024.00 PB')
 
     def test_boundary(self):
         x = boundary(-1000, 0, 100)
