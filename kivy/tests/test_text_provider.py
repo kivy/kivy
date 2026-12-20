@@ -492,6 +492,36 @@ class TestMarkupLabelProvider:
             assert label.refs == {}, provider
             assert label.anchors == {}, provider
 
+    def test_superscript_with_text_provider(self, kivy_window):
+        """Superscript should render with every text provider."""
+        from kivy.core.text import LabelBase
+        from kivy.uix.label import Label
+
+        providers = LabelBase.available_providers()
+        assert providers
+        for provider in providers:
+            label = Label(
+                text="x[sup]2[/sup]", markup=True, text_provider=provider)
+            label.texture_update()
+            assert label.texture is not None, provider
+
+    def test_pil_superscript_is_not_cut_off(self, kivy_window, monkeypatch):
+        """A line with only superscript is as tall as the superscript, so the
+        text must start at the top of the line."""
+        from kivy.core.text.markup import get_markup_label_class
+
+        cls = get_markup_label_class("pil")
+        if cls is None:
+            pytest.skip("pil text provider is not available")
+        label = cls(text="[sup]note[/sup]", font_size=40)
+        positions = []
+        monkeypatch.setattr(
+            label, "_render_text",
+            lambda text, x, y: positions.append((text, y)))
+        label.refresh()
+        label.texture.bind()  # the text is rendered on the first bind
+        assert positions == [("note", 0)]
+
     def test_widget_markup_with_text_provider(self, kivy_window):
         """Label widget with markup=True and text_provider should work."""
         from kivy.uix.label import Label
