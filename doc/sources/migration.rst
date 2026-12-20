@@ -216,6 +216,39 @@ accepts ``title`` and ``item`` kwargs) and pass it via ``title_class``.
 
     :attr:`~kivy.uix.accordion.AccordionItem.title_class` documentation.
 
+
+*Removal of the experimental kivy.storage module*
+
+In Kivy 3.x.x, the ``kivy.storage`` module (``JsonStore``, ``DictStore`` and
+``RedisStore``) has been removed. It had been marked experimental since its
+introduction in 1.7.0. Use the Python standard library instead: ``json`` for
+simple data, or ``sqlite3`` for larger or queryable data.
+
+.. code-block:: python
+
+    # Kivy 2.x.x
+    from kivy.storage.jsonstore import JsonStore
+
+    store = JsonStore('settings.json')
+    store.put('player', name='Ada', score=10)
+    score = store.get('player')['score']
+
+    # Kivy 3.x.x
+    import json
+    from pathlib import Path
+
+    path = Path(app.user_data_dir) / 'settings.json'
+    path.write_text(json.dumps({'player': {'name': 'Ada', 'score': 10}}))
+    score = json.loads(path.read_text())['player']['score']
+
+Save files in :attr:`App.user_data_dir <kivy.app.App.user_data_dir>`, or on
+desktop use the `platformdirs <https://github.com/tox-dev/platformdirs>`_
+package for other locations.
+
+Existing data files remain readable: ``JsonStore`` files are plain JSON, and
+``DictStore`` files are a pickled ``dict`` (only unpickle files you trust). For
+``RedisStore``, use `redis-py <https://github.com/redis/redis-py>`_ directly.
+
 ==============
 ButtonBehavior
 ==============
