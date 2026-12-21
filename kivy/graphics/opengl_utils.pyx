@@ -33,6 +33,15 @@ cdef int _gl_version_minor = -1
 cdef str _platform = str(platform)
 
 
+cdef str _gl_get_string(GLenum name):
+    # glGetString returns NULL when it fails (for example GL_EXTENSIONS in
+    # a core profile context). Converting NULL to str would crash.
+    cdef const char *value = <const char *>cgl.glGetString(name)
+    if value == NULL:
+        return ''
+    return value
+
+
 cpdef list gl_get_extensions():
     '''Return a list of OpenGL extensions available. All the names in the list
     have the `GL_` stripped at the start (if it exists) and are in lowercase.
@@ -45,7 +54,7 @@ cpdef list gl_get_extensions():
     global _gl_extensions
     cdef str extensions
     if not _gl_extensions:
-        extensions = <char *>cgl.glGetString(GL_EXTENSIONS)
+        extensions = _gl_get_string(GL_EXTENSIONS)
         _gl_extensions[:] = [x[3:].lower() if x[:3] == 'GL_' else x.lower()\
                 for x in extensions.split()]
     return _gl_extensions
@@ -118,7 +127,7 @@ cpdef int gl_has_capability(int cap):
         msg = 'NPOT texture support'
         if _platform == 'ios' or _platform == 'android':
             # Adreno 200 renderer doesn't support NPOT
-            sval = <char *>cgl.glGetString(GL_RENDERER)
+            sval = _gl_get_string(GL_RENDERER)
             if sval == 'Adreno 200':
                 value = 0
             else:
@@ -249,7 +258,7 @@ cpdef tuple gl_get_version():
     if _gl_version_major == -1:
 
         _gl_version_minor = _gl_version_major = 0
-        version = <char *>cgl.glGetString(GL_VERSION)
+        version = _gl_get_string(GL_VERSION)
 
         try:
             # same parsing algo as Panda3D

@@ -8,7 +8,7 @@ OpenCV Camera: Implement CameraBase with OpenCV
 
 from __future__ import division
 
-__all__ = ('CameraOpenCV')
+__all__ = ('CameraOpenCV',)
 
 
 from kivy.logger import Logger

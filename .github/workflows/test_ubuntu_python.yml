@@ -13,7 +13,7 @@ jobs:
     - name: Set up Python 3
       uses: actions/setup-python@v7
       with:
-        python-version: 3.14
+        python-version: 3.15
     - name: Install CI/CD Python requirements
       run: |
         python -m pip install -r .ci/cicd-requirements.txt
@@ -24,12 +24,17 @@ jobs:
   unit_test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python: [ '3.13', '3.14' ]
     env:
       DISPLAY: ':99.0'
-      # TODO: Only run tests on 3.14 once "ffpyplayer" works with Python 3.14
-      KIVY_TEST_AUDIO: ${{ matrix.python == '3.14' && '0' || '1' }}
+      # Runners have no sound device; SDL3 plays to the dummy driver in real
+      # time, so the sdl3 audio behavior tests run.
+      SDL_AUDIO_DRIVER: dummy
+      # These audio providers must play here: their tests fail instead of
+      # skipping (kivy/tests/audio_common.py).
+      KIVY_TEST_AUDIO_REQUIRE: sdl3,gstplayer
     steps:
     - uses: actions/checkout@v7
     - name: Set up Python 3
@@ -43,6 +48,7 @@ jobs:
       run: |
         source .ci/ubuntu_ci.sh
         install_ubuntu_build_deps
+        install_ubuntu_gstreamer_runtime
         ./tools/build_linux_dependencies.sh
     - name: Setup env
       run: |
@@ -53,6 +59,14 @@ jobs:
         source .ci/ubuntu_ci.sh
         export KIVY_DEPS_ROOT=$(pwd)/kivy-dependencies
         install_kivy
+    - name: Choose the audio test formats
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        BEFORE_SHA: ${{ github.event.before }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: bash .ci/audio_formats.sh
     - name: Test Kivy
       run: |
         source .ci/ubuntu_ci.sh
@@ -77,7 +91,7 @@ jobs:
     - name: Set up Python 3
       uses: actions/setup-python@v7
       with:
-        python-version: 3.14
+        python-version: 3.15
     - name: Install dependencies
       run: |
         source .ci/ubuntu_ci.sh

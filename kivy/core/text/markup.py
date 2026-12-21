@@ -494,22 +494,27 @@ class MarkupLabel(MarkupLabelBase):
                     pph = wh
                     psp = script_pos
                 else:
-                    script_pos = (lh - wh) / 1.25
+                    # A fractional line_height can make the word slightly taller
+                    # than the truncated line height, putting it above the line.
+                    script_pos = max(0, (lh - wh) / 1.25)
                     psp = pph = 0
+                word_y = y + script_pos
                 if len(word.text):
-                    render_text(word.text, x, y + script_pos)
+                    render_text(word.text, x, word_y)
 
                 # should we record refs ?
                 ref = options['_ref']
                 if ref is not None:
                     if ref not in refs:
                         refs[ref] = []
-                    refs[ref].append((x, y, x + word.lw, y + wh))
+                    refs[ref].append((x, word_y, x + word.lw, word_y + wh))
 
                 # Should we record anchors?
                 anchor = options['_anchor']
                 if anchor is not None:
                     if anchor not in anchors:
+                        # An anchor is a position to scroll to, not a box around
+                        # a word, so it stays at the top of its line.
                         anchors[anchor] = (x, y)
                 x += word.lw
             y += lh

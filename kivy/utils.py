@@ -521,13 +521,20 @@ def format_bytes_to_human(size, precision=2):
         >>> format_bytes_to_human(646368746541)
         '601.98 GB'
 
+    .. versionchanged:: 3.0.0
+        Sizes that round up to 1024 of the current unit now use the next unit,
+        so ``1024 ** 2 - 1`` is ``1.00 MB`` rather than ``1024.00 KB``.
+
     '''
     size = int(size)
     fmt = '%%1.%df %%s' % precision
-    for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
-        if size < 1024.0:
+    units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+    for unit in units[:-1]:
+        # compare the rounded value, so 1023.996 KB is not shown as 1024.00 KB
+        if round(size, precision) < 1024.0:
             return fmt % (size, unit)
         size /= 1024.0
+    return fmt % (size, units[-1])
 
 
 def _get_platform():

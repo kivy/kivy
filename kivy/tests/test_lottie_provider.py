@@ -428,6 +428,96 @@ class TestCollectSlotIds(unittest.TestCase):
         self.assertIsInstance(result, frozenset)
 
 
+class _FakePicture:
+    '''Reports a fixed native size, like ``Picture.get_size``.'''
+
+    def __init__(self, width, height):
+        self.size = width, height
+
+    def get_size(self):
+        from kivy.lib.thorvg import Result
+        return (Result.SUCCESS, *self.size)
+
+
+@pytest.fixture
+def lottie_config():
+    '''Provide an empty ``[lottie]`` config section, restored afterwards.'''
+    from kivy.config import Config
+    saved = None
+    if Config.has_section('lottie'):
+        saved = dict(Config.items('lottie'))
+        Config.remove_section('lottie')
+    Config.add_section('lottie')
+    yield Config
+    Config.remove_section('lottie')
+    if saved is not None:
+        Config.add_section('lottie')
+        for key, value in saved.items():
+            Config.set('lottie', key, value)
+
+
+@pytest.mark.skipif(_SKIP_THORVG, reason=_SKIP_REASON)
+class TestResolveRenderSize:
+    '''Tests for the rasterization size floor and ``[lottie] max_size``.'''
+
+    @pytest.mark.parametrize(('native', 'render_size', 'expected'), [
+        # At or below the default cap: only the floor applies.
+        ((600, 800), None, (600, 800)),
+        ((128, 64), None, (1024, 512)),
+        ((4096, 4096), None, (4096, 4096)),
+        ((0, 0), None, (512, 512)),
+        # A large native size is capped, preserving the aspect ratio.
+        ((100000, 50000), None, (4096, 2048)),
+        ((50000, 100000), None, (2048, 4096)),
+        # Neither axis drops below one pixel.
+        ((100000, 1), None, (4096, 1)),
+        # The floor can push the longest axis past the cap.
+        ((1024, 64), None, (4096, 256)),
+        # An explicit size is capped too, with or without a native size.
+        ((24, 24), (8192, 8192), (4096, 4096)),
+        ((72, 24), (2048, 2048), (4096, 1365)),
+        ((0, 0), (8192, 8192), (4096, 4096)),
+    ])
+    def test_default_cap(self, lottie_config, native, render_size, expected):
+        from kivy.core.lottie.lottie_thorvg import _resolve_render_size
+        size = _resolve_render_size(_FakePicture(*native), render_size)
+        assert size == expected
+        assert all(isinstance(side, int) for side in size)
+
+    def test_configured_cap(self, lottie_config):
+        from kivy.core.lottie.lottie_thorvg import _resolve_render_size
+        lottie_config.set('lottie', 'max_size', '1000')
+        assert _resolve_render_size(_FakePicture(4000, 2000), None) == (
+            1000, 500)
+
+    def test_zero_disables_cap(self, lottie_config):
+        from kivy.core.lottie.lottie_thorvg import _resolve_render_size
+        lottie_config.set('lottie', 'max_size', '0')
+        assert _resolve_render_size(_FakePicture(8000, 6000), None) == (
+            8000, 6000)
+
+    def test_load_caps_declared_size(self, lottie_config, tmp_path):
+        import json
+        from kivy.core.lottie.lottie_thorvg import LottieThorvg
+
+        lottie_config.set('lottie', 'max_size', '256')
+        data = json.loads(Path(FIXTURE).read_text(encoding='utf-8'))
+        data['w'], data['h'] = 100000, 50000
+        path = tmp_path / 'huge.json'
+        path.write_text(json.dumps(data), encoding='utf-8')
+
+        provider = LottieThorvg(filename=str(path), size=None)
+        # unload() renders a frame, which would need a GL context.
+        provider._render_frame = lambda frame: None
+        try:
+            assert provider.duration > 0
+            assert (provider._render_w, provider._render_h) == (256, 128)
+            assert (provider._tvg_canvas.w, provider._tvg_canvas.h) == (
+                256, 128)
+        finally:
+            provider.unload()
+
+
 if __name__ == '__main__':
     import sys
     sys.stdout = sys.__stdout__

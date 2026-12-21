@@ -157,12 +157,28 @@ To raise the issue:
 [python-for-android](https://github.com/kivy/python-for-android/issues/),
 [kivy-ios](https://github.com/kivy/kivy-ios/issues/),
 etc.
-2. Set the title of your issue - use it to describe the problem succintly.
+2. Set the title of your issue - use it to describe the problem succinctly.
 3. Explain exactly what to do to reproduce the issue and paste the link of the
    output posted on [GitHub's gist](http://gist.github.com/).
 4. Use the Preview tab to check how it looks - if you've pasted logs straight in
 at can cause formatting chaos.
 5. Submit it and you're done!
+
+## Policy on External Tutorials and Links
+
+We welcome links to high-quality, external educational resources that help
+users learn Python and Kivy. However, to maintain the integrity of our
+documentation, we strictly enforce the following rules:
+
+1. **No Paywalled or Gated Content:** We do not accept links to interactive
+   learning applications, platforms, or articles that require a paid
+   subscription, account registration, or use artificial "energy limits" to
+   restrict learning.
+2. **Preference for Open Source:** Priority is given to community-driven,
+   100% free, and open-source documentation.
+3. **No Commercial Backlink Placement:** Pull requests submitted solely to
+   generate search engine optimization (SEO) backlinks for companies or
+   bootcamps will be closed.
 
 ## Code Contributions
 
@@ -194,7 +210,7 @@ code history (you can opt out if you don't want that).
   The checker used is [pre-commit](https://pre-commit.com/). If you need to
   skip a particular check see its
   [documentation](https://pre-commit.com/#temporarily-disabling-hooks),
-  but, in summmary, on Linux, putting `SKIP=hookname` in front of `git commit`
+  but, in summary, on Linux, putting `SKIP=hookname` in front of `git commit`
   will skip that hook. The name of the offending hook is shown when it fails.
 
 ### Performance
@@ -402,7 +418,7 @@ These instructions are specific to the Kivy framework (i.e. kivy/kivy in GitHub)
 
 Tests are located in the `kivy/tests` folder. If you find a bug in Kivy, a good
 thing to do is to write a minimal case showing the issue and to ask on the
-support chnnels if the behaviour shown is intended or a real bug. If you
+support channels if the behaviour shown is intended or a real bug. If you
 contribute your code as a
 [unittest](https://docs.python.org/3/library/unittest.html), it will prevent the
 bug from coming back unnoticed in the future (a "regression"), and will
@@ -646,6 +662,26 @@ The reference images are named::
     ref_<classname>_<funcname>-<r-call-count>.png
 
 You can easily replace the reference image with a new one if you wish.
+
+### Audio tests
+
+The audio tests in `kivy/tests/test_audio_*.py` play real files through
+every audio provider installed. Three environment variables control them:
+
+* `KIVY_TEST_AUDIO=0` skips the tests that need an audio device.
+* `KIVY_TEST_AUDIO_REQUIRE=sdl3,gstplayer` makes the named providers'
+  tests fail instead of skip when they can't play (CI uses this).
+* `KIVY_TEST_AUDIO_FORMATS=all` plays every format a provider claims;
+  by default each provider plays one, plus a few format cases that check
+  Kivy logic of their own. CI plays every format when a change touches the
+  audio providers or their dependencies. `KIVY_TEST_AUDIO_FORMATS=m4a,aac`
+  plays only those formats.
+* `KIVY_TEST_AUDIO_TIMING=1` also runs the `test_timing_*` tests, which
+  check how fast a provider is: how late it reports the end of a sound,
+  how quickly a seek lands. CI never sets it, since on a shared runner
+  those checks time the runner. If you change an audio provider, run
+  `kivy/tests/test_audio_behavior.py` with it on a machine with an audio
+  device, and say in the pull request which platforms you ran it on.
 
 ### Coverage reports
 

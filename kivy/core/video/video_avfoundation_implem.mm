@@ -14,8 +14,14 @@
  * something is fundamentally wrong (no ANGLE display, IOSurface
  * extension missing, eglChooseConfig fails, eglCreatePbufferFromClient-
  * Buffer fails on a known-good frame) -- the player gives up cleanly
- * and dispatches an EOS so the widget surfaces a clear failure instead
- * of a stuck black screen.
+ * and reports an error (hasError()/lastError()), which the Cython layer
+ * turns into VideoBase.on_error, so the widget surfaces a clear failure
+ * instead of a stuck black screen.
+ *
+ * Load and playback failures are reported the same way: an invalid URL,
+ * AVPlayerItem.status reaching AVPlayerItemStatusFailed (a missing file
+ * or an unsupported format), and
+ * AVPlayerItemFailedToPlayToEndTimeNotification (a failure mid-stream).
  *
  * Thumbnails (generateThumbnail) still use a CPU-copy CGImage -> BGRA
  * path; that's a one-shot read, not the per-frame hot path.
@@ -129,8 +135,10 @@ static bool _kivyResolveANGLEGL(void) {
 #endif  /* TARGET_OS_IPHONE || TARGET_IPHONE_SIMULATOR */
 
 
-// KVO context tag for the single observer we install (timeControlStatus).
+// KVO context tags for the observers we install: AVPlayer's
+// timeControlStatus (buffering) and AVPlayerItem's status (load failure).
 static char kTimeControlStatusContext;
+static char kItemStatusContext;
 
 
 #if TARGET_OS_IPHONE || TARGET_IPHONE_SIMULATOR
@@ -235,6 +243,8 @@ VideoFrame::~VideoFrame() {
     }
     if (context == &kTimeControlStatusContext) {
         mOwner->_onTimeControlStatusChanged();
+    } else if (context == &kItemStatusContext) {
+        mOwner->_onItemStatusChanged();
     } else {
         [super observeValueForKeyPath:keyPath
                              ofObject:object
@@ -246,6 +256,13 @@ VideoFrame::~VideoFrame() {
 - (void)playbackEnded:(NSNotification *)notification {
     if (mOwner != NULL) {
         mOwner->_onPlaybackEnded();
+    }
+}
+
+- (void)playbackFailed:(NSNotification *)notification {
+    if (mOwner != NULL) {
+        mOwner->_onPlaybackFailed(
+            notification.userInfo[AVPlayerItemFailedToPlayToEndTimeErrorKey]);
     }
 }
 
@@ -264,7 +281,9 @@ VideoPlayer::VideoPlayer(const char *url)
       mAutomaticallyWaitsToMinimizeStalling(true),
       mCurrentFrame(NULL), mHasFrame(false),
       mItemPrepared(false), mObserversInstalled(false),
+      mRejoinLive(false),
       mZeroCopyFailed(false),
+      mHasError(false),
       mZeroCopyProbed(false), mZeroCopyAvailable(false),
       mEGLDisplay(NULL), mEGLConfig(NULL), mEGLPbuffer(NULL),
       mBoundPixelBuffer(NULL),
@@ -331,7 +350,7 @@ void VideoPlayer::load() {
             nsurl = [NSURL URLWithString:mUrl];
         }
         if (nsurl == nil) {
-            NSLog(@"VideoAVFoundation: invalid URL %@", mUrl);
+            _setError([NSString stringWithFormat:@"invalid URL: %@", mUrl]);
             return;
         }
 
@@ -376,10 +395,24 @@ void VideoPlayer::_installObservers() {
               forKeyPath:@"timeControlStatus"
                  options:NSKeyValueObservingOptionNew
                  context:&kTimeControlStatusContext];
+    // AVPlayerItem.status reaches AVPlayerItemStatusFailed when the
+    // asset can't be opened or decoded (missing file, unsupported
+    // format). Initial: also check the status as it is right now, in
+    // case the item failed before the observer was attached.
+    [mPlayerItem addObserver:mDelegate
+                  forKeyPath:@"status"
+                     options:(NSKeyValueObservingOptionInitial |
+                              NSKeyValueObservingOptionNew)
+                     context:&kItemStatusContext];
     [[NSNotificationCenter defaultCenter]
         addObserver:mDelegate
            selector:@selector(playbackEnded:)
                name:AVPlayerItemDidPlayToEndTimeNotification
+             object:mPlayerItem];
+    [[NSNotificationCenter defaultCenter]
+        addObserver:mDelegate
+           selector:@selector(playbackFailed:)
+               name:AVPlayerItemFailedToPlayToEndTimeNotification
              object:mPlayerItem];
     mObserversInstalled = true;
 }
@@ -396,9 +429,17 @@ void VideoPlayer::_removeObservers() {
         @catch (NSException *) { /* ignore double-remove */ }
     }
     if (mPlayerItem != nil && mDelegate != nil) {
+        @try {
+            [mPlayerItem removeObserver:mDelegate forKeyPath:@"status"];
+        }
+        @catch (NSException *) { /* ignore double-remove */ }
         [[NSNotificationCenter defaultCenter]
             removeObserver:mDelegate
                       name:AVPlayerItemDidPlayToEndTimeNotification
+                    object:mPlayerItem];
+        [[NSNotificationCenter defaultCenter]
+            removeObserver:mDelegate
+                      name:AVPlayerItemFailedToPlayToEndTimeNotification
                     object:mPlayerItem];
     }
     mObserversInstalled = false;
@@ -438,17 +479,32 @@ void VideoPlayer::unload() {
         }
 
         mItemPrepared = false;
+        mRejoinLive = false;
         mIsEOS = false;
         mWantPlay = false;
         mBuffering = false;
+        {
+            std::lock_guard<std::mutex> lock(mErrorLock);
+            mHasError = false;
+            mError.clear();
+        }
     }
 }
 
 void VideoPlayer::play() {
     mWantPlay = true;
-    if (mPlayer != nil) {
-        [mPlayer play];
+    if (mPlayer == nil) {
+        return;
     }
+    if (mRejoinLive) {
+        mRejoinLive = false;
+        CMTimeRange last =
+            [[mPlayerItem.seekableTimeRanges lastObject] CMTimeRangeValue];
+        if (CMTIMERANGE_IS_VALID(last) && !CMTIMERANGE_IS_EMPTY(last)) {
+            [mPlayer seekToTime:CMTimeRangeGetEnd(last)];
+        }
+    }
+    [mPlayer play];
 }
 
 void VideoPlayer::pause() {
@@ -460,13 +516,27 @@ void VideoPlayer::pause() {
 
 void VideoPlayer::stop() {
     pause();
-    if (mPlayer != nil) {
+    if (mPlayer == nil) {
+        return;
+    }
+    if (_isLive()) {
+        mRejoinLive = true;
+    } else {
         [mPlayer seekToTime:kCMTimeZero];
     }
 }
 
+// A live HLS stream: the item is ready but has no duration.
+bool VideoPlayer::_isLive() {
+    return mPlayerItem != nil &&
+        mPlayerItem.status == AVPlayerItemStatusReadyToPlay &&
+        CMTIME_IS_INDEFINITE(mPlayerItem.duration);
+}
+
 void VideoPlayer::seek(double seconds, bool precise) {
-    if (mPlayer == nil) {
+    // The widget rewinds to 0 after every stop(); a stopped live stream
+    // rejoins at the live edge on play() instead.
+    if (mPlayer == nil || mRejoinLive) {
         return;
     }
     if (seconds < 0.0) {
@@ -583,21 +653,16 @@ void VideoPlayer::_stageFrameFromBuffer(CVPixelBufferRef pb, double pts) {
     //
     // All of these are unrecoverable for this player: every subsequent
     // frame will hit the same failure. Drop the pixel buffer, latch a
-    // one-shot failure flag, log a clear diagnostic, and dispatch EOS
-    // so the widget surfaces a clean failure rather than a stuck
-    // black screen.
+    // one-shot failure flag, and report an error, so the widget
+    // surfaces a clean failure (on_error, state 'stop') rather than a
+    // stuck black screen. This used to be reported as an EOS, which an
+    // app can't tell apart from a video that finished, and which
+    // eos='loop' would try to replay.
     CVPixelBufferRelease(pb);
     if (!mZeroCopyFailed.exchange(true)) {
-        NSLog(@"VideoAVFoundation: zero-copy delivery failed; this "
-              @"build requires the ANGLE GL backend with the "
-              @"EGL_ANGLE_iosurface_client_buffer extension. "
-              @"Dispatching EOS.");
-        mIsEOS = true;
-        if (mDelegate != nil) {
-            [mDelegate performSelectorOnMainThread:@selector(playbackEnded:)
-                                        withObject:nil
-                                     waitUntilDone:NO];
-        }
+        _setError(@"zero-copy delivery failed; this build requires the "
+                  @"ANGLE GL backend with the "
+                  @"EGL_ANGLE_iosurface_client_buffer extension");
     }
 }
 
@@ -644,6 +709,87 @@ void VideoPlayer::_onPlaybackEnded() {
     mIsEOS = true;
     mWantPlay = false;
     mBuffering = false;
+}
+
+bool VideoPlayer::hasError() {
+    return mHasError.load();
+}
+
+const char *VideoPlayer::lastError() {
+    std::lock_guard<std::mutex> lock(mErrorLock);
+    return mError.c_str();
+}
+
+// Records the first failure only; later ones are usually consequences
+// of it. Not logged here: the Cython layer logs it through Kivy's
+// Logger when it reports the error.
+void VideoPlayer::_setError(NSString *message) {
+    std::lock_guard<std::mutex> lock(mErrorLock);
+    if (mHasError.load()) {
+        return;
+    }
+    const char *utf8 = [message UTF8String];
+    mError = (utf8 != NULL) ? utf8 : "unknown error";
+    mWantPlay = false;
+    mBuffering = false;
+    mHasError = true;
+}
+
+// AVFoundation often reports a generic error, such as "The operation
+// could not be completed" (-11800), and keeps the cause in
+// NSUnderlyingErrorKey. Add each cause's code, and its description when
+// it says more than the generic "couldn't be completed" text. An App
+// Transport Security block of a file (not a stream) arrives as a bare
+// OSStatus -1022, so name it.
+static NSString *_kivyDescribeError(NSError *error, NSString *fallback) {
+    if (error == nil) {
+        return fallback;
+    }
+    NSMutableString *codes = [NSMutableString stringWithFormat:@"%@ %ld",
+        error.domain, (long)error.code];
+    NSMutableString *details = [NSMutableString string];
+    NSMutableSet *seen = [NSMutableSet setWithObject:@(error.code)];
+    id cause = error.userInfo[NSUnderlyingErrorKey];
+    for (int depth = 0; depth < 4 && [cause isKindOfClass:[NSError class]];
+            depth++) {
+        NSError *e = (NSError *)cause;
+        cause = e.userInfo[NSUnderlyingErrorKey];
+        if ([seen containsObject:@(e.code)]) {
+            continue;
+        }
+        [seen addObject:@(e.code)];
+        [codes appendFormat:@", %@ %ld", e.domain, (long)e.code];
+        NSString *text = nil;
+        if ([e.domain isEqualToString:NSOSStatusErrorDomain] &&
+                e.code == NSURLErrorAppTransportSecurityRequiresSecureConnection) {
+            text = @"the App Transport Security policy requires the use "
+                   @"of a secure connection";
+        } else {
+            NSString *generic = [NSError errorWithDomain:e.domain code:e.code
+                                                userInfo:nil].localizedDescription;
+            if (![e.localizedDescription isEqualToString:generic]) {
+                text = e.localizedDescription;
+            }
+        }
+        if (text != nil) {
+            [details appendFormat:@": %@", text];
+        }
+    }
+    return [NSString stringWithFormat:@"%@ (%@)%@",
+            error.localizedDescription, codes, details];
+}
+
+void VideoPlayer::_onItemStatusChanged() {
+    if (mPlayerItem == nil ||
+            mPlayerItem.status != AVPlayerItemStatusFailed) {
+        return;
+    }
+    _setError(_kivyDescribeError(mPlayerItem.error,
+                                 @"the video could not be loaded"));
+}
+
+void VideoPlayer::_onPlaybackFailed(NSError *error) {
+    _setError(_kivyDescribeError(error, @"playback failed"));
 }
 
 

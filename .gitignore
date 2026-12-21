@@ -1,6 +1,6 @@
 .coverage
-Kivy.egg-info
-Kivy-*.dist-info
+*.egg-info
+*.dist-info
 *.so
 *.pyd
 *.pyc
@@ -36,6 +36,8 @@ kivy/include/config.h
 kivy/include/config.pxi
 kivy/lib/gstplayer/_gstplayer.c
 kivy/core/camera/camera_avfoundation.c
+kivy/core/video/video_avfoundation.cpp
+kivy/core/video/video_mediafoundation.cpp
 kivy/tests/build
 kivy/tests/results
 kivy/tests/image-testsuite
@@ -62,6 +64,7 @@ MANIFEST
 
 kivy/core/image/img_imageio.c
 kivy/core/audio_output/audio_sdl3.c
+kivy/core/audio_output/audio_mediafoundation.cpp
 kivy/core/text/text_sdlttf.c
 kivy/core/window/window_x11.c
 kivy/lib/vidcore_lite/bcm.c

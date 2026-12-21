@@ -29,7 +29,7 @@ class DemoEffect(EffectWidget):
 
 widget = Builder.load_string('''
 DemoEffect:
-    effects: [self.effect_reference] if checkbox.active else []
+    effects: [self.effect_reference] if checkbox.activated else []
     orientation: 'vertical'
     Button:
         text: 'Some text so you can see what happens.'
@@ -40,7 +40,7 @@ DemoEffect:
             text: 'Enable effect?'
         CheckBox:
             id: checkbox
-            active: True
+            activated: True
 ''')
 
 

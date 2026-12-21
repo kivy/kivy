@@ -293,8 +293,6 @@ class LabelBase(object):
 
     '''
 
-    __slots__ = ('options', 'texture', '_label', '_text_size')
-
     _cached_lines = []
 
     _fonts = {}
@@ -559,6 +557,7 @@ class LabelBase(object):
         elif fontname in fontscache:
             options['font_name_r'] = fontscache[fontname]
         else:
+            cache_key = fontname
             filename = resource_find(fontname)
             if not filename and not fontname.endswith('.ttf'):
                 fontname = '{}.ttf'.format(fontname)
@@ -569,7 +568,7 @@ class LabelBase(object):
                 filename = pep8_fn = os.path.join(kivy_data_dir, fontname)
                 if not os.path.exists(pep8_fn) or not os.path.isfile(pep8_fn):
                     raise IOError('Label: File %r not found' % fontname)
-            fontscache[fontname] = filename
+            fontscache[cache_key] = filename
             options['font_name_r'] = filename
 
     @staticmethod
@@ -939,27 +938,28 @@ class LabelBase(object):
 
         if uh is not None and (options['valign'] == 'middle' or
                                options['valign'] == 'center'):
+            w, h, clipped = layout_text(text, lines, (0, 0), (uw, None),
+                options, self.get_cached_extents(), True, True)
             center = -1  # pos of newline
             if len(text) > 1:
                 middle = int(len(text) // 2)
                 l, r = text.rfind('\n', 0, middle), text.find('\n', middle)
                 if l != -1 and r != -1:
-                    center = l if center - l <= r - center else r
+                    center = l if middle - l <= r - middle else r
                 elif l != -1:
                     center = l
                 elif r != -1:
                     center = r
-            # if a newline split text, render from center down and up til uh
-            if center != -1:
+            # if the full text overflows, lay out from the newline nearest
+            # the middle
+            if center != -1 and (h > uh or clipped):
+                del lines[:]
                 # layout from center down until half uh
                 w, h, clipped = layout_text(text[center + 1:], lines, (0, 0),
                 (uw, uh / 2), options, self.get_cached_extents(), True, True)
                 # now layout from center upwards until uh is reached
                 w, h, clipped = layout_text(text[:center + 1], lines, (w, h),
                 (uw, uh), options, self.get_cached_extents(), False, True)
-            else:  # if there's no new line, layout everything
-                w, h, clipped = layout_text(text, lines, (0, 0), (uw, None),
-                options, self.get_cached_extents(), True, True)
         else:  # top or bottom
             w, h, clipped = layout_text(text, lines, (0, 0), (uw, uh), options,
                 self.get_cached_extents(), options['valign'] == 'top', True)

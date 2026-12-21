@@ -100,7 +100,7 @@ class Animation(EventDispatcher):
             Transition function for animate properties. It can be the name of a
             method from :class:`AnimationTransition`.
         `step` or `s`: float
-            Step in milliseconds of the animation. Defaults to 0, which means
+            Step in seconds of the animation. Defaults to 0, which means
             the animation is updated for every frame.
 
             To update the animation less often, set the step value to a float.
@@ -299,7 +299,11 @@ class Animation(EventDispatcher):
         d = self._widgets[widget.uid] = {
             'widget': widget,
             'properties': {},
-            'time': None}
+            'time': None,
+            # the first update advances by at most one regular frame, so a
+            # slow frame right after start() doesn't skip into the animation;
+            # 1 / 60 covers start() being called in an unusually short frame
+            'first_step': max(self._step, Clock.frametime, 1 / 60.)}
 
         # get current values
         p = d['properties']
@@ -336,16 +340,19 @@ class Animation(EventDispatcher):
             anim = widgets[uid]
             widget = anim['widget']
 
-            if isinstance(widget, WeakProxy) and not len(dir(widget)):
-                # empty proxy, widget is gone. ref: #2458
-                self._widgets.pop(uid, None)
-                self._clock_uninstall()
-                if not self._widgets:
-                    self._unregister()
-                continue
+            if isinstance(widget, WeakProxy):
+                try:
+                    widget.__ref__()
+                except ReferenceError:
+                    # empty proxy, widget is gone. ref: #2458
+                    self._widgets.pop(uid, None)
+                    self._clock_uninstall()
+                    if not self._widgets:
+                        self._unregister()
+                    continue
 
             if anim['time'] is None:
-                anim['time'] = 0.
+                anim['time'] = min(dt, anim['first_step'])
             else:
                 anim['time'] += dt
 
@@ -370,7 +377,7 @@ class Animation(EventDispatcher):
 
     def _calculate(self, a, b, t):
         _calculate = self._calculate
-        if isinstance(a, list) or isinstance(a, tuple):
+        if isinstance(a, (list, tuple)):
             if isinstance(a, list):
                 tp = list
             else:

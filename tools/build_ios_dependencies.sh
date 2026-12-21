@@ -6,7 +6,7 @@ set -e -x
 _REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 # iOS SDL3
-IOS__SDL3__VERSION="3.4.2"
+IOS__SDL3__VERSION="3.4.20"
 IOS__SDL3__URL="https://github.com/libsdl-org/SDL/releases/download/release-$IOS__SDL3__VERSION/SDL3-$IOS__SDL3__VERSION.tar.gz"
 IOS__SDL3__FOLDER="SDL3-$IOS__SDL3__VERSION"
 
@@ -16,7 +16,7 @@ IOS__SDL3_IMAGE__URL="https://github.com/libsdl-org/SDL_image/releases/download/
 IOS__SDL3_IMAGE__FOLDER="SDL3_image-$IOS__SDL3_IMAGE__VERSION"
 
 # iOS SDL3_mixer
-IOS__SDL3_MIXER__VERSION="3.2.0"
+IOS__SDL3_MIXER__VERSION="3.2.4"
 IOS__SDL3_MIXER__URL="https://github.com/libsdl-org/SDL_mixer/releases/download/release-$IOS__SDL3_MIXER__VERSION/SDL3_mixer-$IOS__SDL3_MIXER__VERSION.tar.gz"
 IOS__SDL3_MIXER__FOLDER="SDL3_mixer-$IOS__SDL3_MIXER__VERSION"
 
@@ -29,6 +29,24 @@ IOS__ANGLE__VERSION="chromium-6943_rev1"
 IOS__ANGLE_URL="https://github.com/kivy/angle-builder/releases/download/${IOS__ANGLE__VERSION}/angle-iphoneall-universal.tar.gz"
 IOS__ANGLE__FOLDER="angle-iphoneall-universal"
 
+# Run the SDL library's external/download.sh, retrying if a git clone fails.
+download_externals() {
+  local attempt
+  for attempt in 1 2 3; do
+    if sh ./external/download.sh; then
+      return 0
+    fi
+    echo "Download attempt $attempt of 3 failed" >&2
+    if [ "$attempt" -lt 3 ]; then
+      # git does not clone into the directories left by the failed attempt
+      sed -n 's|^[[:space:]]*path = external/|external/|p' .gitmodules |
+        while read -r path; do rm -rf "./$path"; done
+      sleep 20
+    fi
+  done
+  return 1
+}
+
 # Clean the dependencies folder
 rm -rf ios-kivy-dependencies
 
@@ -39,11 +57,11 @@ mkdir ios-kivy-dependencies
 echo "Downloading dependencies..."
 mkdir ios-kivy-dependencies/download
 pushd ios-kivy-dependencies/download
-curl -L $IOS__SDL3__URL -o "${IOS__SDL3__FOLDER}.tar.gz"
-curl -L $IOS__SDL3_IMAGE__URL -o "${IOS__SDL3_IMAGE__FOLDER}.tar.gz"
-curl -L $IOS__SDL3_MIXER__URL -o "${IOS__SDL3_MIXER__FOLDER}.tar.gz"
-curl -L $IOS__SDL3_TTF__URL -o "${IOS__SDL3_TTF__FOLDER}.tar.gz"
-curl -L $IOS__ANGLE_URL -o "${IOS__ANGLE__FOLDER}.tar.gz"
+curl -fL --retry 5 $IOS__SDL3__URL -o "${IOS__SDL3__FOLDER}.tar.gz"
+curl -fL --retry 5 $IOS__SDL3_IMAGE__URL -o "${IOS__SDL3_IMAGE__FOLDER}.tar.gz"
+curl -fL --retry 5 $IOS__SDL3_MIXER__URL -o "${IOS__SDL3_MIXER__FOLDER}.tar.gz"
+curl -fL --retry 5 $IOS__SDL3_TTF__URL -o "${IOS__SDL3_TTF__FOLDER}.tar.gz"
+curl -fL --retry 5 $IOS__ANGLE_URL -o "${IOS__ANGLE__FOLDER}.tar.gz"
 popd
 
 # Extract the dependencies into build folder
@@ -129,7 +147,7 @@ popd
 
 echo "-- Build SDL3_ttf (Universal)"
 pushd $IOS__SDL3_TTF__FOLDER
-sh ./external/download.sh
+download_externals
 
 for platform in "iOS" "iOS Simulator"; do
     platform_arg=$([ "$platform" = "iOS" ] && echo "iphoneos" || echo "iphonesimulator")

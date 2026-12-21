@@ -85,6 +85,10 @@ class SoundFFPy(Sound):
     def extensions():
         return formats_in
 
+    @staticmethod
+    def schemes():
+        return ('http', 'https', 'rtsp')
+
     def __init__(self, **kwargs):
         self._ffplayer = None
         self.quitted = False
@@ -154,7 +158,6 @@ class SoundFFPy(Sound):
         if self._ffplayer and self._state == 'playing':
             self._ffplayer.toggle_pause()
             self._state = 'paused'
-            self.state = 'stop'
         super(SoundFFPy, self).stop()
 
     def seek(self, position):

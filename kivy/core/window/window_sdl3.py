@@ -22,7 +22,7 @@ from kivy.logger import Logger
 from kivy.base import EventLoop
 from kivy.clock import Clock
 from kivy.config import Config
-from kivy.core.window import WindowBase
+from kivy.core.window import WindowBase, _textedit_range
 try:
     from kivy.core.window._window_sdl3 import _WindowSDL3Storage
 except ImportError:
@@ -153,11 +153,16 @@ class WindowSDL(WindowBase):
 
     managed_textinput = True
 
+    # show_keyboard() gives SDL the text input area, and Android pans the
+    # window (adjustPan) to keep it above the keyboard
+    _system_pans_softinput = platform == 'android'
+
     def __init__(self, **kwargs):
         self._pause_loop = False
         self._cursor_entered = False
         self._drop_pos = None
         self._win = _WindowSDL3Storage()
+        self._sdl_version = self._win.get_sdl_version()
         super(WindowSDL, self).__init__()
         self.titlebar_widget = None
         self._mouse_x = self._mouse_y = -1
@@ -275,7 +280,12 @@ class WindowSDL(WindowBase):
             self._size = largs
             self._win.resize_window(*self._size)
             # Force kivy to render the frame now, so that the canvas is drawn.
-            EventLoop.idle()
+            # SDL can send resize events while the window is still being
+            # created inside setup_window() (seen on Wayland and Xwayland),
+            # before the GL symbols are loaded. Running the event loop then
+            # would let Clock callbacks make GL calls through null pointers.
+            if self.initialized:
+                EventLoop.idle()
 
         return 0
 
@@ -365,7 +375,10 @@ class WindowSDL(WindowBase):
             Logger.exception('Window: cannot set icon')
 
     def _update_density(self):
+        old_density = self._density
         self._density = self._win.get_window_pixel_density()
+        if self.initialized and self._density != old_density:
+            self._schedule_resize()
 
     def _update_dpi(self):
         if self._is_desktop:
@@ -424,9 +437,13 @@ class WindowSDL(WindowBase):
         if filename is None:
             return
 
-        from kivy.graphics.opengl import glReadPixels, GL_RGB, GL_UNSIGNED_BYTE
+        from kivy.graphics.opengl import glReadPixels, GL_RGBA, GL_UNSIGNED_BYTE
         width, height = self.size
-        data = glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE)
+        # The back buffer is undefined after a buffer swap on some backends
+        # (e.g. ANGLE/Metal), so redraw the current frame before reading it.
+        # GL_RGBA is the only read format that OpenGL ES guarantees.
+        self.on_draw()
+        data = glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE)
         self._win.save_bytes_in_png(filename, data, width, height)
         Logger.debug('Window: Screenshot saved at <%s>' % filename)
         return filename
@@ -480,6 +497,7 @@ class WindowSDL(WindowBase):
         # handled by the event filter), and remove them from the queue.
         # Nothing happen during the pause on iOS, except gyroscope value sent
         # over joystick. So it's safe.
+        paused = self._pause_loop
         while self._pause_loop:
             self._win.wait_event()
             if not self._pause_loop:
@@ -496,6 +514,8 @@ class WindowSDL(WindowBase):
             # in this case EventLoop.quit will be set at _event_filter
             elif EventLoop.quit:
                 return
+        if paused:
+            self._sync_size_after_pause()
 
         while True:
             event = self._win.poll()
@@ -592,13 +612,7 @@ class WindowSDL(WindowBase):
             # video resize
             elif action == 'windowresized':
                 self._size = self._win.window_size
-                # don't use trigger here, we want to delay the resize event
-                ev = self._do_resize_ev
-                if ev is None:
-                    ev = Clock.schedule_once(self._do_resize, .1)
-                    self._do_resize_ev = ev
-                else:
-                    ev()
+                self._schedule_resize()
             elif action == 'windowdisplaychanged':
                 Logger.info(f"WindowSDL: Window is now on display {args[0]}")
 
@@ -724,8 +738,14 @@ class WindowSDL(WindowBase):
                 self.dispatch('on_textinput', text)
 
             elif action == 'textedit':
-                text = args[0]
-                self.dispatch('on_textedit', text)
+                text, start, length = args
+                self.textedit_start, self.textedit_length = _textedit_range(
+                    text, start, length, platform, self._sdl_version)
+                try:
+                    self.dispatch('on_textedit', text)
+                finally:
+                    self.textedit_start = None
+                    self.textedit_length = 0
 
             # unhandled event !
             else:
@@ -754,6 +774,31 @@ class WindowSDL(WindowBase):
                 self._cursor_entered = True
                 self.dispatch('on_cursor_enter')
             return True
+
+    def _schedule_resize(self):
+        # don't use trigger here, we want to delay the resize event
+        ev = self._do_resize_ev
+        if ev is None:
+            ev = Clock.schedule_once(self._do_resize, .1)
+            self._do_resize_ev = ev
+        else:
+            ev()
+
+    def _sync_size_after_pause(self):
+        # The pause loop discards the events SDL queues while the app is in
+        # the background. If the device rotated meanwhile, iOS can deliver
+        # the resize before SDL_EVENT_DID_ENTER_FOREGROUND ends the pause, so
+        # it is discarded too and the window keeps its old size until the
+        # next rotation. Read the size back from SDL instead.
+        size = self._win.window_size
+        if list(size) == list(self._size):
+            return
+        Logger.info(
+            'WindowSDL: Window resized while paused, %s -> %s',
+            self._size, size)
+        self._size = size
+        self._update_density()
+        self._schedule_resize()
 
     def _do_resize(self, dt):
         Logger.debug('Window: Resize window to %s' % str(self.size))
