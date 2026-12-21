@@ -4,10 +4,6 @@ RecycleGridLayout
 
 .. versionadded:: 1.10.0
 
-.. warning::
-    This module is highly experimental, its API may change in the future and
-    the documentation is not complete at this time.
-
 The RecycleGridLayout is designed to provide a
 :class:`~kivy.uix.gridlayout.GridLayout` type layout when used with the
 :class:`~kivy.uix.recycleview.RecycleView` widget. Please refer to the
