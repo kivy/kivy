@@ -154,6 +154,10 @@ class WindowSoftinputTest(GraphicUnitTest):
         with mock.patch.object(
             win, '_set_mobile_keyboard_polling', side_effect=events.append
         ):
+            # an earlier test may have left a keyboard requested
+            win.release_keyboard()
+            events.clear()
+
             # System keyboard with and without callback
             kb = win.request_keyboard(None, self.target)
             kb.release()
