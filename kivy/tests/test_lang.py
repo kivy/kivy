@@ -291,6 +291,27 @@ class LangTestCase(unittest.TestCase):
         assert root.text == 'é 😊'
         os.close(fd)
 
+    def test_load_utf8_bom(self):
+        # editors on Windows can save kv files as UTF-8 with a BOM
+        from tempfile import mkstemp
+        from kivy.factory import Factory
+        from kivy.lang import Builder
+        fd, name = mkstemp()
+        os.write(fd, dedent('''
+        #:import osp os.path
+        <TLangBomLabel@Label>:
+            text: osp.sep
+        TLangBomLabel:
+        ''').lstrip().encode('utf-8-sig'))
+        os.close(fd)
+        try:
+            root = Builder.load_file(name)
+            assert root.text == os.path.sep
+        finally:
+            Builder.unload_file(name)
+            Factory.unregister('TLangBomLabel')
+            os.remove(name)
+
     def test_bind_fstring(self):
         from kivy.lang import Builder
         label = Builder.load_string(dedent('''
