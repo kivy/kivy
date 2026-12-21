@@ -542,6 +542,56 @@ class TestMarkupLabelProvider:
             expected_cls = get_markup_label_class(provider)
             assert label._label.__class__ is expected_cls
 
+    def test_widget_refs_and_anchors_follow_mixed_font_sizes(
+            self, kivy_window, monkeypatch):
+        from kivy.uix.label import Label
+
+        label = Label(
+            markup=True,
+            text=("[ref=large][size=40]Large[/size][/ref] "
+                  "[ref=small][anchor=small]Small[/ref]"),
+            font_size=16,
+        )
+        positions = {}
+        render_text = label._label._render_text
+
+        def record_position(text, x, y):
+            positions[text] = (x, y)
+            render_text(text, x, y)
+
+        monkeypatch.setattr(label._label, "_render_text", record_position)
+        label.texture_update()
+
+        large_box, = label.refs["large"]
+        small_box, = label.refs["small"]
+        assert small_box[:2] == positions["Small"]
+        assert large_box[:2] == positions["Large"]
+        assert small_box[1] > large_box[1]
+        width, height = label._label.get_extents("Small")
+        assert small_box[2:] == (small_box[0] + width, small_box[1] + height)
+        # An anchor marks the top of its line, not the rendered position of the
+        # word, so it sits above a word whose font is smaller than the line's.
+        assert label.anchors["small"][0] == positions["Small"][0]
+        assert label.anchors["small"][1] < positions["Small"][1]
+
+    def test_widget_refs_and_anchors_are_not_negative_with_fractional_line_height(
+            self, kivy_window):
+        from kivy.uix.label import Label
+
+        label = Label(
+            markup=True,
+            text="[ref=link]A link[/ref] and [anchor=mark]text",
+            font_size=16,
+            line_height=1.1,
+        )
+        label.texture_update()
+
+        link_box, = label.refs["link"]
+        # The word is not taller than its line, so the box starts at the top of
+        # the line, where the anchor is, instead of a fraction above it.
+        assert link_box[1] == label.anchors["mark"][1]
+        assert link_box[1] >= 0
+
 
 class TestRegisterProvider:
     """Tests for LabelBase.register_provider() method."""

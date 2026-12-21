@@ -442,7 +442,10 @@ class RecycleViewBehavior(object):
 
         self._view_adapter = value
         value.attach_recycleview(self)
-        self.refresh_from_layout()
+        # A new adapter is a data change: the views it still holds are only
+        # marked dirty by remove_views(), so a layout-only pass would count
+        # them as in sync and show their previous attributes.
+        self.refresh_from_data()
         return True
 
     view_adapter = AliasProperty(_get_view_adapter, _set_view_adapter)
