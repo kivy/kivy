@@ -7,9 +7,6 @@ RecycleView Layouts
 The Layouts handle the presentation of views for the
 :class:`~kivy.uix.recycleview.RecycleView`.
 
-.. warning::
-    This module is highly experimental, its API may change in the future and
-    the documentation is not complete at this time.
 '''
 from kivy.factory import Factory
 from kivy.properties import StringProperty, ObjectProperty
