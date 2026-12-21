@@ -80,14 +80,13 @@ class ScatterLayout(Scatter):
         self.content.clear_widgets(*args, **kwargs)
 
 
-class ScatterPlaneLayout(ScatterPlane):
-    '''ScatterPlaneLayout class, see module documentation for more information.
-
-    Similar to ScatterLayout, but based on ScatterPlane - so the input is not
-    bounded.
+class ScatterPlaneLayout(ScatterLayout, ScatterPlane):
+    '''A :class:`ScatterLayout` with the unbounded input of a
+    :class:`~kivy.uix.scatter.ScatterPlane`.
 
     .. versionadded:: 1.9.0
-    '''
 
-    def collide_point(self, x, y):
-        return True
+    .. versionchanged:: 3.0.0
+        Children are added to the embedded layout and respect size and
+        position hints, just as in :class:`ScatterLayout`.
+    '''

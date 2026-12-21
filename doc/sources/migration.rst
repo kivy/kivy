@@ -51,6 +51,15 @@ in Python before importing Kivy:
     import kivy
 
 
+ScatterPlaneLayout children
+---------------------------
+
+:class:`~kivy.uix.scatterlayout.ScatterPlaneLayout` now places added widgets
+in its inner layout so their size and position hints take effect. Use
+``plane.content.children`` instead of ``plane.children`` to access those
+widgets. Continue to call ``add_widget`` and ``remove_widget`` on the plane itself.
+
+
 Removals
 --------
 
