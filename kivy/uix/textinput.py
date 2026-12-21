@@ -2967,6 +2967,15 @@ class TextInput(FocusBehavior, Widget):
         ):
             return True
 
+        if key == 27:  # escape
+            self.focus = False
+            return True
+        elif key == 9:  # tab
+            if self._editable:
+                self.delete_selection()
+                self.insert_text(u'\t')
+            return True
+
         if text and is_shortcut and not is_interesting_key:
             self._handle_shortcut(key)
 
@@ -3010,14 +3019,6 @@ class TextInput(FocusBehavior, Widget):
         if is_interesting_key:
             self._hide_cut_copy_paste(win)
             self._hide_handles(win)
-
-        if key == 27:  # escape
-            self.focus = False
-            return True
-        elif key == 9:  # tab
-            self.delete_selection()
-            self.insert_text(u'\t')
-            return True
 
         k = self.interesting_keys.get(key)
         if k:

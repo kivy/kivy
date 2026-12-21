@@ -857,6 +857,89 @@ def ti_height_for_x_lines(ti, x):
                + padding_top + padding_bottom)
 
 
+class VKeyboardTabTest(GraphicUnitTest):
+
+    def setUp(self):
+        super().setUp()
+        win = self.Window
+        self._orig_allow_vkeyboard = win.allow_vkeyboard
+        self._orig_docked_vkeyboard = win.docked_vkeyboard
+        self._orig_use_syskeyboard = win.use_syskeyboard
+        win.allow_vkeyboard = True
+        win.docked_vkeyboard = True
+        win.use_syskeyboard = False
+
+    def tearDown(self):
+        win = self.Window
+        win.allow_vkeyboard = self._orig_allow_vkeyboard
+        win.docked_vkeyboard = self._orig_docked_vkeyboard
+        win.use_syskeyboard = self._orig_use_syskeyboard
+        super().tearDown()
+
+    def _press_vkeyboard_tab(self, vkeyboard):
+        orig_get_key = vkeyboard.get_key_at_pos
+        vkeyboard.get_key_at_pos = (
+            lambda x, y: (['\u21B9', '\t', 'tab', 1.5], (2, 0))
+        )
+        try:
+            class _FakeTouch:
+                uid = 1
+                pos = vkeyboard.to_window(
+                    vkeyboard.width / 2, vkeyboard.height / 2
+                )
+                ud = {}
+
+            touch = _FakeTouch()
+            vkeyboard.process_key_on(touch)
+            vkeyboard.process_key_up(touch)
+        finally:
+            vkeyboard.get_key_at_pos = orig_get_key
+
+    def test_vkeyboard_write_tab_false_moves_focus(self):
+        from kivy.uix.boxlayout import BoxLayout
+
+        box = BoxLayout(orientation='vertical')
+        ti1 = TextInput(text='first', write_tab=False)
+        ti2 = TextInput(text='second', write_tab=False)
+        box.add_widget(ti1)
+        box.add_widget(ti2)
+        self.render(box)
+
+        ti1.focus = True
+        self.advance_frames(1)
+        self.assertTrue(ti1.focus)
+        self.assertIsNotNone(ti1._keyboard)
+
+        self._press_vkeyboard_tab(ti1._keyboard.widget)
+        self.advance_frames(1)
+
+        self.assertFalse(ti1.focus)
+        self.assertTrue(ti2.focus)
+        self.assertEqual(ti1.text, 'first')
+
+    def test_vkeyboard_write_tab_true_inserts_tab(self):
+        from kivy.uix.boxlayout import BoxLayout
+
+        box = BoxLayout(orientation='vertical')
+        ti1 = TextInput(text='first', write_tab=True)
+        ti2 = TextInput(text='second', write_tab=True)
+        box.add_widget(ti1)
+        box.add_widget(ti2)
+        self.render(box)
+
+        ti1.focus = True
+        self.advance_frames(1)
+        self.assertTrue(ti1.focus)
+        self.assertIsNotNone(ti1._keyboard)
+
+        self._press_vkeyboard_tab(ti1._keyboard.widget)
+        self.advance_frames(1)
+
+        self.assertTrue(ti1.focus)
+        self.assertFalse(ti2.focus)
+        self.assertNotEqual(ti1.text, 'first')
+
+
 if __name__ == '__main__':
     import unittest
     unittest.main()
