@@ -64,27 +64,48 @@ def start(win, ctx):
     # late import to avoid breaking module loading
     from kivy.input.postproc import kivy_postproc_modules
     kivy_postproc_modules['fps'] = StatsInput()
-    global _ctx
     ctx.label = Label(text='FPS: 0.0')
     ctx.inputstats = 0
     ctx.stats = []
     ctx.statsr = []
+    # keep every instruction added to the canvas, so stop() can take them back
+    ctx.instructions = []
     with win.canvas.after:
-        ctx.color = Color(1, 0, 0, .5)
+        ctx.instructions.append(Color(1, 0, 0, .5))
         ctx.overlay = Rectangle(pos=(0, win.height - dp(25)),
                                 size=(win.width, dp(25)))
-        ctx.color = Color(1, 1, 1)
+        ctx.instructions.append(ctx.overlay)
+        ctx.instructions.append(Color(1, 1, 1))
         ctx.rectangle = Rectangle(pos=(dp(5), win.height - dp(20)))
-        ctx.color = Color(1, 1, 1, .5)
+        ctx.instructions.append(ctx.rectangle)
+        ctx.instructions.append(Color(1, 1, 1, .5))
         for i in range(64):
             ctx.stats.append(0)
-            ctx.statsr.append(Rectangle(
+            statsr = Rectangle(
                 pos=(win.width - dp(64 * 4) + i * dp(4), win.height - dp(25)),
-                size=(dp(4), 0)))
-    win.bind(size=partial(_update_monitor_canvas, win, ctx))
-    Clock.schedule_interval(partial(update_fps, ctx), .5)
-    Clock.schedule_interval(partial(update_stats, win, ctx), 1 / 60.)
+                size=(dp(4), 0))
+            ctx.statsr.append(statsr)
+            ctx.instructions.append(statsr)
+    ctx.size_handler = partial(_update_monitor_canvas, win, ctx)
+    win.bind(size=ctx.size_handler)
+    ctx.fps_event = Clock.schedule_interval(partial(update_fps, ctx), .5)
+    ctx.stats_event = Clock.schedule_interval(
+        partial(update_stats, win, ctx), 1 / 60.)
 
 
 def stop(win, ctx):
-    win.canvas.remove(ctx.label)
+    if hasattr(ctx, 'size_handler'):
+        win.unbind(size=ctx.size_handler)
+        del ctx.size_handler
+    for event in ('fps_event', 'stats_event'):
+        if hasattr(ctx, event):
+            Clock.unschedule(getattr(ctx, event))
+            delattr(ctx, event)
+    for instruction in getattr(ctx, 'instructions', []):
+        win.canvas.after.remove(instruction)
+    ctx.instructions = []
+    # late import to avoid breaking module loading
+    from kivy.input.postproc import kivy_postproc_modules
+    kivy_postproc_modules.pop('fps', None)
+    if hasattr(ctx, 'label'):
+        del ctx.label
