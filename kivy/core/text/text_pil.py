@@ -61,12 +61,10 @@ class LabelPIL(LabelBase):
 
     def get_descent(self):
         font = self._select_font()
-        if not font:
-            return 0
         # Pillow returns the distance below the baseline as a positive number.
         # SDL3_ttf returns it as a negative one, and markup relies on the sign
         # to keep superscript at the top of its line.
-        return -font.getmetrics()[1]
+        return -font.getmetrics()[1] if font else 0
 
     def _render_begin(self):
         # create a surface, context, font...
