@@ -865,12 +865,19 @@ class VKeyboardTabTest(GraphicUnitTest):
         self._orig_allow_vkeyboard = win.allow_vkeyboard
         self._orig_docked_vkeyboard = win.docked_vkeyboard
         self._orig_use_syskeyboard = win.use_syskeyboard
+        self._orig_keyboards = dict(win._keyboards)
         win.allow_vkeyboard = True
         win.docked_vkeyboard = True
         win.use_syskeyboard = False
 
     def tearDown(self):
         win = self.Window
+        # Release while allow_vkeyboard is still True so the docked
+        # vkeyboard is let go, then drop the cached 'single' vkeyboard:
+        # later tests expect the window's keyboards as they were.
+        win.release_all_keyboards()
+        win._keyboards.clear()
+        win._keyboards.update(self._orig_keyboards)
         win.allow_vkeyboard = self._orig_allow_vkeyboard
         win.docked_vkeyboard = self._orig_docked_vkeyboard
         win.use_syskeyboard = self._orig_use_syskeyboard
