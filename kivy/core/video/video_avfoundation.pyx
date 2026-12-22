@@ -40,6 +40,7 @@ cdef extern from "video_avfoundation_implem.mm":
         bint hasNewFrame()
         VideoFrame *retrieveFrame()
 
+        bint isReady()
         bint isEOS()
         bint isBuffering()
         bint hasError()
@@ -414,6 +415,11 @@ class VideoAVFoundation(VideoBase):
             # Latch: we only want to dispatch once.
             if self._state != '':
                 self._do_eos()
+            return
+
+        # The first frame can arrive just before the item is ready to play.
+        # on_load waits for that, so that the duration is known by then.
+        if self._texture is None and not storage.player.isReady():
             return
 
         if not storage.player.hasNewFrame():

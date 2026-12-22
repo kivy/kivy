@@ -77,7 +77,8 @@ class VideoBase(EventDispatcher):
         `fps`: float, defaults to 0
             How many times per second to check for a new frame. 0 checks on
             every Clock frame, so a video isn't limited to less than the
-            app's own frame rate.
+            app's own frame rate. The gstplayer and ffpyplayer providers
+            ignore this and time their frames themselves.
 
             .. versionchanged:: 3.0.0
                 Defaults to 0. It was 30, which dropped frames of a 60 fps
