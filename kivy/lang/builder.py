@@ -312,7 +312,8 @@ class BuilderBase(object):
 
         .. versionchanged:: 3.0.0
             `filename` may be a :class:`os.PathLike` (e.g. :class:`pathlib.Path`)
-            in addition to a ``str``.
+            in addition to a ``str``. A UTF-8 byte order mark at the start
+            of the file is ignored.
         '''
 
         filename = path_to_str(filename)
@@ -323,7 +324,10 @@ class BuilderBase(object):
         kwargs['filename'] = filename
         with open(filename, 'r', encoding=encoding) as fd:
             data = fd.read()
-            return self.load_string(data, **kwargs)
+        # some editors save UTF-8 files with a byte order mark
+        if data.startswith('\ufeff'):
+            data = data[1:]
+        return self.load_string(data, **kwargs)
 
     def unload_file(self, filename):
         '''Unload all rules associated with a previously imported file.
