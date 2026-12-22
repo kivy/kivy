@@ -189,6 +189,10 @@ class Vector(list):
         except Exception:
             return Vector([x / val for x in self])
 
+    def __itruediv__(self, val):
+        self[:] = self / val
+        return self
+
     def __div__(self, val):
         try:
             return Vector(list(map(lambda x, y: x / y, self, val)))
