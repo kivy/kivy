@@ -47,12 +47,14 @@ import kivy.graphics.shader
 import kivy.graphics.tesselator
 import kivy.animation
 import kivy.modules.console
+import kivy.modules.cursor
 import kivy.modules.keybinding
 import kivy.modules.monitor
 import kivy.modules.touchring
 import kivy.modules.inspector
 import kivy.modules.recorder
 import kivy.modules.screen
+import kivy.modules.showborder
 import kivy.modules.joycursor
 import kivy.network.urlrequest
 import kivy.modules.webdebugger
