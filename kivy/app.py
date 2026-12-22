@@ -742,8 +742,9 @@ class App(EventDispatcher):
                 default_kv_directory = dirname(getfile(self.__class__))
                 if default_kv_directory == '':
                     default_kv_directory = '.'
-            except TypeError:
-                # if it's a builtin module.. use the current dir.
+            except (TypeError, OSError):
+                # if it's a builtin module, or if the class was defined in an
+                # interactive console, use the current dir.
                 default_kv_directory = '.'
 
             kv_directory = self.kv_directory or default_kv_directory
@@ -908,8 +909,9 @@ class App(EventDispatcher):
                 self._app_directory = dirname(getfile(self.__class__))
                 if self._app_directory == '':
                     self._app_directory = '.'
-            except TypeError:
-                # if it's a builtin module.. use the current dir.
+            except (TypeError, OSError):
+                # if it's a builtin module, or if the class was defined in an
+                # interactive console, use the current dir.
                 self._app_directory = '.'
         return self._app_directory
 

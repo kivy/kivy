@@ -1,7 +1,9 @@
 from os import name
 import os.path
+import sys
 from math import isclose
 from textwrap import dedent
+from types import ModuleType
 
 from kivy.app import App
 from kivy.clock import Clock
@@ -45,6 +47,20 @@ class AppTest(GraphicUnitTest):
 
         a = NameTest()
         assert a.name == 'nametest'
+
+
+def test_app_defined_in_interactive_console(monkeypatch, tmp_path):
+    # in e.g. Jupyter, the __main__ module has no file
+    monkeypatch.setitem(sys.modules, '__main__', ModuleType('__main__'))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / 'interactive.kv').write_text('#:kivy 1.0\n')
+
+    class InteractiveApp(App):
+        __module__ = '__main__'
+
+    a = InteractiveApp()
+    assert a.directory == '.'
+    assert a.load_kv()
 
 
 def basic_app():
