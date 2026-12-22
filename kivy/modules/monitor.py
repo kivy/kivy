@@ -62,29 +62,71 @@ class StatsInput(object):
 
 def start(win, ctx):
     # late import to avoid breaking module loading
+    from kivy.base import EventLoop
     from kivy.input.postproc import kivy_postproc_modules
-    kivy_postproc_modules['fps'] = StatsInput()
-    global _ctx
+    stats_input = StatsInput()
+    ctx.stats_input = stats_input
+    kivy_postproc_modules['fps'] = stats_input
+    # runTouchApp copies the registry into the event loop once, so a module
+    # started while the loop is already running has to register itself too
+    EventLoop.add_postproc_module(stats_input)
     ctx.label = Label(text='FPS: 0.0')
     ctx.inputstats = 0
     ctx.stats = []
     ctx.statsr = []
+    # keep every instruction added to the canvas, so stop() can take them back
+    ctx.instructions = []
     with win.canvas.after:
-        ctx.color = Color(1, 0, 0, .5)
+        ctx.instructions.append(Color(1, 0, 0, .5))
         ctx.overlay = Rectangle(pos=(0, win.height - dp(25)),
                                 size=(win.width, dp(25)))
-        ctx.color = Color(1, 1, 1)
+        ctx.instructions.append(ctx.overlay)
+        ctx.instructions.append(Color(1, 1, 1))
         ctx.rectangle = Rectangle(pos=(dp(5), win.height - dp(20)))
-        ctx.color = Color(1, 1, 1, .5)
+        ctx.instructions.append(ctx.rectangle)
+        ctx.instructions.append(Color(1, 1, 1, .5))
         for i in range(64):
             ctx.stats.append(0)
-            ctx.statsr.append(Rectangle(
+            statsr = Rectangle(
                 pos=(win.width - dp(64 * 4) + i * dp(4), win.height - dp(25)),
-                size=(dp(4), 0)))
-    win.bind(size=partial(_update_monitor_canvas, win, ctx))
-    Clock.schedule_interval(partial(update_fps, ctx), .5)
-    Clock.schedule_interval(partial(update_stats, win, ctx), 1 / 60.)
+                size=(dp(4), 0))
+            ctx.statsr.append(statsr)
+            ctx.instructions.append(statsr)
+    ctx.size_handler = partial(_update_monitor_canvas, win, ctx)
+    win.bind(size=ctx.size_handler)
+    ctx.fps_event = Clock.schedule_interval(partial(update_fps, ctx), .5)
+    ctx.stats_event = Clock.schedule_interval(
+        partial(update_stats, win, ctx), 1 / 60.)
 
 
 def stop(win, ctx):
-    win.canvas.remove(ctx.label)
+    global _statsinput, _maxinput
+    if hasattr(ctx, 'size_handler'):
+        win.unbind(size=ctx.size_handler)
+        del ctx.size_handler
+    for event in ('fps_event', 'stats_event'):
+        if hasattr(ctx, event):
+            Clock.unschedule(getattr(ctx, event))
+            delattr(ctx, event)
+    after = win.canvas.after
+    for instruction in getattr(ctx, 'instructions', []):
+        # the application may have cleared the canvas already, and removing an
+        # instruction that is not there raises ValueError
+        if instruction in after.children:
+            after.remove(instruction)
+    ctx.instructions = []
+    # late import to avoid breaking module loading
+    from kivy.base import EventLoop
+    from kivy.input.postproc import kivy_postproc_modules
+    stats_input = kivy_postproc_modules.pop('fps', None)
+    if stats_input is not None:
+        # the event loop holds its own reference to the module
+        EventLoop.remove_postproc_module(stats_input)
+    if hasattr(ctx, 'stats_input'):
+        del ctx.stats_input
+    # the counters are module globals; a restart would otherwise start from
+    # the highest value the previous run reached
+    _statsinput = 0
+    _maxinput = -1
+    if hasattr(ctx, 'label'):
+        del ctx.label
