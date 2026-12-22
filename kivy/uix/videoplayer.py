@@ -434,6 +434,10 @@ class VideoPlayer(GridLayout):
 
     :attr:`annotations` is a :class:`~kivy.properties.StringProperty`
     and defaults to ''.
+
+    .. versionchanged:: 3.0.0
+        The file is always read as UTF-8. Before, the encoding depended on the
+        system.
     '''
 
     fullscreen = BooleanProperty(False)
@@ -545,7 +549,8 @@ class VideoPlayer(GridLayout):
             return
         self._annotations_labels = []
         if annotations:
-            with open(annotations, 'r') as fd:
+            # utf-8-sig also accepts a byte order mark, which some editors add
+            with open(annotations, 'r', encoding='utf-8-sig') as fd:
                 self._annotations = load(fd)
             if self._annotations:
                 for ann in self._annotations:
