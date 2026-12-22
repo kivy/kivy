@@ -1,5 +1,6 @@
 import gc
 import json
+import os
 import sys
 
 import pytest
@@ -154,3 +155,104 @@ def test_setting_boolean_switch_follows_and_sets_value():
 
     setting.value = "1"
     assert switch.activated is True
+
+
+def _tap(widget):
+    from kivy.base import EventLoop
+    from kivy.tests.common import UnitTestTouch
+
+    # let the layouts place the widget first
+    for _ in range(5):
+        EventLoop.idle()
+    touch = UnitTestTouch(*widget.to_window(*widget.center))
+    touch.touch_down()
+    touch.touch_up()
+
+
+@pytest.fixture
+def open_setting_popup():
+    """Tap a setting. Return the setting, the config and the popup buttons."""
+    from kivy.core.window import Window
+    from kivy.uix.button import Button
+    from kivy.uix.settings import SettingItem
+
+    def open_popup(setting_type, value, **options):
+        config = ConfigParser()
+        config.setdefaults("section", {"key": value})
+        panel = Settings().create_json_panel(
+            "Demo",
+            config,
+            data=json.dumps([{
+                "type": setting_type, "title": "Title",
+                "section": "section", "key": "key", **options,
+            }]),
+        )
+        Window.add_widget(panel)
+        setting = next(
+            w for w in panel.walk(restrict=True) if isinstance(w, SettingItem)
+        )
+        _tap(setting)
+        assert setting.popup.parent is Window
+        buttons = {
+            w.text: w for w in setting.popup.walk(restrict=True)
+            if isinstance(w, Button)
+        }
+        return setting, config, buttons
+
+    yield open_popup
+    for child in Window.children[:]:
+        Window.remove_widget(child)
+
+
+@pytest.mark.parametrize("action, stored", [
+    ("Ok", "25"), ("Enter", "25"), ("Cancel", "1"),
+])
+@pytest.mark.parametrize("setting_type", ["string", "numeric"])
+def test_setting_text_popup(
+        open_setting_popup, setting_type, action, stored):
+    setting, config, buttons = open_setting_popup(setting_type, "1")
+    setting.textinput.text = "25"
+
+    if action == "Enter":
+        setting.textinput.focus = True
+        setting.textinput.keyboard_on_key_down(None, (13, "enter"), None, [])
+    else:
+        _tap(buttons[action])
+
+    assert setting.popup is None
+    assert setting.value == config.get("section", "key") == stored
+
+
+@pytest.mark.parametrize("action", ["Ok", "Cancel"])
+def test_setting_path_popup(open_setting_popup, action, tmp_path):
+    old, new = str(tmp_path), str(tmp_path / "file.txt")
+    setting, config, buttons = open_setting_popup("path", old)
+    setting.textinput.selection = [new]
+
+    _tap(buttons[action])
+
+    stored = os.path.realpath(new) if action == "Ok" else old
+    assert setting.popup is None
+    assert setting.value == config.get("section", "key") == stored
+
+
+@pytest.mark.parametrize("action", ["Ok", "Cancel"])
+def test_setting_color_popup(open_setting_popup, action):
+    setting, config, buttons = open_setting_popup("color", "#ffffffff")
+    setting.colorpicker.color = (1, 0, 0, 1)
+
+    _tap(buttons[action])
+
+    stored = "#ff0000ff" if action == "Ok" else "#ffffffff"
+    assert setting.popup is None
+    assert setting.value == config.get("section", "key") == stored
+
+
+@pytest.mark.parametrize("button, stored", [("b", "b"), ("Cancel", "a")])
+def test_setting_options_popup(open_setting_popup, button, stored):
+    setting, config, buttons = open_setting_popup(
+        "options", "a", options=["a", "b"])
+
+    _tap(buttons[button])
+
+    assert setting.value == config.get("section", "key") == stored
