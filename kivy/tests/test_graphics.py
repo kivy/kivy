@@ -1225,3 +1225,26 @@ class Test_glGetString(GraphicUnitTest):
             pass
         assert glGetString(0x1234) == b''
         assert glGetError() != GL_NO_ERROR
+
+
+@requires_graphics
+@pytest.mark.parametrize('encoding', ['utf-8', 'utf-8-sig'])
+def test_shader_source_non_ascii(kivy_init, tmp_path, encoding):
+    from kivy.graphics.shader import Shader
+    path = tmp_path / 'shader.glsl'
+    # without a leading newline, so that a byte order mark comes right before
+    # the first section
+    path.write_text(
+        '---VERTEX\n'
+        '$HEADER$\n'
+        'void main(void) { gl_Position = vec4(vPosition, 0.0, 1.0); }\n'
+        '---FRAGMENT\n'
+        '$HEADER$\n'
+        '// Zürich 名古屋\n'
+        'void main(void) { gl_FragColor = vec4(1.0); }\n',
+        encoding=encoding)
+
+    shader = Shader()
+    shader.source = str(path)
+    assert shader.success
+    assert 'Zürich 名古屋' in shader.fs
