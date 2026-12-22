@@ -258,6 +258,14 @@ Existing data files remain readable: ``JsonStore`` files are plain JSON, and
 ``DictStore`` files are a pickled ``dict`` (only unpickle files you trust). For
 ``RedisStore``, use `redis-py <https://github.com/redis/redis-py>`_ directly.
 
+
+*Removal of the .tex image provider*
+
+In Kivy 3.x.x, the ``tex`` image provider and the ``texturecompress.py`` tool
+that created ``.tex`` files have been removed. Neither has worked on Python 3.
+Use a format that Kivy can load, such as PNG, instead. The ETC1 and PVRTC
+formats in :class:`~kivy.graphics.texture.Texture` are unchanged.
+
 ==============
 ButtonBehavior
 ==============
