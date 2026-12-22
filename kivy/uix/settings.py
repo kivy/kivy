@@ -597,14 +597,11 @@ class SettingNumeric(SettingString):
     def _validate(self, *largs):
         # keep the type of the original value. Looking for a '.' is not enough
         # to spot a float: str(0.00001) is '1e-05'.
-        for number_type in (int, float):
-            try:
-                number_type(self.value)
-                break
-            except (TypeError, ValueError):
-                pass
-        else:
+        try:
+            int(self.value or 0)
             number_type = int
+        except ValueError:
+            number_type = float
         self._dismiss()
         try:
             self.value = str(number_type(self.textinput.text))
