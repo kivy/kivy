@@ -45,7 +45,7 @@ def _mouse_move(texture, size, offset, win, pos, *args):
         c = win._cursor
     else:
         with win.canvas.after:
-            Color(1, 1, 1, 1, mode='rgba')
+            win._cursor_color = Color(1, 1, 1, 1, mode='rgba')
             win._cursor = c = Rectangle(texture=texture, size=size)
 
     c.pos = pos[0] + offset[0], pos[1] - size[1] + offset[1]
@@ -73,5 +73,10 @@ def start(win, ctx):
 def stop(win, ctx):
     win.unbind(mouse_pos=ctx._cursor_handler)
     if hasattr(win, '_cursor'):
-        win.canvas.after.remove(win._cursor)
+        after = win.canvas.after
+        for instruction in (win._cursor_color, win._cursor):
+            # the application may have cleared the canvas already
+            if instruction in after.children:
+                after.remove(instruction)
+        del win._cursor_color
         del win._cursor
