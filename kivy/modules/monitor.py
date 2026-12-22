@@ -62,8 +62,14 @@ class StatsInput(object):
 
 def start(win, ctx):
     # late import to avoid breaking module loading
+    from kivy.base import EventLoop
     from kivy.input.postproc import kivy_postproc_modules
-    kivy_postproc_modules['fps'] = StatsInput()
+    stats_input = StatsInput()
+    ctx.stats_input = stats_input
+    kivy_postproc_modules['fps'] = stats_input
+    # runTouchApp copies the registry into the event loop once, so a module
+    # started while the loop is already running has to register itself too
+    EventLoop.add_postproc_module(stats_input)
     ctx.label = Label(text='FPS: 0.0')
     ctx.inputstats = 0
     ctx.stats = []
@@ -94,6 +100,7 @@ def start(win, ctx):
 
 
 def stop(win, ctx):
+    global _statsinput, _maxinput
     if hasattr(ctx, 'size_handler'):
         win.unbind(size=ctx.size_handler)
         del ctx.size_handler
@@ -101,11 +108,25 @@ def stop(win, ctx):
         if hasattr(ctx, event):
             Clock.unschedule(getattr(ctx, event))
             delattr(ctx, event)
+    after = win.canvas.after
     for instruction in getattr(ctx, 'instructions', []):
-        win.canvas.after.remove(instruction)
+        # the application may have cleared the canvas already, and removing an
+        # instruction that is not there raises ValueError
+        if instruction in after.children:
+            after.remove(instruction)
     ctx.instructions = []
     # late import to avoid breaking module loading
+    from kivy.base import EventLoop
     from kivy.input.postproc import kivy_postproc_modules
-    kivy_postproc_modules.pop('fps', None)
+    stats_input = kivy_postproc_modules.pop('fps', None)
+    if stats_input is not None:
+        # the event loop holds its own reference to the module
+        EventLoop.remove_postproc_module(stats_input)
+    if hasattr(ctx, 'stats_input'):
+        del ctx.stats_input
+    # the counters are module globals; a restart would otherwise start from
+    # the highest value the previous run reached
+    _statsinput = 0
+    _maxinput = -1
     if hasattr(ctx, 'label'):
         del ctx.label
