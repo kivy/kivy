@@ -454,3 +454,45 @@ def test_index_capture_survives_data_change_then_resize(kivy_clock):
     kivy_clock.tick()
     assert_index_capture(layout)
 
+
+@pytest.mark.parametrize('action', ['key', 'scroll', 'shift_touch'])
+def test_select_after_selected_item_is_removed(kivy_clock, action):
+    '''The last selected index may be gone once the data shrinks. The next
+    key, scroll or range selection must not raise because of it.
+    '''
+    from kivy.tests.common import UnitTestTouch
+    from kivy.uix.recycleboxlayout import RecycleBoxLayout
+    from kivy.uix.recycleview import RecycleView
+    from kivy.uix.recycleview.layout import LayoutSelectionBehavior
+
+    class SelectableLayout(LayoutSelectionBehavior, RecycleBoxLayout):
+        pass
+
+    rv = RecycleView(size_hint=(None, None), size=(300, 300))
+    layout = SelectableLayout(
+        viewclass='Label', orientation='vertical', size_hint=(1, None),
+        default_size=(None, 30), default_size_hint=(1, None),
+        key_selection='selectable', multiselect=True, scroll_count=1)
+    layout.bind(minimum_height=layout.setter('height'))
+    rv.add_widget(layout)
+    rv.data = [{'text': str(i), 'selectable': True} for i in range(10)]
+    kivy_clock.tick()
+    layout.select_node(8)
+
+    rv.data = rv.data[:5]
+    kivy_clock.tick()
+
+    if action == 'key':
+        layout.select_with_key_down(None, (273, 'up'), None, [])
+        assert layout.selected_nodes == [3]
+    elif action == 'scroll':
+        touch = UnitTestTouch(0, 0)
+        touch.profile = ['pos', 'button']
+        touch.button = 'scrolldown'
+        layout.select_with_touch(None, touch)
+        assert layout.selected_nodes == [3]
+    else:
+        # the anchor of the range is gone, so nothing new is selected
+        layout.select_with_key_down(None, (304, 'shift'), None, ['shift'])
+        layout.select_with_touch(2)
+        assert layout.selected_nodes == [8]
