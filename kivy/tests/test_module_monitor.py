@@ -4,8 +4,13 @@ from kivy.tests.common import GraphicUnitTest
 from kivy.uix.widget import Widget
 
 
-def repeating_events():
-    return [ev for ev in Clock.get_events() if ev.loop]
+def monitor_events():
+    # only the module's own callbacks: widgets left over from earlier tests
+    # can start or finish animations while this test advances frames
+    from kivy.modules import monitor
+    callbacks = (monitor.update_fps, monitor.update_stats)
+    return [ev for ev in Clock.get_events()
+            if getattr(ev.get_callback(), 'func', None) in callbacks]
 
 
 class MonitorModuleTestCase(GraphicUnitTest):
@@ -30,14 +35,14 @@ class MonitorModuleTestCase(GraphicUnitTest):
 
         canvas_before = len(self.win.canvas.after.children)
         observers_before = len(self.win.get_property_observers('size'))
-        events_before = len(repeating_events())
+        events_before = len(monitor_events())
 
         monitor.start(self.win, self.root)
         self.advance_frames(1)
 
         self.assertGreater(len(self.win.canvas.after.children), canvas_before)
         self.assertIn('fps', kivy_postproc_modules)
-        self.assertEqual(len(repeating_events()), events_before + 2)
+        self.assertEqual(len(monitor_events()), events_before + 2)
 
         monitor.stop(self.win, self.root)
         self.advance_frames(1)
@@ -46,7 +51,7 @@ class MonitorModuleTestCase(GraphicUnitTest):
         self.assertEqual(len(self.win.canvas.after.children), canvas_before)
         self.assertEqual(len(self.win.get_property_observers('size')),
                          observers_before)
-        self.assertEqual(len(repeating_events()), events_before)
+        self.assertEqual(len(monitor_events()), events_before)
         self.assertNotIn('fps', kivy_postproc_modules)
 
     def test_restart_after_stop(self):
