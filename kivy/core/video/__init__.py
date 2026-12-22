@@ -74,6 +74,15 @@ class VideoBase(EventDispatcher):
             providers).
         `autoplay`: bool, defaults to False
             Auto play the video on init.
+        `fps`: float, defaults to 0
+            How many times per second to check for a new frame. 0 checks on
+            every Clock frame, so a video isn't limited to less than the
+            app's own frame rate.
+
+            .. versionchanged:: 3.0.0
+                Defaults to 0. It was 30, which dropped frames of a 60 fps
+                video.
+
         `options`: dict, defaults to {}
             Provider-specific options forwarded opaquely to the underlying
             implementation. The base class consumes the documented kwargs
@@ -116,7 +125,7 @@ class VideoBase(EventDispatcher):
         kwargs.setdefault('eos', 'stop')
         kwargs.setdefault('async', True)
         kwargs.setdefault('autoplay', False)
-        kwargs.setdefault('fps', 30)
+        kwargs.setdefault('fps', 0)
         kwargs.setdefault('options', {})
 
         super(VideoBase, self).__init__()
@@ -139,7 +148,8 @@ class VideoBase(EventDispatcher):
             self.eos = 'stop'
         self.filename = kwargs.get('filename')
 
-        Clock.schedule_interval(self._update, 1 / self._fps)
+        Clock.schedule_interval(
+            self._update, 1 / self._fps if self._fps else 0)
 
         if self._autoplay:
             self.play()
@@ -203,11 +213,19 @@ class VideoBase(EventDispatcher):
         return 0
 
     def _set_position(self, pos):
-        self.seek(pos)
+        # seek() takes a proportion of the duration, not seconds.
+        if pos <= 0:
+            self.seek(0.)
+            return
+        duration = self._get_duration()
+        if duration and duration > 0:
+            self.seek(min(1., pos / duration))
 
     position = property(lambda self: self._get_position(),
                         lambda self, x: self._set_position(x),
-                        doc='Get/set the position in the video (in seconds)')
+                        doc='Get/set the position in the video (in seconds). '
+                            'Setting it has no effect while the duration is '
+                            'unknown, except to go back to 0.')
 
     def _get_volume(self):
         return self._volume
