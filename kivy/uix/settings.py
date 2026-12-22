@@ -482,7 +482,7 @@ class SettingPath(SettingItem):
             self.popup.dismiss()
         self.popup = None
 
-    def _validate(self, instance):
+    def _validate(self, *largs):
         self._dismiss()
         value = self.textinput.selection
 
@@ -594,7 +594,7 @@ class SettingNumeric(SettingString):
     value.
     '''
 
-    def _validate(self, instance):
+    def _validate(self, *largs):
         # we know the type just by checking if there is a '.' in the original
         # value
         is_float = '.' in str(self.value)
