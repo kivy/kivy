@@ -192,6 +192,41 @@ def test_setting_path_popup(open_setting_popup, action, tmp_path):
     assert setting.value == config.get("section", "key") == stored
 
 
+def _missing_drive():
+    return next(
+        drive for drive in map("{}:\\".format, "ZYXWVUTSRQPONMLKJIHGFEDCBA")
+        if not os.path.exists(drive))
+
+
+def test_setting_path_popup_missing_path(
+        open_setting_popup, tmp_path, monkeypatch):
+    """The filechooser starts at a folder which exists.
+
+    https://github.com/kivy/kivy/issues/6663
+    """
+    file = tmp_path / "file.txt"
+    file.touch()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    paths = {
+        str(file): str(file),
+        str(tmp_path / "missing" / "missing.txt"): str(tmp_path),
+        os.path.join("missing", "missing.txt"): os.getcwd(),
+        os.path.join("~", "missing"): str(tmp_path),
+        "": os.getcwd(),
+    }
+    if sys.platform == "win32":
+        paths[_missing_drive() + "folder"] = os.getcwd()
+
+    for value, expected in paths.items():
+        setting, config, buttons = open_setting_popup("path", value)
+        # the setting is only changed if another path is selected
+        _tap(buttons["Ok"])
+        assert setting.textinput.path == expected
+        assert setting.popup is None
+        assert setting.value == config.get("section", "key") == value
+
+
 @pytest.mark.parametrize("action", ["Ok", "Cancel"])
 def test_setting_color_popup(open_setting_popup, action):
     setting, config, buttons = open_setting_popup("color", "#ffffffff")
