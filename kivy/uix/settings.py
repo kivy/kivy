@@ -495,7 +495,7 @@ class SettingPath(SettingItem):
         # If the path does not exist (anymore), start at its closest parent.
         # The filechooser would be empty otherwise, and on Windows there is no
         # way to leave a missing drive.
-        path = os.path.expanduser(self.value)
+        path = os.path.expanduser(self.value or '')
         while path and not os.path.exists(path):
             parent = os.path.dirname(path)
             path = parent if parent != path else ''
