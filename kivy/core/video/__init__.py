@@ -218,8 +218,7 @@ class VideoBase(EventDispatcher):
         if pos <= 0:
             self.seek(0.)
             return
-        duration = self._get_duration()
-        if duration and duration > 0:
+        if (duration := self._get_duration()) and duration > 0:
             self.seek(min(1., pos / duration))
 
     position = property(lambda self: self._get_position(),
