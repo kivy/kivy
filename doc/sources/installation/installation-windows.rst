@@ -44,7 +44,43 @@ required, and they are available for free. You can either:
   under "Tools for Visual Studio 2019". More info about this topic can be found
   `in the Kivy wiki <https://github.com/kivy/kivy/wiki/Using-Visual-C---Build-Tools-instead-of-Visual-Studio-on-Windows>`_.
 
-Now that the compiler is installed, continue to :ref:`install Kivy<kivy-source-install>`.
+In addition to the compiler, **meson** and **ninja** are required to build the bundled
+ThorVG vector graphics library. Both are available on PyPI::
+
+    python -m pip install meson ninja
+
+Now that the compiler and build tools are installed, continue to :ref:`install Kivy<kivy-source-install>`.
+
+.. _install-gstreamer-win:
+
+Video with GStreamer (optional)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Windows plays video through Media Foundation by default; nothing needs to be
+installed. GStreamer is an alternative, for formats or streams Media Foundation
+doesn't handle, selected with ``KIVY_VIDEO=gstplayer``. Install it with::
+
+    python -m pip install "kivy[gstreamer]"
+
+which installs GStreamer's official wheels at one pinned version. HLS streams
+packaged as MPEG-TS (most of them) and MPEG-1 or MPEG-2 program streams
+(``.mpg`` files) also need upstream's restricted plugins::
+
+    python -m pip install "kivy[gstreamer-restricted]"
+
+Alternatively, install GStreamer with its official installer (1.24 or newer):
+Kivy finds it through the installer's ``GSTREAMER_1_0_ROOT_*`` variable, or
+``KIVY_GSTREAMER_ROOT`` points at any GStreamer build. The first video played
+after installing makes GStreamer scan its plugins, which can take several
+seconds; it happens in the background and only once.
+
+.. note::
+
+    Avoid GStreamer 1.28.7 (wheels or installer): it can abort the process
+    when an HLS or DASH stream stops, and always does after an HLS stream
+    fails for want of the MPEG-TS demuxer (``gstreamer-restricted`` not
+    installed). Kivy's extras install 1.28.10, which has the fix, and Kivy
+    logs a warning when it loads 1.28.7.
 
 Making Python available anywhere
 --------------------------------
@@ -62,7 +98,7 @@ Alternatively, if they are not assigned, you can do it the following way:
 #. Right click on the Python file (.py file extension) in the file manager.
 #. From the context menu that appears, select *Open With*
 #. Browse your hard disk drive and find the ``python.exe`` file that you want
-   to use (e.g. in the the virtual environment). Select it.
+   to use (e.g. in the virtual environment). Select it.
 #. Select "Always open the file with..." if you don't want to repeat this
    procedure every time you double click a .py file.
 #. You are done. Open the file.
@@ -77,7 +113,7 @@ You can launch a .py file with Python using the *Send to* menu:
 #. Open Windows Explorer (the file explorer in Windows 8), and to go the address
    'shell:sendto'. You should get the special Windows directory `SendTo`.
 #. Paste the previously copied ``python.exe`` file **as a shortcut**.
-#. Rename it to python <python-version>. E.g. ``python39``.
+#. Rename it to python <python-version>. E.g. ``python311``.
 
 You can now execute your application by right clicking on the `.py` file ->
 "Send To" -> "python <python-version>".

@@ -28,3 +28,16 @@ def test_metrics_scale_factors(kivy_metrics, unit):
     # assert pytest.approx(10 * new_factor) == dpi2px(10, unit)
     assert pytest.approx(100 * new_factor) == dpi2px(100, unit[:2])
     assert pytest.approx(1000 * new_factor) == dpi2px(1000, unit[:2])
+
+
+@pytest.mark.parametrize('plat', ['macosx', 'win', 'linux'])
+def test_metrics_density_tracks_dpi_on_desktop(kivy_metrics, monkeypatch, plat):
+    import kivy.metrics as m
+
+    monkeypatch.setattr(m, 'platform', plat)
+    kivy_metrics._density = None
+    kivy_metrics.dpi = 120.0
+    assert pytest.approx(1.25) == kivy_metrics.get_density(force_recompute=True)
+
+    kivy_metrics.dpi = 192.0
+    assert pytest.approx(2.0) == kivy_metrics.get_density(force_recompute=True)

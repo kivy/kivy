@@ -16,8 +16,8 @@ KV = '''
         PushMatrix
         Scale:
             origin: self.center
-            x: .75 if self.state == 'down' else 1
-            y: .75 if self.state == 'down' else 1
+            x: .75 if self.pressed else 1
+            y: .75 if self.pressed else 1
 
     canvas.after:
         PopMatrix
@@ -30,6 +30,7 @@ BoxLayout:
         data: app.messages
         viewclass: 'Message'
         do_scroll_x: False
+        on_width: app.rewrap_messages(self.width)
 
         RecycleBoxLayout:
             id: box
@@ -96,7 +97,7 @@ BoxLayout:
             app.update_message_size(
             root.message_id,
             self.texture_size,
-            root.width,
+            app.root.ids.rv.width,
             )
 
         pos_hint:
@@ -168,6 +169,15 @@ class MessengerApp(App):
                 **self.messages[message_id],
                 '_size': texture_size,
             }
+
+    def rewrap_messages(self, max_width):
+        # a message only gets a text_size once it was too wide to fit, so
+        # those are the ones to wrap again when the available width changes
+        self.messages = [
+            {**message, 'text_size': (max_width * 2 / 3, None)}
+            if message['text_size'][0] is not None else message
+            for message in self.messages
+        ]
 
     @staticmethod
     def focus_textinput(textinput):

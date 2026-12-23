@@ -348,6 +348,7 @@ cdef list _supported_source_extensions = _ImageIOInterface().get_supported_sourc
 class ImageLoaderImageIO(ImageLoaderBase):
     '''Image loader based on ImageIO OS X Framework
     '''
+    _provider_name = 'imageio'
 
     @staticmethod
     def extensions():
@@ -367,8 +368,8 @@ class ImageLoaderImageIO(ImageLoaderBase):
         return [ImageData(w, h, imgtype, data, source=filename)]
 
     @staticmethod
-    def can_save(fmt, is_bytesio):
-        if is_bytesio:
+    def can_save(fmt, is_bytesio_like):
+        if is_bytesio_like:
             return False
         return fmt in ImageLoaderImageIO.extensions()
 

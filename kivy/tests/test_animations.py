@@ -46,19 +46,25 @@ def no_animations_being_played():
     return len(Animation._instances) == 0
 
 
-def sleep(t):
-    from time import time, sleep
-    from kivy.clock import Clock
-    tick = Clock.tick
-    deadline = time() + t
-    while time() < deadline:
-        sleep(.01)
-        tick()
+@pytest.fixture()
+def sleep(kivy_clock):
+    current_time = kivy_clock.time()
+    kivy_clock.time = lambda: current_time
+
+    def sleep(duration, *, tick_interval=0.01):
+        nonlocal current_time
+        tick = kivy_clock.tick
+        min_ = min
+        deadline = current_time + duration
+        while current_time < deadline:
+            current_time = min_(current_time + tick_interval, deadline)
+            tick()
+    return sleep
 
 
 class TestAnimation:
 
-    def test_start_animation(self):
+    def test_start_animation(self, sleep):
         from kivy.animation import Animation
         from kivy.uix.widget import Widget
         a = Animation(x=100, d=1)
@@ -68,7 +74,7 @@ class TestAnimation:
         assert w.x == pytest.approx(100)
         assert no_animations_being_played()
 
-    def test_animation_duration_0(self):
+    def test_animation_duration_0(self, sleep):
         from kivy.animation import Animation
         from kivy.uix.widget import Widget
         a = Animation(x=100, d=0)
@@ -109,7 +115,7 @@ class TestAnimation:
         Animation.cancel_all(None, 'y')
         assert no_animations_being_played()
 
-    def test_stop_animation(self):
+    def test_stop_animation(self, sleep):
         from kivy.animation import Animation
         from kivy.uix.widget import Widget
         a = Animation(x=100, d=1)
@@ -121,7 +127,7 @@ class TestAnimation:
         assert w.x != pytest.approx(0)
         assert no_animations_being_played()
 
-    def test_stop_all(self):
+    def test_stop_all(self, sleep):
         from kivy.animation import Animation
         from kivy.uix.widget import Widget
         a = Animation(x=100, d=1)
@@ -131,7 +137,7 @@ class TestAnimation:
         Animation.stop_all(w)
         assert no_animations_being_played()
 
-    def test_stop_all_2(self):
+    def test_stop_all_2(self, sleep):
         from kivy.animation import Animation
         from kivy.uix.widget import Widget
         a = Animation(x=100, d=1)
@@ -156,7 +162,7 @@ class TestAnimation:
         a = Animation(x=100)
         assert a.animated_properties == {'x': 100, }
 
-    def test_animated_instruction(self):
+    def test_animated_instruction(self, sleep):
         from kivy.graphics import Scale
         from kivy.animation import Animation
         a = Animation(x=100, d=1)
@@ -168,7 +174,7 @@ class TestAnimation:
         assert instruction.x == pytest.approx(100)
         assert no_animations_being_played()
 
-    def test_weakref(self):
+    def test_weakref(self, sleep):
         import gc
         from kivy.animation import Animation
         from kivy.uix.widget import Widget
@@ -177,16 +183,86 @@ class TestAnimation:
         a.start(w.proxy_ref)
         del w
         gc.collect()
-        try:
-            sleep(1.)
-        except ReferenceError:
-            pass
+        sleep(1.)
         assert no_animations_being_played()
+
+    def test_weakref_alive(self, sleep):
+        from kivy.animation import Animation
+        from kivy.uix.widget import Widget
+        w = Widget()
+        a = Animation(x=100, d=1)
+        a.start(w.proxy_ref)
+        sleep(1.5)
+        assert w.x == pytest.approx(100)
+        assert no_animations_being_played()
+
+    def test_shared_animation_staggered_start(self, sleep):
+        from kivy.animation import Animation
+        from kivy.uix.widget import Widget
+        w1 = Widget()
+        w2 = Widget()
+        a = Animation(x=100, d=1)
+        a.start(w1)
+        sleep(.5)
+        a.start(w2)
+        sleep(.6)
+        assert w1.x == pytest.approx(100)
+        assert 0 < w2.x < 100
+        sleep(.5)
+        assert w2.x == pytest.approx(100)
+        assert no_animations_being_played()
+
+    @pytest.mark.parametrize('step', [0, .05])
+    def test_first_update_moves(self, sleep, step):
+        from kivy.animation import Animation
+        from kivy.uix.widget import Widget
+        w = Widget()
+        sleep(.05)
+        Animation(x=100, d=1, s=step).start(w)
+        sleep(max(step, .01))
+        assert w.x == pytest.approx(100 * max(step, .01))
+
+    def test_slow_frame_after_start(self, sleep):
+        from kivy.animation import Animation
+        from kivy.uix.widget import Widget
+        w = Widget()
+        sleep(.05)
+        Animation(x=100, d=1).start(w)
+        sleep(.5, tick_interval=.5)
+        assert w.x == pytest.approx(100 / 60)
+
+    def test_first_update_after_short_frame(self, sleep):
+        from kivy.animation import Animation
+        from kivy.uix.widget import Widget
+        w = Widget()
+        sleep(.05)
+        sleep(1e-9)
+        Animation(x=100, d=1).start(w)
+        sleep(.01)
+        assert w.x == pytest.approx(1)
 
 
 class TestSequence:
 
-    def test_cancel_all(self):
+    def test_every_tick_moves(self, sleep):
+        from kivy.animation import Animation
+        from kivy.uix.widget import Widget
+        w = Widget()
+        sleep(.05)
+        positions = []
+        w.bind(x=lambda w, x: positions.append(x))
+        (Animation(x=100, d=.1) + Animation(x=0, d=.1)).start(w)
+        for _ in range(50):
+            sleep(.01)
+            assert positions, 'x did not change in this tick'
+            del positions[:]
+            if no_animations_being_played():
+                break
+        assert no_animations_being_played()
+        assert w.x == pytest.approx(0)
+
+
+    def test_cancel_all(self, sleep):
         from kivy.animation import Animation
         from kivy.uix.widget import Widget
         a = Animation(x=100) + Animation(x=0)
@@ -196,7 +272,7 @@ class TestSequence:
         Animation.cancel_all(w)
         assert no_animations_being_played()
 
-    def test_cancel_all_2(self):
+    def test_cancel_all_2(self, sleep):
         from kivy.animation import Animation
         from kivy.uix.widget import Widget
         a = Animation(x=100) + Animation(x=0)
@@ -206,7 +282,7 @@ class TestSequence:
         Animation.cancel_all(w, 'x')
         assert no_animations_being_played()
 
-    def test_stop_all(self):
+    def test_stop_all(self, sleep):
         from kivy.animation import Animation
         from kivy.uix.widget import Widget
         a = Animation(x=100) + Animation(x=0)
@@ -216,7 +292,7 @@ class TestSequence:
         Animation.stop_all(w)
         assert no_animations_being_played()
 
-    def test_stop_all_2(self):
+    def test_stop_all_2(self, sleep):
         from kivy.animation import Animation
         from kivy.uix.widget import Widget
         a = Animation(x=100) + Animation(x=0)
@@ -226,7 +302,7 @@ class TestSequence:
         Animation.stop_all(w, 'x')
         assert no_animations_being_played()
 
-    def test_count_events(self, ec_cls):
+    def test_count_events(self, ec_cls, sleep):
         from kivy.animation import Animation
         from kivy.uix.widget import Widget
         a = Animation(x=100, d=.5) + Animation(x=0, d=.5)
@@ -296,7 +372,7 @@ class TestRepetitiveSequence:
         a.stop(w)
         assert no_animations_being_played()
 
-    def test_count_events(self, ec_cls):
+    def test_count_events(self, ec_cls, sleep):
         from kivy.animation import Animation
         from kivy.uix.widget import Widget
         a = Animation(x=100, d=.5) + Animation(x=0, d=.5)
@@ -380,7 +456,7 @@ class TestParallel:
         with pytest.raises(AttributeError):
             a.transition
 
-    def test_count_events(self, ec_cls):
+    def test_count_events(self, ec_cls, sleep):
         from kivy.animation import Animation
         from kivy.uix.widget import Widget
         a = Animation(x=100) & Animation(y=100, d=.5)

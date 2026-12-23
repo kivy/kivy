@@ -173,19 +173,42 @@ to the :ref:`Widget touch event bubbling <widget-event-bubbling>` section.
 Creating custom events
 ----------------------
 
-To create an event dispatcher with custom events, you need to register the name
-of the event in the class and then create a method of the same name.
+To create custom events, declare their names on a class derived from
+:class:`~kivy.event.EventDispatcher` and define a method of the same name.
+The method is the default handler.
 
-See the following example::
+Declare the names with the
+:attr:`~kivy.event.EventDispatcher.__events__` class attribute::
 
     class MyEventDispatcher(EventDispatcher):
-        def __init__(self, **kwargs):
-            self.register_event_type('on_test')
-            super(MyEventDispatcher, self).__init__(**kwargs)
+        __events__ = ('on_test',)
 
         def do_something(self, value):
             # when do_something is called, the 'on_test' event will be
             # dispatched with the value
+            self.dispatch('on_test', value)
+
+        def on_test(self, *args):
+            print("I am dispatched", args)
+
+Each name in ``__events__`` must start with ``on_``. When the first instance
+of a class is created, :class:`~kivy.event.EventDispatcher` collects
+``__events__`` from that class and its bases, skips duplicate names, and
+registers the events on the instance. Every later instance of the class is
+registered for those same events. A subclass lists only the events it
+introduces.
+
+To register an event on one instance, call
+:meth:`~kivy.event.EventDispatcher.register_event_type` from ``__init__``.
+The name must start with ``on_``, and the class must still define the
+default handler::
+
+    class MyEventDispatcher(EventDispatcher):
+        def __init__(self, **kwargs):
+            self.register_event_type('on_test')
+            super().__init__(**kwargs)
+
+        def do_something(self, value):
             self.dispatch('on_test', value)
 
         def on_test(self, *args):

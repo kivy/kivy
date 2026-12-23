@@ -23,7 +23,7 @@ Example::
         def build(self):
             carousel = Carousel(direction='right')
             for i in range(10):
-                src = "http://placehold.it/480x270.png&text=slide-%d&.png" % i
+                src = "https://placeholder.photo/480x270.png?text=slide-%d" % i
                 image = AsyncImage(source=src, fit_mode="contain")
                 carousel.add_widget(image)
             return carousel
@@ -37,13 +37,13 @@ Kv Example::
     Carousel:
         direction: 'right'
         AsyncImage:
-            source: 'http://placehold.it/480x270.png&text=slide-1.png'
+            source: 'https://placeholder.photo/480x270.png?text=slide-1'
         AsyncImage:
-            source: 'http://placehold.it/480x270.png&text=slide-2.png'
+            source: 'https://placeholder.photo/480x270.png?text=slide-2'
         AsyncImage:
-            source: 'http://placehold.it/480x270.png&text=slide-3.png'
+            source: 'https://placeholder.photo/480x270.png?text=slide-3'
         AsyncImage:
-            source: 'http://placehold.it/480x270.png&text=slide-4.png'
+            source: 'https://placeholder.photo/480x270.png?text=slide-4'
 
 
 .. versionchanged:: 1.5.0
@@ -62,6 +62,7 @@ Kv Example::
 __all__ = ('Carousel', )
 
 from functools import partial
+import weakref
 from kivy.clock import Clock
 from kivy.factory import Factory
 from kivy.animation import Animation
@@ -551,7 +552,7 @@ class Carousel(StencilView):
             'mode': 'unknown',
             'time': touch.time_start}
         self._change_touch_mode_ev = Clock.schedule_once(
-            self._change_touch_mode, self.scroll_timeout / 1000.)
+            self._change_touch_mode_from_clock, self.scroll_timeout / 1000.)
         self.touch_mode_change = False
         return True
 
@@ -607,6 +608,22 @@ class Carousel(StencilView):
                 ev = self._change_touch_mode_ev
                 if ev is not None:
                     ev.cancel()
+                # Remember where the finger lifted, in our parent's
+                # coordinates, before the press below fires: the delayed
+                # release has to land where the touch did. Everything the hit
+                # test reads comes along, or a tap looks like a drag of the
+                # parent's offset. A Carousel that moves itself is not covered
+                # here, since the point is relative to our parent.
+                ud['parent_xy'] = {
+                    name: getattr(touch, name)
+                    for name in ('x', 'y', 'pos', 'px', 'py', 'ox', 'oy',
+                                 'dx', 'dy')}
+                # Those values only mean anything in the parent's
+                # coordinates, so remember which parent they belong to: a
+                # press handler that moves us elsewhere, the Window for
+                # instance, makes the restore wrong.
+                ud['parent'] = (weakref.ref(self.parent)
+                                if self.parent is not None else None)
                 super(Carousel, self).on_touch_down(touch)
                 Clock.schedule_once(partial(self._do_touch_up, touch), .1)
             else:
@@ -618,16 +635,58 @@ class Carousel(StencilView):
         return self._get_uid() in touch.ud
 
     def _do_touch_up(self, touch, *largs):
-        super(Carousel, self).on_touch_up(touch)
-        # don't forget about grab event!
-        for x in touch.grab_list[:]:
-            touch.grab_list.remove(x)
-            x = x()
-            if not x:
-                continue
-            touch.grab_current = x
+        # This runs from the Clock, after the parents have already restored
+        # the touch to window coordinates, and by now we may have moved or lost
+        # our parent. Put back the position the finger lifted at, all of it:
+        # leaving px, ox and pos in window coordinates makes a tap read as a
+        # drag of the parent's offset.
+        ud = touch.ud[self._get_uid()]
+        saved = ud.get('parent')
+        saved_parent = saved() if saved is not None else None
+        touch.push()
+        try:
+            if saved is None or self.parent is saved_parent:
+                for name, value in ud['parent_xy'].items():
+                    setattr(touch, name, value)
+            elif self.parent is not None:
+                # We are in a different parent now, so the saved values point
+                # into the wrong coordinate space; convert the touch as it
+                # stands instead, which is what the new parent expects.
+                touch.apply_transform_2d(self.parent.to_widget)
+            else:
+                for name, value in ud['parent_xy'].items():
+                    setattr(touch, name, value)
             super(Carousel, self).on_touch_up(touch)
-        touch.grab_current = None
+            # don't forget about grab event!
+            for x in touch.grab_list[:]:
+                touch.grab_list.remove(x)
+                x = x()
+                if not x:
+                    continue
+                touch.grab_current = x
+                super(Carousel, self).on_touch_up(touch)
+            touch.grab_current = None
+        finally:
+            # The push above is ours to undo: leaving it on the stack keeps
+            # the parent-relative values on the touch for whoever reads it
+            # next, a ScrollView's own delayed release included.
+            touch.pop()
+
+    def _change_touch_mode_from_clock(self, *largs):
+        # The Clock runs outside the touch dispatch, when the touch is back in
+        # window coordinates, while on_touch_move calls _change_touch_mode with
+        # the touch already in our parent's coordinates. Only this path has to
+        # convert before the slides see the touch.
+        touch = self._touch
+        if touch is None or self.parent is None:
+            self._change_touch_mode()
+            return
+        touch.push()
+        touch.apply_transform_2d(self.parent.to_widget)
+        try:
+            self._change_touch_mode()
+        finally:
+            touch.pop()
 
     def _change_touch_mode(self, *largs):
         if not self._touch:
@@ -687,7 +746,7 @@ if __name__ == '__main__':
             carousel = Carousel(direction='left',
                                 loop=True)
             for i in range(4):
-                src = "http://placehold.it/480x270.png&text=slide-%d&.png" % i
+                src = "https://placeholder.photo/480x270.png?text=slide-%d" % i
                 image = Factory.AsyncImage(source=src, fit_mode="contain")
                 carousel.add_widget(image)
             return carousel
