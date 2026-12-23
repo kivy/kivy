@@ -627,6 +627,7 @@ class App(EventDispatcher):
         self._app_name = None
         self._app_settings = None
         self._app_window = None
+        self._stopped = False
         super(App, self).__init__(**kwargs)
         self.built = False
 
@@ -1051,6 +1052,7 @@ Context.html#getFilesDir()>`_ is returned.
         return self._app_name
 
     def _run_prepare(self):
+        self._stopped = False
         if not self.built:
             self.load_config()
             self.load_kv(filename=self.kv_file)
@@ -1111,10 +1113,16 @@ Context.html#getFilesDir()>`_ is returned.
             from kivy.mobile._platform.android import finish_and_remove_task
             finish_and_remove_task()
         else:
-            stopTouchApp()
+            self._stop()
 
     def _stop(self, *largs):
+        # called by stop(), and again when run() or async_run() finishes
+        if self._stopped:
+            return
+        self._stopped = True
+
         self.dispatch('on_stop')
+        stopTouchApp()
 
         # Clear the window children
         if self._app_window:
