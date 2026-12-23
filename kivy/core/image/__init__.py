@@ -1640,7 +1640,6 @@ image_libs = []
 if platform in ('macosx', 'ios'):
     image_libs.append(make_provider_tuple('imageio', all_providers))
 
-image_libs.append(make_provider_tuple('tex', all_providers))
 image_libs.append(make_provider_tuple('dds', all_providers))
 
 if USE_SDL3:

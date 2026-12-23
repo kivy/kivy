@@ -80,7 +80,6 @@ PROVIDER_CONFIGS = {
         ('ffpyplayer', 'audio_ffpyplayer'),
     ],
     'image': [
-        ('tex', 'img_tex'),
         ('imageio', 'img_imageio'),
         ('dds', 'img_dds'),
         ('sdl3', 'img_sdl3'),
