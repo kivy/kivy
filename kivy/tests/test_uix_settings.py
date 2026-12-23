@@ -133,8 +133,11 @@ def open_setting_popup():
     from kivy.uix.settings import SettingItem
 
     def open_popup(setting_type, value, **options):
-        config = ConfigParser()
-        config.setdefaults("section", {"key": value})
+        # without a config, the value of the setting is None
+        config = None
+        if value is not None:
+            config = ConfigParser()
+            config.setdefaults("section", {"key": value})
         panel = Settings().create_json_panel(
             "Demo",
             config,
@@ -190,6 +193,55 @@ def test_setting_path_popup(open_setting_popup, action, tmp_path):
     stored = os.path.realpath(new) if action == "Ok" else old
     assert setting.popup is None
     assert setting.value == config.get("section", "key") == stored
+
+
+def _missing_drive():
+    return next(
+        drive for drive in map("{}:\\".format, "ZYXWVUTSRQPONMLKJIHGFEDCBA")
+        if not os.path.exists(drive))
+
+
+@pytest.mark.parametrize("case", [
+    "existing file", "missing folder", "missing relative path",
+    "missing folder in home", "empty", "no value",
+    pytest.param("missing drive", marks=pytest.mark.skipif(
+        sys.platform != "win32", reason="only Windows has drives")),
+])
+def test_setting_path_popup_initial_path(
+        open_setting_popup, tmp_path, monkeypatch, case):
+    """The filechooser starts at a path which exists.
+
+    https://github.com/kivy/kivy/issues/6663
+    """
+    file = tmp_path / "file.txt"
+    file.touch()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    if case == "existing file":
+        value, expected = str(file), str(file)
+    elif case == "missing folder":
+        value = str(tmp_path / "missing" / "missing.txt")
+        expected = str(tmp_path)
+    elif case == "missing relative path":
+        value, expected = os.path.join("missing", "a.txt"), os.getcwd()
+    elif case == "missing folder in home":
+        value, expected = os.path.join("~", "missing"), str(tmp_path)
+    elif case == "empty":
+        value, expected = "", os.getcwd()
+    elif case == "no value":
+        value, expected = None, os.getcwd()
+    else:
+        value, expected = _missing_drive() + "folder", os.getcwd()
+
+    setting, config, buttons = open_setting_popup("path", value)
+    # the setting is only changed if another path is selected
+    _tap(buttons["Ok"])
+
+    assert setting.textinput.path == expected
+    assert setting.popup is None
+    assert setting.value == value
+    if config is not None:
+        assert config.get("section", "key") == value
 
 
 @pytest.mark.parametrize("action", ["Ok", "Cancel"])

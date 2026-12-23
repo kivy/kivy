@@ -491,6 +491,16 @@ class SettingPath(SettingItem):
 
         self.value = os.path.realpath(value[0])
 
+    def _get_initial_path(self):
+        # If the path does not exist (anymore), start at its closest parent.
+        # The filechooser would be empty otherwise, and on Windows there is no
+        # way to leave a missing drive.
+        path = os.path.expanduser(self.value or '')
+        while path and not os.path.exists(path):
+            parent = os.path.dirname(path)
+            path = parent if parent != path else ''
+        return path or os.getcwd()
+
     def _create_popup(self, instance):
         # create popup layout
         content = BoxLayout(orientation='vertical', spacing=5)
@@ -500,9 +510,8 @@ class SettingPath(SettingItem):
             width=popup_width)
 
         # create the filechooser
-        initial_path = self.value or os.getcwd()
         self.textinput = textinput = FileChooserListView(
-            path=initial_path, size_hint=(1, 1),
+            path=self._get_initial_path(), size_hint=(1, 1),
             dirselect=self.dirselect, show_hidden=self.show_hidden)
         textinput.bind(on_path=self._validate)
 
