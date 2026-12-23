@@ -534,10 +534,11 @@ class TabbedPanel(GridLayout):
         <https://github.com/kivy/kivy/issues/3493#issuecomment-121567969>`_
         for full example.
         '''
-        header_content = header.content
         self._current_tab.activated = False
         header.activated = True
         self._current_tab = header
+        # an on_current_tab handler can change the content of the tab
+        header_content = header.content
         self.clear_widgets()
         if header_content is None:
             return
