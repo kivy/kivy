@@ -140,6 +140,14 @@ class VectorTestCase(unittest.TestCase):
         self.assertIs(vector, original)
         self.assertEqual(vector, [4, 4])
 
+    def test_div_inplace_short_operand(self):
+        vector = Vector(6, 8)
+        original = vector
+        with self.assertRaises(ValueError):
+            vector /= (2,)
+        self.assertIs(vector, original)
+        self.assertEqual(original, [6, 8])
+
     def test_div_scalar(self):
         finalVector = Vector(6, 6) / 2
         self.assertEqual(finalVector.x, 3)
