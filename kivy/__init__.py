@@ -170,7 +170,8 @@ def kivy_usage():
             and instead passed to your program.
 
             Set KIVY_NO_ARGS=1 in your environment or before you import Kivy to
-            disable Kivy's argument parser.
+            disable Kivy's argument parser. It is also disabled inside an
+            IPython kernel (Jupyter, VS Code, ...).
 
         -h, --help
             Prints this help message.
@@ -384,9 +385,12 @@ if not environ.get('KIVY_DOC_INCLUDE'):
     level = LOG_LEVELS.get(Config.get('kivy', 'log_level'))
     Logger.setLevel(level=level)
 
-    # Can be overridden in command line
+    # Can be overridden in command line.
+    # Not inside an IPython kernel (Jupyter, VS Code, ...): the arguments
+    # there are the kernel's, such as ``-f <connection file>``.
     if ('KIVY_UNITTEST' not in environ and
             'KIVY_PACKAGING' not in environ and
+            'ipykernel' not in sys.modules and
             environ.get('KIVY_NO_ARGS', "false") not in ('true', '1', 'yes')):
         # save sys argv, otherwise, gstreamer use it and display help..
         sys_argv = sys.argv
