@@ -170,13 +170,19 @@ class Animation(EventDispatcher):
             # and later
             Animation.stop_all(widget, 'x')
         '''
-        if len(largs):
-            for animation in list(Animation._instances):
-                for x in largs:
+        # an on_complete handler may start animations again, leave those alone
+        uid = widget.uid
+        running = [(animation, animation._widgets[uid])
+                   for animation in Animation._instances
+                   if uid in animation._widgets]
+        for animation, entry in running:
+            if not largs:
+                if animation._widgets.get(uid) is entry:
+                    animation.stop(widget)
+                continue
+            for x in largs:
+                if animation._widgets.get(uid) is entry:
                     animation.stop_property(widget, x)
-        else:
-            for animation in set(Animation._instances):
-                animation.stop(widget)
 
     @staticmethod
     def cancel_all(widget, *largs):
@@ -372,8 +378,8 @@ class Animation(EventDispatcher):
 
             self.dispatch('on_progress', widget, progress)
 
-            # time to stop ?
-            if progress >= 1.:
+            # time to stop ? on_progress may have stopped or restarted us
+            if progress >= 1. and widgets.get(uid) is anim:
                 self.stop(widget)
 
     def _calculate(self, a, b, t):
@@ -496,7 +502,9 @@ class Sequence(CompoundAnimation):
         self.stop(widget)
         # an on_complete handler may have started us again
         self.cancel(widget)
-        self._widgets[widget.uid] = True
+        # a new object for each run, so stop_all() can tell a restart from the
+        # old run
+        self._widgets[widget.uid] = object()
         self._register()
         self.dispatch('on_start', widget)
         self.anim1.start(widget)
