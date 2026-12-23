@@ -168,3 +168,6 @@ class ImageLoaderDDSTestCase(unittest.TestCase):
         ddsfile.DDSFile(source).save(target)
         with open(source, 'rb') as fd, open(target, 'rb') as fd2:
             self.assertEqual(fd.read(), fd2.read())
+
+    def test_top_row_is_first(self):
+        self.assertTrue(self._load(levels=1).flip_vertical)

@@ -41,8 +41,9 @@ class ImageLoaderDDS(ImageLoaderBase):
         images_size = dds.images_size
         if fmt in ('rgba', 'bgra') and not dds.has_alpha:
             images = [_opaque(data) for data in images]
+        # DDS files store the top row first
         im = ImageData(width, height, fmt, images[0], source=filename,
-                       flip_vertical=False)
+                       flip_vertical=True)
 
         # OpenGL needs every level down to 1x1, or the texture draws as black.
         # A mipmapped texture also gets a power of 2 size, which a compressed
