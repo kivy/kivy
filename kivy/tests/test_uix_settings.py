@@ -182,6 +182,68 @@ def test_setting_text_popup(
     assert setting.value == config.get("section", "key") == stored
 
 
+def _bind_property(config, **kwargs):
+    """Return an object with a ConfigParserProperty for the setting."""
+    from kivy.event import EventDispatcher
+    from kivy.properties import ConfigParserProperty
+
+    class Bound(EventDispatcher):
+        prop = ConfigParserProperty(None, "section", "key", config, **kwargs)
+
+    bound = Bound()
+    # the property is linked to the config when it is first used
+    assert bound.prop is not None
+    return bound
+
+
+@pytest.mark.parametrize("stored", ["100", "200"])
+@pytest.mark.parametrize("setting_type", ["string", "numeric"])
+def test_setting_shows_errorvalue_of_property(
+        open_setting_popup, setting_type, stored):
+    """The setting shows the value of the config, not a rejected one.
+
+    https://github.com/kivy/kivy/issues/5683
+    """
+    setting, config, buttons = open_setting_popup(setting_type, stored)
+    bound = _bind_property(
+        config, val_type=int, verify=lambda x: x >= 100, errorvalue=100)
+    setting.textinput.text = "5"
+
+    _tap(buttons["Ok"])
+
+    assert bound.prop == 100
+    assert setting.value == config.get("section", "key") == "100"
+    texts = [getattr(w, "text", None) for w in setting.walk(restrict=True)]
+    assert "100" in texts and "5" not in texts
+
+
+@pytest.mark.parametrize("verify, activated, stored", [
+    (lambda x: True, True, "True"), (lambda x: not x, False, "0"),
+])
+def test_setting_boolean_with_property(verify, activated, stored):
+    from kivy.uix.settings import SettingBoolean
+    from kivy.uix.switch import Switch
+
+    config = ConfigParser()
+    config.setdefaults("section", {"key": "0"})
+    bound = _bind_property(
+        config, val_type=lambda x: x in ("1", "True", True), verify=verify,
+        errorvalue=0)
+    config.set("section", "key", "0")
+    panel = Settings().create_json_panel(
+        "Demo", config, data=json.dumps([{
+            "type": "bool", "title": "Title",
+            "section": "section", "key": "key",
+        }]))
+    switch = next(w for w in panel.walk(restrict=True) if isinstance(w, Switch))
+
+    switch.activated = True
+
+    assert switch.activated is activated
+    assert bool(bound.prop) is activated
+    assert config.get("section", "key") == stored
+
+
 @pytest.mark.parametrize("action", ["Ok", "Cancel"])
 def test_setting_path_popup(open_setting_popup, action, tmp_path):
     old, new = str(tmp_path), str(tmp_path / "file.txt")

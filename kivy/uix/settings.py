@@ -326,6 +326,15 @@ class SettingItem(FloatLayout):
         if not isinstance(value, str):
             value = str(value)
         panel.set_value(self.section, self.key, value)
+        # the config can hold another value now, e.g. the `errorvalue` of a
+        # ConfigParserProperty
+        stored = panel.get_value(self.section, self.key)
+        if (isinstance(stored, str) and stored != value and
+                self._can_show_value(stored)):
+            self.value = stored
+
+    def _can_show_value(self, value):
+        return True
 
 
 class SettingBoolean(SettingItem):
@@ -349,6 +358,10 @@ class SettingBoolean(SettingItem):
     :attr:`values` is a :class:`~kivy.properties.ListProperty` and defaults to
     ['0', '1']
     '''
+
+    def _can_show_value(self, value):
+        # a ConfigParserProperty with a bool stores e.g. 'True' instead of '1'
+        return value in self.values
 
 
 class SettingString(SettingItem):
