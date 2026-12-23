@@ -115,6 +115,27 @@ class TestAnimation:
         Animation.cancel_all(None, 'y')
         assert no_animations_being_played()
 
+    @pytest.mark.parametrize('compound', ('sequence', 'parallel'))
+    def test_cancel_all_property_of_compound(self, compound, sleep):
+        from kivy.animation import Animation
+        from kivy.uix.widget import Widget
+        a1 = Animation(x=100, y=100)
+        a2 = Animation(width=200)
+        a = a1 + a2 if compound == 'sequence' else a1 & a2
+        w1 = Widget()
+        w2 = Widget()
+        a.start(w1)
+        a.start(w2)
+        sleep(.5)
+        Animation.cancel_all(None, 'x')
+        x1, x2 = w1.x, w2.x
+        assert 0 < x1 < 100
+        sleep(2)
+        assert (w1.x, w2.x) == (x1, x2)
+        for w in (w1, w2):
+            assert w.y == pytest.approx(100)
+            assert w.width == pytest.approx(200)
+
     def test_stop_animation(self, sleep):
         from kivy.animation import Animation
         from kivy.uix.widget import Widget

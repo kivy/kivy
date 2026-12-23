@@ -200,11 +200,15 @@ class Animation(EventDispatcher):
         '''
         if widget is None:
             if largs:
-                for animation in Animation._instances.copy():
-                    for info in tuple(animation._widgets.values()):
-                        widget = info['widget']
-                        for x in largs:
-                            animation.cancel_property(widget, x)
+                # a compound animation doesn't store its widgets, but the
+                # animation it is currently running does
+                widgets = {
+                    uid: info['widget']
+                    for animation in Animation._instances
+                    if not isinstance(animation, CompoundAnimation)
+                    for uid, info in animation._widgets.items()}
+                for widget in widgets.values():
+                    Animation.cancel_all(widget, *largs)
             else:
                 for animation in Animation._instances:
                     animation._widgets.clear()
