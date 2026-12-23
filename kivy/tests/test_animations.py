@@ -2,6 +2,8 @@
 Animations tests
 ================
 '''
+from itertools import permutations
+
 import pytest
 
 
@@ -875,3 +877,132 @@ class TestRemoveProperty:
         sleep(.6)
         assert w.y == 0
         assert ec.n_complete == 0
+class TestStartFromOnComplete:
+
+    @pytest.fixture(params=('single', 'sequence', 'parallel'))
+    def anim(self, request):
+        from kivy.animation import Animation
+        if request.param == 'single':
+            return Animation(x=100, d=.5)
+        if request.param == 'sequence':
+            return Animation(x=50, d=.25) + Animation(x=100, d=.25)
+        return Animation(x=100, d=.5) & Animation(y=100, d=.5)
+
+    def test_animation_runs_again(self, anim, sleep):
+        from kivy.uix.widget import Widget
+        w = Widget()
+        completed_at = []
+
+        def restart(anim, widget):
+            completed_at.append(widget.x)
+            widget.x = 0
+            if len(completed_at) < 3:
+                anim.start(widget)
+
+        anim.bind(on_complete=restart)
+        anim.start(w)
+        sleep(3)
+        assert completed_at == pytest.approx([100, 100, 100])
+        assert no_animations_being_played()
+
+    def test_start_while_running(self, anim, ec_cls, sleep):
+        from kivy.uix.widget import Widget
+        w = Widget()
+
+        def restart(anim, widget):
+            anim.unbind(on_complete=restart)
+            anim.start(widget)
+
+        anim.bind(on_complete=restart)
+        anim.start(w)
+        sleep(.1)
+        ec = ec_cls(anim)
+        anim.start(w)
+        assert ec.n_complete == 1
+        sleep(1)
+        assert ec.n_complete == 2
+        assert w.x == pytest.approx(100)
+        assert no_animations_being_played()
+
+    def test_cancel(self, anim, sleep):
+        from kivy.uix.widget import Widget
+        w = Widget()
+        anim.bind(on_complete=lambda anim, widget: anim.start(widget))
+        anim.start(w)
+        sleep(.7)
+        assert not no_animations_being_played()
+        anim.start(w)
+        anim.cancel(w)
+        assert no_animations_being_played()
+
+    @pytest.mark.parametrize('props', [(), ('x', 'y')])
+    @pytest.mark.parametrize('order', permutations(range(3)))
+    @pytest.mark.parametrize('stop_at', [.1, .35])
+    def test_stop_all(self, anim, stop_at, order, props, monkeypatch, sleep):
+        from kivy.animation import Animation
+        from kivy.uix.widget import Widget
+
+        parts = [anim]
+        if hasattr(anim, 'anim1'):
+            parts += [anim.anim1, anim.anim2]
+        rank = {part: order[i] for i, part in enumerate(parts)}
+
+        class OrderedInstances(set):
+            # stop_all() must not depend on the order of the set
+            def __iter__(self):
+                return iter(sorted(set.__iter__(self), key=rank.get))
+
+        monkeypatch.setattr(Animation, '_instances', OrderedInstances())
+        w = Widget()
+        n_complete = 0
+
+        def restart(anim, widget):
+            nonlocal n_complete
+            n_complete += 1
+            if n_complete == 1:
+                widget.pos = 0, 0
+                anim.start(widget)
+
+        anim.bind(on_complete=restart)
+        anim.start(w)
+        sleep(stop_at)
+        Animation.stop_all(w, *props)
+        assert n_complete == 1
+        assert w.x == 0
+        sleep(.1)
+        assert n_complete == 1
+        assert 0 < w.x < 50
+        sleep(.7)
+        assert n_complete == 2
+        assert w.x == pytest.approx(100)
+        assert no_animations_being_played()
+
+    def test_stop_from_last_on_progress(self, anim, sleep):
+        from kivy.animation import Parallel
+        from kivy.uix.widget import Widget
+        w = Widget()
+        events = []
+
+        def on_progress(anim, widget, progress):
+            if progress >= 1. and events == ['start']:
+                anim.stop(widget)
+
+        def on_complete(anim, widget):
+            events.append('complete')
+            if events.count('complete') == 1:
+                widget.pos = 0, 0
+                anim.start(widget)
+
+        anim.bind(on_start=lambda *args: events.append('start'),
+                  on_complete=on_complete)
+        # Parallel doesn't dispatch on_progress, its children do
+        source = anim.anim1 if isinstance(anim, Parallel) else anim
+        source.bind(on_progress=lambda _, *args: on_progress(anim, *args))
+        anim.start(w)
+        sleep(.7)
+        assert events == ['start', 'complete', 'start']
+        assert 0 < w.x < 100
+        sleep(.6)
+        assert events == ['start', 'complete', 'start', 'complete']
+        assert w.x == pytest.approx(100)
+        assert no_animations_being_played()

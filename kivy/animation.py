@@ -203,13 +203,19 @@ class Animation(EventDispatcher):
             If ``largs`` is given, the properties are not animated again in
             the later steps of a sequence. See :meth:`stop_property`.
         '''
-        if len(largs):
-            for animation in Animation._instances_parents_first():
-                for x in largs:
+        # an on_complete handler may start animations again, leave those alone
+        uid = widget.uid
+        running = [(animation, animation._widgets[uid])
+                   for animation in Animation._instances_parents_first()
+                   if uid in animation._widgets]
+        for animation, entry in running:
+            if not largs:
+                if animation._widgets.get(uid) is entry:
+                    animation.stop(widget)
+                continue
+            for x in largs:
+                if animation._widgets.get(uid) is entry:
                     animation.stop_property(widget, x)
-        else:
-            for animation in set(Animation._instances):
-                animation.stop(widget)
 
     @staticmethod
     def cancel_all(widget, *largs):
@@ -274,9 +280,10 @@ class Animation(EventDispatcher):
         '''Stop the animation previously applied to a widget, triggering the
         `on_complete` event.'''
         props = self._widgets.pop(widget.uid, None)
+        # clean up first, an on_complete handler may start us again
+        self.cancel(widget)
         if props:
             self.dispatch('on_complete', widget)
-        self._cancel_finished(widget)
 
     def cancel(self, widget):
         '''Cancel the animation previously applied to a widget. Same
@@ -347,14 +354,6 @@ class Animation(EventDispatcher):
         # levels of animations below this one
         return 0
 
-    def _cancel_finished(self, widget):
-        # Clean up after on_complete. If the steps in between have nothing to
-        # animate, a repeating sequence has already started this animation
-        # again from on_complete. That new run must be kept.
-        run = self._widgets.get(widget.uid)
-        if not run or not run['nested']:
-            self.cancel(widget)
-
     def _properties_left(self, widget):
         # the properties that are still to be animated in the current run
         run = self._widgets.get(widget.uid)
@@ -389,7 +388,6 @@ class Animation(EventDispatcher):
     def _initialize(self, widget, removed=None):
         d = self._widgets[widget.uid] = {
             'widget': widget,
-            'nested': removed is not None,
             'properties': {},
             'time': None,
             # the first update advances by at most one regular frame, so a
@@ -465,8 +463,8 @@ class Animation(EventDispatcher):
 
             self.dispatch('on_progress', widget, progress)
 
-            # time to stop ?
-            if progress >= 1.:
+            # time to stop ? on_progress may have stopped or restarted us
+            if progress >= 1. and widgets.get(uid) is anim:
                 self.stop(widget)
 
     def _calculate(self, a, b, t):
@@ -529,7 +527,6 @@ class CompoundAnimation(Animation):
 
     def _new_run(self, widget, removed, **state):
         self._widgets[widget.uid] = {
-            'nested': removed is not None,
             'removed': set(removed or ()),
             **state}
 
@@ -577,13 +574,15 @@ class Sequence(CompoundAnimation):
         props = self._widgets.pop(widget.uid, None)
         self.anim1.stop(widget)
         self.anim2.stop(widget)
+        super().cancel(widget)
         if props:
             self.dispatch('on_complete', widget)
-        self._cancel_finished(widget)
 
     def start(self, widget):
         removed = self._removed_by_parent.pop(widget.uid, None)
         self.stop(widget)
+        # an on_complete handler may have started us again
+        self.cancel(widget)
         # step is 1 or 2, or 0 until the first one starts
         self._new_run(widget, removed, step=0)
         self._register()
@@ -597,9 +596,8 @@ class Sequence(CompoundAnimation):
             return
         while True:
             if run['step'] == 2 and not self.repeat:
-                del self._widgets[widget.uid]
+                self.cancel(widget)
                 self.dispatch('on_complete', widget)
-                self._cancel_finished(widget)
                 return
             run['step'] = 2 if run['step'] == 1 else 1
             step = self.anim1 if run['step'] == 1 else self.anim2
@@ -704,13 +702,15 @@ class Parallel(CompoundAnimation):
         props = self._widgets.pop(widget.uid, None)
         self.anim1.stop(widget)
         self.anim2.stop(widget)
+        super().cancel(widget)
         if props:
             self.dispatch('on_complete', widget)
-        self._cancel_finished(widget)
 
     def start(self, widget):
         removed = self._removed_by_parent.pop(widget.uid, None)
         self.stop(widget)
+        # an on_complete handler may have started us again
+        self.cancel(widget)
         # waiting has the sides that are not started yet
         self._new_run(
             widget, removed, complete=0, waiting=[self.anim1, self.anim2])
