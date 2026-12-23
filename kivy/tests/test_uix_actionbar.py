@@ -117,6 +117,55 @@ class ActionBarTestCase(GraphicUnitTest):
         print('DropDown either missing, or isn\'t supposed to be there')
         self.assertTrue(False)
 
+    def test_separator_does_not_enter_overflow(self):
+        from kivy.uix.actionbar import (
+            ActionButton, ActionPrevious, ActionSeparator, ActionView,
+        )
+
+        view = ActionView()
+        button = ActionButton(text='Action')
+        separator = ActionSeparator()
+        view.add_widget(ActionPrevious())
+        view.add_widget(button)
+        view.add_widget(separator)
+        view.width = 1000
+        self.assertIs(separator.parent, view)
+
+        view.width = 1
+        view.width = 2  # still narrow; raised WidgetException (#8738)
+
+        overflow = view.overflow_group
+        self.assertIs(overflow.parent, view)
+        self.assertIsNone(separator.parent)
+        self.assertEqual(overflow._dropdown.container.children, [button])
+
+        view.width = 1000
+        self.assertIs(separator.parent, view)
+        self.assertIs(button.parent, view)
+
+    def test_only_separator_hidden_keeps_default_overflow_items(self):
+        from kivy.uix.actionbar import (
+            ActionButton, ActionPrevious, ActionSeparator, ActionView,
+        )
+
+        view = ActionView()
+        previous = ActionPrevious()
+        separator = ActionSeparator(minimum_width=300)
+        overflow = view.overflow_group
+        view.add_widget(previous)
+        view.add_widget(separator)
+        narrow_width = previous.pack_width + overflow.pack_width + 1
+
+        view.width = narrow_width
+        self.assertIsNone(overflow.parent)
+
+        button = ActionButton(text='Overflow action')
+        overflow.add_widget(button)
+        view.width = narrow_width + 1
+        self.assertIsNone(separator.parent)
+        self.assertIs(overflow.parent, view)
+        self.assertEqual(overflow._dropdown.container.children, [button])
+
     def test_1_openclose(self, *args):
         # click on Group 2 to open its DropDown
         # - DropDown shows up

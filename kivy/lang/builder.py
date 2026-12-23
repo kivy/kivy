@@ -9,7 +9,6 @@ from os import environ
 from os.path import join
 from copy import copy
 from types import CodeType
-from functools import partial
 
 from kivy.factory import Factory
 from kivy.lang.parser import (
@@ -20,11 +19,10 @@ from kivy.lang.parser import (
     ParserRuleProperty,
 )
 from kivy.logger import Logger
-from kivy.utils import QueryDict
-from kivy.cache import Cache
 from kivy import kivy_data_dir
 from kivy.context import register_context
 from kivy.resources import resource_find
+from kivy.utils import path_to_str
 from kivy._event import Observable, EventDispatcher
 
 __all__ = ('Observable', 'Builder', 'BuilderBase', 'BuilderException')
@@ -46,13 +44,6 @@ class BuilderException(ParserException):
     '''Exception raised when the Builder fails to apply a rule on a widget.
     '''
     pass
-
-
-def get_proxy(widget):
-    try:
-        return widget.proxy_ref
-    except AttributeError:
-        return widget
 
 
 def custom_callback(__kvlang__, idmap, *largs, **kwargs):
@@ -252,10 +243,32 @@ def create_handler(iself, element, key, value, rule, idmap, delayed=False):
 
 class BuilderBase(object):
     '''The Builder is responsible for creating a :class:`Parser` for parsing a
-    kv file, merging the results into its internal rules, templates, etc.
+    kv file, merging the results into its internal rules, dynamic classes,
+    etc.
 
     By default, :class:`Builder` is a global Kivy instance used in widgets
     that you can use to load other kv files in addition to the default ones.
+
+    See :mod:`kivy.lang` for details about the rules built here.
+
+    :attributes:
+        `files`: list
+            Filenames of Kivy-language code that have already been loaded.
+            Not necessarily real files on disk; see :meth:`load_string`.
+        `dynamic_classes`:  dict
+            Classes crated in Kivy-language code.
+            They were created with the ``<Class@Superclass>:`` syntax,
+            rather than in Python.
+        `rules`: list
+            Rules loaded from Kivy-language code.
+        `rulectx`: dict
+            Context used by each rule.
+            Mostly, the IDs of widgets.
+
+    .. versionchanged:: 3.0.0
+        The deprecated Kivy lang templates feature has been removed.
+        ``Builder.template`` and the ``Builder.templates`` dict no longer
+        exist; use dynamic classes (``<Name@Base>:``) instead.
     '''
 
     def __init__(self):
@@ -264,7 +277,6 @@ class BuilderBase(object):
         self._match_name_cache = {}
         self.files = []
         self.dynamic_classes = {}
-        self.templates = {}
         self.rules = []
         self.rulectx = {}
 
@@ -281,7 +293,6 @@ class BuilderBase(object):
         obj._match_name_cache = copy(builder._match_name_cache)
         obj.files = copy(builder.files)
         obj.dynamic_classes = copy(builder.dynamic_classes)
-        obj.templates = copy(builder.templates)
         obj.rules = list(builder.rules)
         assert not builder.rulectx
         obj.rulectx = dict(builder.rulectx)
@@ -298,8 +309,14 @@ class BuilderBase(object):
                 widget inside the definition.
 
             `encoding`: File character encoding. Defaults to utf-8,
+
+        .. versionchanged:: 3.0.0
+            `filename` may be a :class:`os.PathLike` (e.g. :class:`pathlib.Path`)
+            in addition to a ``str``. A UTF-8 byte order mark at the start
+            of the file is ignored.
         '''
 
+        filename = path_to_str(filename)
         filename = resource_find(filename) or filename
         if __debug__:
             trace('Lang: load file %s, using %s encoding', filename, encoding)
@@ -307,7 +324,10 @@ class BuilderBase(object):
         kwargs['filename'] = filename
         with open(filename, 'r', encoding=encoding) as fd:
             data = fd.read()
-            return self.load_string(data, **kwargs)
+        # some editors save UTF-8 files with a byte order mark
+        if data.startswith('\ufeff'):
+            data = data[1:]
+        return self.load_string(data, **kwargs)
 
     def unload_file(self, filename):
         '''Unload all rules associated with a previously imported file.
@@ -316,19 +336,18 @@ class BuilderBase(object):
 
         .. warning::
 
-            This will not remove rules or templates already applied/used on
-            current widgets. It will only effect the next widgets creation or
-            template invocation.
+            This will not remove rules already applied/used on current
+            widgets. It will only effect the next widgets creation.
+
+        .. versionchanged:: 3.0.0
+            `filename` may be a :class:`os.PathLike` (e.g. :class:`pathlib.Path`)
+            in addition to a ``str``.
         '''
-        # remove rules and templates
+        # remove rules associated with this file
+        filename = path_to_str(filename)
         filename = resource_find(filename) or filename
         self.rules = [x for x in self.rules if x[1].ctx.filename != filename]
         self._clear_matchcache()
-        templates = {}
-        for x, y in self.templates.items():
-            if y[2] != filename:
-                templates[x] = y
-        self.templates = templates
 
         if filename in self.files:
             self.files.remove(filename)
@@ -364,7 +383,7 @@ class BuilderBase(object):
         '''
 
         kwargs.setdefault('rulesonly', False)
-        self._current_filename = fn = kwargs.get('filename', None)
+        self._current_filename = fn = path_to_str(kwargs.get('filename', None))
 
         # put a warning if a file is loaded multiple times
         if fn in self.files:
@@ -380,13 +399,6 @@ class BuilderBase(object):
             self.rules.extend(parser.rules)
             self._clear_matchcache()
 
-            # add the template found by the parser into ours
-            for name, cls, template in parser.templates:
-                self.templates[name] = (cls, template, fn)
-                Factory.register(name,
-                                 cls=partial(self.template, name),
-                                 is_template=True, warn=True)
-
             # register all the dynamic classes
             for name, baseclasses in parser.dynamic_classes.items():
                 Factory.register(name, baseclasses=baseclasses, filename=fn,
@@ -399,9 +411,8 @@ class BuilderBase(object):
                                 'directives' % filename)
 
             # save the loaded files only if there is a root without
-            # template/dynamic classes
-            if fn and (parser.templates or
-                       parser.dynamic_classes or parser.rules):
+            # dynamic classes
+            if fn and (parser.dynamic_classes or parser.rules):
                 self.files.append(fn)
 
             if parser.root:
@@ -419,37 +430,6 @@ class BuilderBase(object):
                 return widget
         finally:
             self._current_filename = None
-
-    def template(self, *args, **ctx):
-        '''Create a specialized template using a specific context.
-
-        .. versionadded:: 1.0.5
-
-        With templates, you can construct custom widgets from a kv lang
-        definition by giving them a context. Check :ref:`Template usage
-        <template_usage>`.
-        '''
-        # Prevent naming clash with whatever the user might be putting into the
-        # ctx as key.
-        name = args[0]
-        if name not in self.templates:
-            raise Exception('Unknown <%s> template name' % name)
-        baseclasses, rule, fn = self.templates[name]
-        key = '%s|%s' % (name, baseclasses)
-        cls = Cache.get('kv.lang', key)
-        if cls is None:
-            rootwidgets = []
-            for basecls in baseclasses.split('+'):
-                rootwidgets.append(Factory.get(basecls))
-            cls = type(name, tuple(rootwidgets), {})
-            Cache.append('kv.lang', key, cls)
-        widget = cls()
-        # in previous versions, ``ctx`` is passed as is as ``template_ctx``
-        # preventing widgets in it from be collected by the GC. This was
-        # especially relevant to AccordionItem's title_template.
-        proxy_ctx = {k: get_proxy(v) for k, v in ctx.items()}
-        self._apply_rule(widget, rule, rule, template_ctx=proxy_ctx)
-        return widget
 
     def apply_rules(
             self, widget, rule_name, ignored_consts=set(), rule_children=None,
@@ -553,7 +533,7 @@ class BuilderBase(object):
         self._match_cache.clear()
         self._match_name_cache.clear()
 
-    def _apply_rule(self, widget, rule, rootrule, template_ctx=None,
+    def _apply_rule(self, widget, rule, rootrule,
                     ignored_consts=set(), rule_children=None):
         # widget: the current instantiated widget
         # rule: the current rule
@@ -568,10 +548,6 @@ class BuilderBase(object):
         # extract the context of the rootrule (not rule!)
         assert rootrule in self.rulectx
         rctx = self.rulectx[rootrule]
-
-        # if a template context is passed, put it as "ctx"
-        if template_ctx is not None:
-            rctx['ids']['ctx'] = QueryDict(template_ctx)
 
         # if we got an id, put it in the root rule for a later global usage
         if rule.id:
@@ -610,7 +586,6 @@ class BuilderBase(object):
 
         # create children tree
         Factory_get = Factory.get
-        Factory_is_template = Factory.is_template
         for crule in rule.children:
             cname = crule.name
 
@@ -620,55 +595,20 @@ class BuilderBase(object):
                     'Canvas instructions added in kv must '
                     'be declared before child widgets.')
 
-            # depending if the child rule is a template or not, we are not
-            # having the same approach
             cls = Factory_get(cname)
 
-            if Factory_is_template(cname):
-                # we got a template, so extract all the properties and
-                # handlers, and push them in a "ctx" dictionary.
-                ctx = {}
-                idmap = copy(global_idmap)
-                idmap.update({'root': rctx['ids']['root']})
-                if 'ctx' in rctx['ids']:
-                    idmap.update({'ctx': rctx['ids']['ctx']})
-                try:
-                    for prule in crule.properties.values():
-                        value = prule.co_value
-                        if type(value) is CodeType:
-                            value = eval(value, idmap)
-                        ctx[prule.name] = value
-                    for prule in crule.handlers:
-                        value = eval(prule.value, idmap)
-                        ctx[prule.name] = value
-                except Exception as e:
-                    tb = sys.exc_info()[2]
-                    raise BuilderException(
-                        prule.ctx, prule.line,
-                        '{}: {}'.format(e.__class__.__name__, e), cause=tb)
+            # we can't construct it without __no_builder=True, because the
+            # previous implementation was doing the add_widget() before
+            # apply(), and so, we could use "self.parent".
+            child = cls(__no_builder=True)
+            widget.add_widget(child)
+            child.apply_class_lang_rules(
+                root=rctx['ids']['root'], rule_children=rule_children)
+            self._apply_rule(
+                child, crule, rootrule, rule_children=rule_children)
 
-                # create the template with an explicit ctx
-                child = cls(**ctx)
-                widget.add_widget(child)
-
-                # reference it on our root rule context
-                if crule.id:
-                    rctx['ids'][crule.id] = child
-
-            else:
-                # we got a "normal" rule, construct it manually
-                # we can't construct it without __no_builder=True, because the
-                # previous implementation was doing the add_widget() before
-                # apply(), and so, we could use "self.parent".
-                child = cls(__no_builder=True)
-                widget.add_widget(child)
-                child.apply_class_lang_rules(
-                    root=rctx['ids']['root'], rule_children=rule_children)
-                self._apply_rule(
-                    child, crule, rootrule, rule_children=rule_children)
-
-                if rule_children is not None:
-                    rule_children.append(child)
+            if rule_children is not None:
+                rule_children.append(child)
 
         # append the properties and handlers to our final resolution task
         if rule.properties:
@@ -750,7 +690,7 @@ class BuilderBase(object):
         '''Return a list of :class:`ParserRule` objects matching the widget.
         '''
         cache = self._match_cache
-        k = (widget.__class__, tuple(widget.cls))
+        k = widget.__class__
         if k in cache:
             return cache[k]
         rules = []
@@ -784,11 +724,24 @@ class BuilderBase(object):
         expressions related to the canvas.
 
         .. versionadded:: 1.7.0
+
+        .. versionchanged:: 3.0.0
+            Operations scheduled while a sync pass is running (e.g. a canvas
+            expression that changes a property another canvas expression is
+            bound to) are no longer dropped. They are queued and executed on
+            the next call to :meth:`sync`, not within the current pass.
+            :meth:`kivy.base.EventLoopBase.idle` calls :meth:`sync` twice per
+            frame, so this is usually still within the same frame.
         '''
         global _delayed_start
         next_args = _delayed_start
         if next_args is None:
             return
+        # Detach the queue before processing it. Callbacks may change
+        # properties and schedule new delayed calls; those must start a fresh
+        # queue (processed on the next sync) instead of being linked into
+        # the queue being traversed and then lost when it is reset.
+        _delayed_start = None
 
         while next_args is not StopIteration:
             # is this try/except still needed? yes, in case widget died in this
@@ -800,7 +753,6 @@ class BuilderBase(object):
             args = next_args
             next_args = args[-1]
             args[-1] = None
-        _delayed_start = None
 
     def unbind_widget(self, uid):
         '''Unbind all the handlers created by the KV rules of the
@@ -811,7 +763,7 @@ class BuilderBase(object):
         This effectively clears all the KV rules associated with this widget.
         For example:
 
-        .. code-block:: python
+        .. code-block:: python-console
 
             >>> w = Builder.load_string(\'''
             ... Widget:
@@ -859,7 +811,7 @@ class BuilderBase(object):
 
         For example:
 
-        .. code-block:: python
+        .. code-block:: python-console
 
             >>> w = Builder.load_string(\'''
             ... Widget:

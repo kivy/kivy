@@ -149,6 +149,23 @@ cdef class EventDispatcher(ObjectWithUid):
     '''Generic event dispatcher interface.
 
     See the module docstring for usage.
+
+    .. attribute:: __events__
+
+        Sequence of event names this class adds. Each item is a string
+        starting with ``on_``. The class must define a method of the same
+        name, which is the default handler.
+
+        When the first instance of a class is created,
+        :class:`EventDispatcher` collects ``__events__`` from that class and
+        its bases, skips duplicate names, and registers the events on the
+        instance. Every later instance of the class is registered for those
+        same events. A subclass lists only the events it introduces.
+
+        Set ``__events__`` before creating the first instance. The collected
+        names are cached for the class from then on.
+
+        .. versionadded:: 1.7.0
     '''
 
     def __cinit__(self, *largs, **kwargs):
@@ -729,11 +746,15 @@ cdef class EventDispatcher(ObjectWithUid):
         handler = getattr(self, event_type)
         return handler(*largs, **kwargs)
 
+    @deprecated(msg='Deprecated in 3.0.0,'
+                    'Will be removed after two releases')
     def dispatch_generic(self, event_type, *largs, **kwargs):
         if event_type in self.__event_stack:
             return self.dispatch(event_type, *largs, **kwargs)
         return self.dispatch_children(event_type, *largs, **kwargs)
 
+    @deprecated(msg='Deprecated in 3.0.0,'
+                    'Will be removed after two releases')
     def dispatch_children(self, event_type, *largs, **kwargs):
         for child in self.children[:]:
             if child.dispatch_generic(event_type, *largs, **kwargs):
@@ -853,7 +874,7 @@ cdef class EventDispatcher(ObjectWithUid):
                 more appropriate property types. Defaults to None.
             `default_value`: bool, True by default
                 If True, `value` will be the default for the property. Otherwise,
-                the property will be initialized with the the property type's
+                the property will be initialized with the property type's
                 normal default value, and subsequently set to ``value``.
 
         ::
@@ -1155,7 +1176,7 @@ cdef class EventObservers:
     cdef inline object _dispatch(
         self, object f, tuple slargs, dict skwargs, object obj, object value,
         tuple largs, dict kwargs):
-        '''Dispatches the the callback with the args. f is the (derefed)
+        '''Dispatches the callback with the args. f is the (derefed)
         callback. slargs, skwargs are the bound-time provided args. largs, kwargs
         are the dispatched args. The order of args is slargs, obj, value,
         skwargs updated with kwargs. If dispatch_value is False, value is skipped.

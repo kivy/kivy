@@ -6,10 +6,12 @@ Testing the simple vertex instructions
 '''
 
 import sys
-import pytest
 import itertools
 from threading import Thread
+
+import pytest
 from kivy.tests.common import GraphicUnitTest, requires_graphics
+from kivy.utils import platform
 
 
 class BoxShadowTest(GraphicUnitTest):
@@ -1016,6 +1018,25 @@ class FBOInstructionTestCase(GraphicUnitTest):
         data = fbo.pixels
         fbo.texture.save('results.png')
 
+    def test_fbo_zero_size_shape(self):
+        from kivy.graphics import (
+            Fbo, ClearColor, ClearBuffers, Color, Ellipse, RoundedRectangle)
+
+        empty = bytes(64 * 64 * 4)
+        for shape_cls in (Ellipse, RoundedRectangle):
+            fbo = Fbo(size=(64, 64))
+            with fbo:
+                ClearColor(0, 0, 0, 0)
+                ClearBuffers()
+                Color(1, 1, 1, 1)
+                shape = shape_cls(pos=(0, 0), size=(64, 64))
+            fbo.draw()
+            self.assertNotEqual(fbo.pixels, empty)
+
+            shape.size = (64, 0)
+            fbo.draw()
+            self.assertEqual(fbo.pixels, empty)
+
 
 class TransformationsTestCase(GraphicUnitTest):
 
@@ -1147,3 +1168,60 @@ def test_change_graphics_second_thread(widget_verify_thread):
     thread.join()
     if exception is not None:
         raise exception[0].with_traceback(exception[1])
+
+
+class Test_glReadPixels_inplace(GraphicUnitTest):
+    @requires_graphics
+    @pytest.mark.skipif(platform == "win", reason="May require Windows CI support")
+    def test_a_buffer_too_small(self):
+        from kivy.graphics.opengl import GL_RGB, GL_UNSIGNED_BYTE, glReadPixels_inplace
+        with pytest.raises(ValueError):
+            glReadPixels_inplace(0, 0, 16, 16, GL_RGB, GL_UNSIGNED_BYTE, bytearray(3))
+
+    @requires_graphics
+    @pytest.mark.skipif(platform == "win", reason="May require Windows CI support")
+    def test_a_buffer_of_exact_size(self):
+        from kivy.graphics.opengl import GL_RGB, GL_UNSIGNED_BYTE, glReadPixels_inplace
+        self.Window.clearcolor = (1, 0, 0, 1)
+        self.advance_frames(1)
+        buf = bytearray(b'ABCDEF')
+        glReadPixels_inplace(0, 0, 1, 1, GL_RGB, GL_UNSIGNED_BYTE, memoryview(buf)[:3])
+        assert buf == b'\xff\x00\x00DEF'
+
+    @requires_graphics
+    @pytest.mark.skipif(platform == "win", reason="May require Windows CI support")
+    def test_a_buffer_too_large(self):
+        from kivy.graphics.opengl import GL_RGB, GL_UNSIGNED_BYTE, glReadPixels_inplace
+        self.Window.clearcolor = (1, 0, 0, 1)
+        self.advance_frames(1)
+        buf = bytearray(b'ABCDEF')
+        glReadPixels_inplace(0, 0, 1, 1, GL_RGB, GL_UNSIGNED_BYTE, buf)
+        assert buf == b'\xff\x00\x00DEF'
+
+    def test_unsupported_type(self):
+        from kivy.graphics.opengl import GL_RGB, GL_FLOAT, glReadPixels_inplace
+        with pytest.raises(ValueError):
+            glReadPixels_inplace(0, 0, 1, 1, GL_RGB, GL_FLOAT, bytearray(16))
+
+    def test_unsupported_format(self):
+        from kivy.graphics.opengl import GL_RGB565, GL_UNSIGNED_BYTE, \
+            glReadPixels_inplace
+        with pytest.raises(ValueError):
+            glReadPixels_inplace(0, 0, 1, 1, GL_RGB565, GL_UNSIGNED_BYTE, bytearray(16))
+
+
+@requires_graphics
+class Test_glGetString(GraphicUnitTest):
+
+    def test_known_name(self):
+        from kivy.graphics.opengl import glGetString, GL_VERSION
+        assert glGetString(GL_VERSION)
+
+    def test_unknown_name(self):
+        # GL returns NULL for an unknown name. Converting it used to crash
+        # the process.
+        from kivy.graphics.opengl import glGetString, glGetError, GL_NO_ERROR
+        while glGetError() != GL_NO_ERROR:
+            pass
+        assert glGetString(0x1234) == b''
+        assert glGetError() != GL_NO_ERROR

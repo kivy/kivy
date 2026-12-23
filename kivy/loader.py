@@ -41,11 +41,11 @@ from kivy.clock import Clock
 from kivy.cache import Cache
 from kivy.core.image import ImageLoader, Image
 from kivy.config import Config
-from kivy.utils import platform
+from kivy.utils import platform, path_to_str
 
 from collections import deque
 from time import sleep
-from os.path import join
+from os.path import join, normcase, normpath
 from os import write, close, unlink, environ
 import threading
 import mimetypes
@@ -53,6 +53,27 @@ import mimetypes
 
 # Register a cache for loader
 Cache.register('kv.loader', limit=500, timeout=60)
+
+
+def _loader_cache_key(filename):
+    # Build a normalized ``kv.loader`` cache/identity key for ``filename``.
+
+    # Local filesystem paths are normalized (separators, redundant
+    # ``.``/``..`` segments and case on case-insensitive platforms) so that
+    # different spellings of the same file share a single loader entry and are
+    # not fetched twice. URLs and URIs (anything containing ``://`` or starting
+    # with ``data:``) are returned verbatim, since ``normpath`` would mangle
+    # their scheme separators.
+    if not filename:
+        return filename
+    if '://' in filename or filename.startswith('data:'):
+        return filename
+    return normcase(normpath(filename))
+
+
+class _LoadError:
+    def __init__(self, error):
+        self.error = error
 
 
 class ProxyImage(Image):
@@ -272,33 +293,46 @@ class LoaderBase(object):
         self._wait_for_resume()
 
         filename = kwargs['filename']
+        key = kwargs['key']
         load_callback = kwargs['load_callback']
         post_callback = kwargs['post_callback']
         try:
             proto = filename.split(':', 1)[0]
-        except:
+        except Exception:
             # if blank filename then return
             return
-        if load_callback is not None:
-            data = load_callback(filename)
-        elif proto in ('http', 'https', 'ftp', 'smb'):
-            data = self._load_urllib(filename, kwargs['kwargs'])
-        else:
-            data = self._load_local(filename, kwargs['kwargs'])
+        try:
+            if load_callback is not None:
+                data = load_callback(filename)
+            elif proto in ('http', 'https', 'ftp', 'smb'):
+                data = self._load_urllib(filename, key, kwargs['kwargs'])
+            else:
+                data = self._load_local(filename, kwargs['kwargs'])
 
-        if post_callback:
-            data = post_callback(data)
+            if post_callback:
+                data = post_callback(data)
+        except Exception as ex:
+            Logger.exception('Loader: Failed to load image <%s>' % filename)
+            self._q_done.appendleft((key, _LoadError(ex)))
+            self._trigger_update()
+            return
 
-        self._q_done.appendleft((filename, data))
+        if data is None:
+            ex = ValueError(f'Unable to load image <{filename}>')
+            self._q_done.appendleft((key, _LoadError(ex)))
+            self._trigger_update()
+            return
+
+        self._q_done.appendleft((key, data))
         self._trigger_update()
 
     def _load_local(self, filename, kwargs):
         '''(internal) Loading a local file'''
         # With recent changes to CoreImage, we must keep data otherwise,
         # we might be unable to recreate the texture afterwise.
-        return ImageLoader.load(filename, keep_data=True, **kwargs)
+        return ImageLoader.load(filename, keep_data=True, _lazy=False, **kwargs)
 
-    def _load_urllib(self, filename, kwargs):
+    def _load_urllib(self, filename, key, kwargs):
         '''(internal) Loading a network file. First download it, save it to a
         temporary file, and pass it to _load_local().'''
         import urllib.request
@@ -333,7 +367,7 @@ class LoaderBase(object):
                 # A custom context is only needed on Android and iOS
                 # as we need to use the certs provided via certifi.
                 ssl_ctx = None
-                if platform in ['android', 'ios']:
+                if platform in {'android', 'ios'}:
                     import certifi
                     import ssl
                     ssl_ctx = ssl.create_default_context(cafile=certifi.where())
@@ -375,25 +409,6 @@ class LoaderBase(object):
             # FIXME create a clean API for that
             for imdata in data._data:
                 imdata.source = filename
-        except Exception as ex:
-            Logger.exception('Loader: Failed to load image <%s>' % filename)
-            # close file when remote file not found or download error
-            try:
-                if _out_osfd:
-                    close(_out_osfd)
-            except OSError:
-                pass
-
-            # update client
-            for c_filename, client in self._client[:]:
-                if filename != c_filename:
-                    continue
-                # got one client to update
-                client.image = self.error_image
-                client.dispatch('on_error', error=ex)
-                self._client.remove((c_filename, client))
-
-            return self.error_image
         finally:
             if fd:
                 fd.close()
@@ -419,24 +434,38 @@ class LoaderBase(object):
 
         for x in range(self.max_upload_per_frame):
             try:
-                filename, data = self._q_done.pop()
+                key, data = self._q_done.pop()
             except IndexError:
                 return
+
+            if isinstance(data, _LoadError):
+                # drop the "already queued" marker so the source can be
+                # requested again
+                if Cache.get('kv.loader', key) is False:
+                    Cache.remove('kv.loader', key)
+                error_image = self.error_image
+                for c_key, client in self._client[:]:
+                    if key != c_key:
+                        continue
+                    client.image = error_image
+                    client.dispatch('on_error', error=data.error)
+                    self._client.remove((c_key, client))
+                continue
 
             # create the image
             image = data  # ProxyImage(data)
             if not image.nocache:
-                Cache.append('kv.loader', filename, image)
+                Cache.append('kv.loader', key, image)
 
             # update client
-            for c_filename, client in self._client[:]:
-                if filename != c_filename:
+            for c_key, client in self._client[:]:
+                if key != c_key:
                     continue
                 # got one client to update
                 client.image = image
                 client.loaded = True
                 client.dispatch('on_load')
-                self._client.remove((c_filename, client))
+                self._client.remove((c_key, client))
 
         self._trigger_update()
 
@@ -463,8 +492,19 @@ class LoaderBase(object):
             TestApp().run()
 
         In order to cancel all background loading, call *Loader.stop()*.
+
+        .. versionchanged:: 3.0.0
+            `filename` may be a :class:`os.PathLike` (e.g. :class:`pathlib.Path`)
+            in addition to a ``str``. The loader cache is keyed on a normalized
+            form of `filename`, so different spellings of the same local file
+            share a single entry and are only fetched once.
         '''
-        data = Cache.get('kv.loader', filename)
+        # Coerce os.PathLike -> str, then derive a normalized cache/identity key
+        # while keeping the raw filename as the source that is actually loaded
+        # (URLs and case-sensitive paths must not be rewritten).
+        filename = path_to_str(filename)
+        key = _loader_cache_key(filename)
+        data = Cache.get('kv.loader', key)
         if data not in (None, False):
             # found image, if data is not here, need to reload.
             return ProxyImage(data,
@@ -473,17 +513,18 @@ class LoaderBase(object):
 
         client = ProxyImage(self.loading_image,
                             loading_image=self.loading_image, **kwargs)
-        self._client.append((filename, client))
+        self._client.append((key, client))
 
         if data is None:
             # if data is None, this is really the first time
             self._q_load.appendleft({
                 'filename': filename,
+                'key': key,
                 'load_callback': load_callback,
                 'post_callback': post_callback,
                 'kwargs': kwargs})
             if not kwargs.get('nocache', False):
-                Cache.append('kv.loader', filename, False)
+                Cache.append('kv.loader', key, False)
             self._start_wanted = True
             self._trigger_update()
         else:
@@ -493,7 +534,7 @@ class LoaderBase(object):
         return client
 
     def remove_from_cache(self, filename):
-        Cache.remove('kv.loader', filename)
+        Cache.remove('kv.loader', _loader_cache_key(path_to_str(filename)))
 
 #
 # Loader implementation
@@ -524,8 +565,8 @@ else:
                 func, args, kargs = self.tasks.get()
                 try:
                     func(*args, **kargs)
-                except Exception as e:
-                    print(e)
+                except Exception:
+                    Logger.exception('Loader: Unhandled exception in worker')
                 self.tasks.task_done()
 
     class _ThreadPool(object):
@@ -566,7 +607,7 @@ else:
             while self._running:
                 try:
                     parameters = self._q_load.pop()
-                except:
+                except Exception:
                     return
                 self.pool.add_task(self._load, parameters)
 

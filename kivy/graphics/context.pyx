@@ -223,6 +223,8 @@ cdef class Context:
             texture.reload()
             Logger.trace('Context: << reload base texture %r' % texture)
 
+        Texture._sequenced_textures.clear()
+
         # Second time, update texture region id
         for item in l:
             texture = item()

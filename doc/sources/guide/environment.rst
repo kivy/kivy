@@ -41,27 +41,65 @@ KIVY_HOME
 
     .. versionadded:: 1.9.0
 
-KIVY_SDL2_PATH
-    If set, the SDL2 libraries and headers from this path are used when
+KIVY_DESKTOP_PATH_ID
+    Sets a user-facing, human-readable application title for desktop platform
+    directories. This makes it easy for end users to identify which application
+    owns which directories when browsing their filesystem.
+
+    **Important:** Setting this creates an **application-specific** location for
+    the ``.kivy`` directory containing the config and log files. Without
+    ``KIVY_DESKTOP_PATH_ID``, the config and logs are placed in a single global
+    ``.kivy`` directory shared by all Kivy applications. This allows multiple
+    Kivy applications to have isolated configuration and log directories.
+
+    When set, the identifier is normalized for filesystem safety (invalid
+    characters like /\\:\*?"<>| are replaced with underscores) and used to
+    construct KIVY_HOME, user_data_dir, and user_cache_dir paths.
+
+    Use this to display a clear, recognizable name like "My Photo Editor" or
+    "Company App Name" instead of technical identifiers.
+
+    If not set on desktop platforms, the path construction falls back to using
+    App.name (a string derived from your App class name). A warning is logged
+    recommending you set KIVY_DESKTOP_PATH_ID for better end-user clarity.
+
+    Takes priority over KIVY_HOME environment variable and virtual environment
+    detection. Ignored on mobile platforms (iOS, Android) where file systems
+    are not user-browsable.
+
+    **Note for mobile developers**: If you are developing a mobile app on a
+    desktop platform, you can set KIVY_DESKTOP_PATH_ID to any value to suppress
+    the warning. The variable will have no effect on your mobile app, but setting
+    it prevents the warning during development.
+
+    Example paths when set to "My Photo Editor":
+     - Windows: ``%APPDATA%\\My_Photo_Editor\\.kivy``
+     - macOS: ``~/Library/Application Support/My_Photo_Editor/.kivy``
+     - Linux: ``~/.local/share/My_Photo_Editor/.kivy``
+
+    .. versionadded:: 3.0.0
+
+KIVY_SDL3_PATH
+    If set, the SDL3 libraries and headers from this path are used when
     compiling kivy instead of the ones installed system-wide.
     To use the same libraries while running a kivy app, this path must be
     added at the start of the PATH environment variable.
 
-    .. versionadded:: 1.9.0
+    .. versionadded:: 3.0.0
 
     .. warning::
 
         This path is required for the compilation of Kivy. It is not
         required for program execution.
 
-KIVY_SDL2_FRAMEWORKS_SEARCH_PATH
-    If set, the SDL2 frameworks from this path are used when compiling kivy
+KIVY_SDL3_FRAMEWORKS_SEARCH_PATH
+    If set, the SDL3 frameworks from this path are used when compiling kivy
     instead of the ones installed system-wide.
 
-    That path is used only on macOS, and must contain the SDL2.framework,
+    That path is used only on macOS, and must contain the SDL3.framework,
     SDL_image.framework, SDL_mixer.framework and SDL_ttf.framework.
 
-    .. versionadded:: 2.1.0
+    .. versionadded:: 3.0.0
 
     .. warning::
 
@@ -70,8 +108,8 @@ KIVY_SDL2_FRAMEWORKS_SEARCH_PATH
 
 KIVY_DEPS_ROOT
     If set, during build, Kivy will use this directory as the root one to
-    search for (only SDL ATM) dependencies. Please note that if `KIVY_SDL2_PATH` or
-    `KIVY_SDL2_FRAMEWORKS_SEARCH_PATH` are set, they will be used instead.
+    search for (only SDL ATM) dependencies. Please note that if `KIVY_SDL3_PATH` or
+    `KIVY_SDL3_FRAMEWORKS_SEARCH_PATH` are set, they will be used instead.
 
     .. versionadded:: 2.2.0
 
@@ -79,6 +117,21 @@ KIVY_DEPS_ROOT
 
         This path is required for the compilation of Kivy. It is not
         required for program execution.
+
+KIVY_GSTREAMER_ROOT
+    If set, the ``gstplayer`` video and audio providers load GStreamer from
+    this prefix (the directory holding ``bin`` on Windows or ``lib`` on
+    Linux, or the directory holding the libraries themselves) instead of
+    looking for it. Without it, Linux uses the system's GStreamer, and
+    Windows looks for the official ``gstreamer-libs`` wheel, then the
+    official installer (its ``GSTREAMER_1_0_ROOT_*`` variable), then
+    ``PATH``. The provider logs which GStreamer it loaded. GStreamer's own
+    variables (``GST_DEBUG``, ``GST_PLUGIN_PATH``, ``GST_REGISTRY_1_0``...)
+    work as usual.
+
+    Only read at run time: Kivy is built without GStreamer.
+
+    .. versionadded:: 3.0.0
 
 
 Configuration
@@ -136,33 +189,86 @@ Restrict core to specific implementation
 platform. For testing or custom installation, you might want to restrict the
 selector to a specific implementation.
 
+You can specify multiple providers as a comma-separated list to set the priority
+order. Kivy will try each provider in the order listed, using the first one that
+successfully initializes. For example::
+
+    $ KIVY_IMAGE=sdl3,pil python main.py
+
+Or in Python::
+
+    import os
+    os.environ['KIVY_IMAGE'] = 'sdl3,pil'
+    import kivy
+
+This will try the sdl3 image provider first, and fall back to pil if sdl3 is
+unavailable or the file format is not supported by sdl3.
+
+Some core modules also support selecting providers on a per-instance basis,
+allowing different objects to use different provider implementations within the
+same application. See the following modules for details:
+
+- :mod:`kivy.core.audio_output` - Per-instance audio provider selection
+- :mod:`kivy.core.image` - Per-instance image provider selection
+- :mod:`kivy.core.text` - Per-instance text provider selection
+
 KIVY_WINDOW
     Implementation to use for creating the Window
 
-    Values: sdl2, x11, egl_rpi
+    Values: sdl3, x11, egl_rpi
 
 KIVY_TEXT
     Implementation to use for rendering text
 
-    Values: sdl2, pil, sdlttf
+    Values: sdl3, pil, sdlttf
 
 KIVY_VIDEO
     Implementation to use for rendering video
 
-    Values: gstplayer, ffpyplayer, ffmpeg, null
+    Values: avfoundation, mediafoundation, gstplayer, ffpyplayer, ffmpeg, android, null
 
-KIVY_AUDIO
+KIVY_AUDIO_OUTPUT
     Implementation to use for playing audio
 
-    Values: sdl2, gstplayer, ffpyplayer, avplayer
+    Values: sdl3, avplayer, mediafoundation, android, gstplayer, ffpyplayer
+
+    Default order, where each provider is available:
+
+    - macOS: sdl3, avplayer, ffpyplayer
+    - iOS: sdl3, avplayer
+    - Windows: sdl3, mediafoundation, gstplayer, ffpyplayer
+    - Linux, Raspberry Pi: sdl3, gstplayer, ffpyplayer
+    - Android: sdl3, android
+
+    .. versionchanged:: 3.0.0
+        ``sdl3`` is tried first on every platform. ``mediafoundation``
+        (Windows) was added.
 
 KIVY_IMAGE
     Implementation to use for reading image
 
-    Values: sdl2, pil, imageio, tex, dds
+    Values: sdl3, pil, imageio, tex, dds, thorvg_svg, resvg_svg
+
+    ``resvg_svg`` needs ``pip install "kivy[resvg]"``. Place it before
+    ``thorvg_svg`` to give resvg priority for SVG files.
 
     .. versionchanged:: 2.0.0
     Removed GPL `gif` implementation
+
+    .. versionchanged:: 3.0.0
+        Added the ``thorvg_svg`` and ``resvg_svg`` SVG implementations.
+
+KIVY_SVG
+    Implementation to use for loading SVG documents in
+    :class:`~kivy.uix.svg.SvgWidget` and :class:`~kivy.uix.svg.AsyncSvgWidget`
+
+    Values: thorvg, resvg
+
+    ``resvg`` needs ``pip install "kivy[resvg]"``. By default ThorVG is tried
+    first, and resvg only loads documents ThorVG cannot.
+    ``KIVY_SVG=resvg,thorvg`` gives resvg priority.
+
+    .. versionadded:: 3.0.0
 
 KIVY_CAMERA
     Implementation to use for reading camera
@@ -177,7 +283,10 @@ KIVY_SPELLING
 KIVY_CLIPBOARD
     Implementation to use for clipboard management
 
-    Values: sdl2, dummy, android
+    Values: sdl3, dummy, wayland, android
+
+    .. versionchanged:: 3.0.0
+        Removed the macOS `nspaste` implementation. `sdl3` is used instead.
 
 Metrics
 -------
@@ -198,11 +307,41 @@ KIVY_METRICS_FONTSCALE
 
     .. versionadded:: 1.5.0
 
+Audio
+-----
+
+KIVY_AUDIO_CATEGORY
+    iOS only. The audio session category the `sdl3` audio provider sets when
+    it opens the audio device. Set it before the first sound is loaded.
+
+    Values: ambient, soloambient, playback, playandrecord
+
+    - `ambient`: silenced by the silent switch, mixes with other apps' audio.
+    - `soloambient`: silenced by the silent switch, stops other apps' audio.
+    - `playback`: the same as unset (below). SDL asks iOS to lower other
+      apps' audio, and iOS then also mixes with it.
+    - `playandrecord`: for apps that also record audio.
+
+    If unset, SDL uses `playback` but mixes with other apps' audio and lowers
+    its volume while Kivy plays.
+
+    .. versionadded:: 3.0.0
+
 Graphics
 --------
 
 KIVY_GL_BACKEND
     The OpenGL backend to use. See :mod:`~kivy.graphics.cgl`.
+
+SDL_VIDEO_FORCE_EGL
+    An SDL variable. On Linux, the `sdl3` window asks SDL for an EGL context
+    on X11 (and Xwayland) instead of GLX, so libraries such as GStreamer can
+    share GPU buffers (DMABuf) with Kivy's context. If EGL is unavailable,
+    Kivy logs a warning and uses GLX. Set it to ``0`` to always use GLX, or
+    to ``1`` to require EGL (the `sdl3` window then fails instead of falling
+    back to GLX). Wayland and KMSDRM always use EGL.
+
+    .. versionadded:: 3.0.0
 
 KIVY_GL_DEBUG
     Whether to log OpenGL calls. See :mod:`~kivy.graphics.cgl`.
