@@ -489,3 +489,62 @@ class TestParallel:
         ec1.assert_(1, True, 1)
         ec2.assert_(1, True, 1)
         assert no_animations_being_played()
+
+
+class TestStartFromOnComplete:
+
+    @pytest.fixture(params=('single', 'sequence', 'parallel'))
+    def anim(self, request):
+        from kivy.animation import Animation
+        if request.param == 'single':
+            return Animation(x=100, d=.5)
+        if request.param == 'sequence':
+            return Animation(x=50, d=.25) + Animation(x=100, d=.25)
+        return Animation(x=100, d=.5) & Animation(y=100, d=.5)
+
+    def test_animation_runs_again(self, anim, sleep):
+        from kivy.uix.widget import Widget
+        w = Widget()
+        completed_at = []
+
+        def restart(anim, widget):
+            completed_at.append(widget.x)
+            widget.x = 0
+            if len(completed_at) < 3:
+                anim.start(widget)
+
+        anim.bind(on_complete=restart)
+        anim.start(w)
+        sleep(3)
+        assert completed_at == pytest.approx([100, 100, 100])
+        assert no_animations_being_played()
+
+    def test_start_while_running(self, anim, ec_cls, sleep):
+        from kivy.uix.widget import Widget
+        w = Widget()
+
+        def restart(anim, widget):
+            anim.unbind(on_complete=restart)
+            anim.start(widget)
+
+        anim.bind(on_complete=restart)
+        anim.start(w)
+        sleep(.1)
+        ec = ec_cls(anim)
+        anim.start(w)
+        assert ec.n_complete == 1
+        sleep(1)
+        assert ec.n_complete == 2
+        assert w.x == pytest.approx(100)
+        assert no_animations_being_played()
+
+    def test_cancel(self, anim, sleep):
+        from kivy.uix.widget import Widget
+        w = Widget()
+        anim.bind(on_complete=lambda anim, widget: anim.start(widget))
+        anim.start(w)
+        sleep(.7)
+        assert not no_animations_being_played()
+        anim.start(w)
+        anim.cancel(w)
+        assert no_animations_being_played()
