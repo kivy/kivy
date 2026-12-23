@@ -28,8 +28,10 @@ class FileChooserListViewHighlightTestCase(GraphicUnitTest):
         mkdir(join(path, 'folder'))
         for name in ('a.txt', 'b.txt', 'c.txt', join('folder', 'd.txt')):
             open(join(path, name), 'w').close()
+        self.show(FileChooserListView(path=path))
 
-        self.filechooser = FileChooserListView(path=path)
+    def show(self, filechooser):
+        self.filechooser = filechooser
         self.treeview = self.filechooser.layout.ids.treeview
         self.render(self.filechooser)
         self.advance_frames(5)
@@ -82,6 +84,20 @@ class FileChooserListViewHighlightTestCase(GraphicUnitTest):
 
         self.click('b.txt')
         self.assertEqual(self.get_highlighted(), ['b.txt'])
+
+    def test_selection_changed_in_on_selection(self):
+        from kivy.uix.filechooser import FileChooserListView
+
+        class LimitedFileChooser(FileChooserListView):
+            def on_selection(self, *args):
+                if len(self.selection) > 2:
+                    self.selection = self.selection[:2]
+
+        self.show(LimitedFileChooser(
+            path=self.filechooser.path, multiselect=True))
+        for name in ('a.txt', 'b.txt', 'c.txt'):
+            self.click(name)
+        self.assertEqual(self.get_highlighted(), ['a.txt', 'b.txt'])
 
     def test_selection_set_from_code(self):
         path = join(self.filechooser.path, 'c.txt')

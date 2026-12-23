@@ -297,7 +297,10 @@ class FileChooserListLayout(FileChooserLayout):
         if controller is not None:
             controller.bind(selection=self._update_selected_entries)
 
-    def _update_selected_entries(self, controller, selection):
+    def _update_selected_entries(self, controller, *args):
+        # The value passed to the callback is outdated, if on_selection of a
+        # subclass has changed the selection.
+        selection = controller.selection
         treeview = self.ids.treeview
         for entry in treeview.iterate_all_nodes():
             if entry is treeview.root:
