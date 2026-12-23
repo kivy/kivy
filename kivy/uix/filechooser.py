@@ -293,6 +293,24 @@ class FileChooserListLayout(FileChooserLayout):
     def scroll_to_top(self, *args):
         self.ids.scrollview.scroll_y = 1.0
 
+    def on_controller(self, instance, controller):
+        if controller is not None:
+            controller.bind(selection=self._update_selected_entries)
+
+    def _update_selected_entries(self, controller, *args):
+        # The value passed to the callback is outdated, if on_selection of a
+        # subclass has changed the selection.
+        selection = controller.selection
+        treeview = self.ids.treeview
+        for entry in treeview.iterate_all_nodes():
+            if entry is treeview.root:
+                continue
+            # The path of the ../ entry can be relative, while the controller
+            # selects its absolute path.
+            entry.is_selected = (
+                entry.path in selection
+                or abspath(join(controller.path, entry.path)) in selection)
+
 
 class FileChooserIconLayout(FileChooserLayout):
     '''File chooser layout using an icon view.
