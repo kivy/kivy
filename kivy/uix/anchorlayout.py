@@ -96,7 +96,6 @@ class AnchorLayout(Layout):
                     cw = shw_min
                 elif shw_max is not None and cw > shw_max:
                     cw = shw_max
-                c.width = cw
 
             if shh is not None:
                 ch = shh * (height - pad_top - pad_bottom)
@@ -104,8 +103,15 @@ class AnchorLayout(Layout):
                     ch = shh_min
                 elif shh_max is not None and ch > shh_max:
                     ch = shh_max
+
+            if shw is not None and shh is not None:
+                c.size = cw, ch
+            elif shw is not None:
+                c.width = cw
+            elif shh is not None:
                 c.height = ch
 
+            # the child may have changed its other dimension in response
             cw, ch = c.size
 
             if anchor_x == 'left':

@@ -114,3 +114,17 @@ class TestAnchorLayout:
 
         assert widget.size == [2000, 1000]
         assert widget.pos == [-500, 0]
+
+    def test_anchorlayout_single_size_event(self):
+        from kivy.uix.widget import Widget
+        from kivy.uix.anchorlayout import AnchorLayout
+
+        sizes = []
+        widget = Widget()
+        widget.bind(size=lambda _, size: sizes.append(tuple(size)))
+        layout = AnchorLayout(size=(300, 200))
+        layout.add_widget(widget)
+
+        layout.do_layout()
+
+        assert sizes == [(300, 200)]
