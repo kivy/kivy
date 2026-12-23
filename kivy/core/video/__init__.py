@@ -149,8 +149,9 @@ class VideoBase(EventDispatcher):
             self.eos = 'stop'
         self.filename = kwargs.get('filename')
 
-        Clock.schedule_interval(
-            self._update, 1 / self._fps if self._fps else 0)
+        # 0 means every Clock frame.
+        interval = 1 / self._fps if self._fps else 0
+        Clock.schedule_interval(self._update, interval)
 
         if self._autoplay:
             self.play()
