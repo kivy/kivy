@@ -177,8 +177,11 @@ def open_setting_popup():
     from kivy.uix.settings import SettingItem
 
     def open_popup(setting_type, value, **options):
-        config = ConfigParser()
-        config.setdefaults("section", {"key": value})
+        # without a config, the value of the setting is None
+        config = None
+        if value is not None:
+            config = ConfigParser()
+            config.setdefaults("section", {"key": value})
         panel = Settings().create_json_panel(
             "Demo",
             config,
@@ -223,6 +226,174 @@ def test_setting_text_popup(
     assert setting.value == config.get("section", "key") == stored
 
 
+def _bind_property(config, **kwargs):
+    """Return an object with a ConfigParserProperty for the setting."""
+    from kivy.event import EventDispatcher
+    from kivy.properties import ConfigParserProperty
+
+    class Bound(EventDispatcher):
+        prop = ConfigParserProperty(None, "section", "key", config, **kwargs)
+
+    bound = Bound()
+    # the property is linked to the config when it is first used
+    assert bound.prop is not None
+    return bound
+
+
+@pytest.mark.parametrize("stored", ["100", "200"])
+@pytest.mark.parametrize("setting_type", ["string", "numeric"])
+def test_setting_shows_errorvalue_of_property(
+        open_setting_popup, setting_type, stored):
+    """The setting shows the value of the config, not a rejected one.
+
+    https://github.com/kivy/kivy/issues/5683
+    """
+    setting, config, buttons = open_setting_popup(setting_type, stored)
+    bound = _bind_property(
+        config, val_type=int, verify=lambda x: x >= 100, errorvalue=100)
+    setting.textinput.text = "5"
+
+    _tap(buttons["Ok"])
+
+    assert bound.prop == 100
+    assert setting.value == config.get("section", "key") == "100"
+    texts = [getattr(w, "text", None) for w in setting.walk(restrict=True)]
+    assert "100" in texts and "5" not in texts
+
+
+@pytest.mark.parametrize("verify, activated, stored", [
+    (lambda x: True, True, "True"), (lambda x: not x, False, "0"),
+])
+def test_setting_boolean_with_property(verify, activated, stored):
+    from kivy.uix.switch import Switch
+
+    config = ConfigParser()
+    config.setdefaults("section", {"key": "0"})
+    bound = _bind_property(
+        config, val_type=lambda x: x in ("1", "True", True), verify=verify,
+        errorvalue=0)
+    config.set("section", "key", "0")
+    panel = Settings().create_json_panel(
+        "Demo", config, data=json.dumps([{
+            "type": "bool", "title": "Title",
+            "section": "section", "key": "key",
+        }]))
+    switch = next(
+        w for w in panel.walk(restrict=True) if isinstance(w, Switch))
+
+    switch.activated = True
+
+    assert switch.activated is activated
+    assert bool(bound.prop) is activated
+    assert config.get("section", "key") == stored
+
+
+def test_setting_options_keeps_an_option(open_setting_popup):
+    """The property stores 'True', which is not one of the options."""
+    setting, config, buttons = open_setting_popup(
+        "options", "No", options=["No", "Yes"])
+    bound = _bind_property(
+        config, val_type=lambda x: x in ("Yes", "True", True))
+
+    _tap(buttons["Yes"])
+
+    assert bound.prop is True
+    assert config.get("section", "key") == "True"
+    assert setting.value == "Yes"
+
+
+@pytest.mark.parametrize("errorvalue, shown", [
+    ("white", "#ff0000ff"), ("#fff", "#ff0000ff"), ("#00ff00", "#00ff00"),
+    ("#00ff00ff", "#00ff00ff"),
+])
+def test_setting_color_shows_only_hex_colors(
+        open_setting_popup, errorvalue, shown):
+    from kivy.base import EventLoop
+
+    setting, config, _ = open_setting_popup("color", "#ffffffff")
+    bound = _bind_property(
+        config, val_type=str, verify=lambda x: x in ("#ffffffff", errorvalue),
+        errorvalue=errorvalue)
+
+    setting.value = "#ff0000ff"
+    # the color of the row is updated in the next frame
+    EventLoop.idle()
+
+    assert bound.prop == config.get("section", "key") == errorvalue
+    assert setting.value == shown
+
+
+@pytest.mark.parametrize("value, val_type, errorvalue, entered, stored", [
+    ("200", int, 100.0, "150", "150"),
+    ("200.0", float, 100, "150.5", "150.5"),
+])
+def test_setting_numeric_keeps_its_type(
+        open_setting_popup, value, val_type, errorvalue, entered, stored):
+    setting, config, buttons = open_setting_popup("numeric", value)
+    bound = _bind_property(
+        config, val_type=val_type, verify=lambda x: x >= 100,
+        errorvalue=errorvalue)
+    setting.textinput.text = "5"
+    _tap(buttons["Ok"])
+    assert setting.value == str(errorvalue)
+
+    # the errorvalue has another type, but valid values are still accepted
+    _tap(setting)
+    setting.textinput.text = entered
+    setting.textinput.dispatch("on_text_validate")
+
+    assert bound.prop == val_type(entered)
+    assert setting.value == config.get("section", "key") == stored
+
+
+def test_setting_of_panel_with_own_storage():
+    """A panel without a config can save the value later."""
+    from kivy.uix.settings import SettingsPanel, SettingString
+
+    class SlowPanel(SettingsPanel):
+        saved = []
+
+        def get_value(self, section, key):
+            return "old"
+
+        def set_value(self, section, key, value):
+            self.saved.append(value)
+
+    panel = SlowPanel()
+    setting = SettingString(panel=panel, section="section", key="key")
+    panel.saved.clear()
+
+    setting.value = "new"
+
+    assert setting.value == "new"
+    assert panel.saved == ["new"]
+
+
+@pytest.mark.parametrize("remove", [
+    lambda config: config.remove_option("section", "key"),
+    lambda config: config.remove_section("section"),
+])
+def test_setting_removed_in_on_config_change(remove):
+    from kivy.uix.settings import SettingString
+
+    config = ConfigParser()
+    config.setdefaults("section", {"key": "old"})
+    settings = Settings()
+    settings.bind(
+        on_config_change=lambda settings, config, *args: remove(config))
+    panel = settings.create_json_panel(
+        "Demo", config, data=json.dumps([{
+            "type": "string", "title": "Title",
+            "section": "section", "key": "key",
+        }]))
+    setting = next(
+        w for w in panel.walk(restrict=True) if isinstance(w, SettingString))
+
+    setting.value = "new"
+
+    assert setting.value == "new"
+
+
 @pytest.mark.parametrize("action", ["Ok", "Cancel"])
 def test_setting_path_popup(open_setting_popup, action, tmp_path):
     old, new = str(tmp_path), str(tmp_path / "file.txt")
@@ -234,6 +405,55 @@ def test_setting_path_popup(open_setting_popup, action, tmp_path):
     stored = os.path.realpath(new) if action == "Ok" else old
     assert setting.popup is None
     assert setting.value == config.get("section", "key") == stored
+
+
+def _missing_drive():
+    return next(
+        drive for drive in map("{}:\\".format, "ZYXWVUTSRQPONMLKJIHGFEDCBA")
+        if not os.path.exists(drive))
+
+
+@pytest.mark.parametrize("case", [
+    "existing file", "missing folder", "missing relative path",
+    "missing folder in home", "empty", "no value",
+    pytest.param("missing drive", marks=pytest.mark.skipif(
+        sys.platform != "win32", reason="only Windows has drives")),
+])
+def test_setting_path_popup_initial_path(
+        open_setting_popup, tmp_path, monkeypatch, case):
+    """The filechooser starts at a path which exists.
+
+    https://github.com/kivy/kivy/issues/6663
+    """
+    file = tmp_path / "file.txt"
+    file.touch()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    if case == "existing file":
+        value, expected = str(file), str(file)
+    elif case == "missing folder":
+        value = str(tmp_path / "missing" / "missing.txt")
+        expected = str(tmp_path)
+    elif case == "missing relative path":
+        value, expected = os.path.join("missing", "a.txt"), os.getcwd()
+    elif case == "missing folder in home":
+        value, expected = os.path.join("~", "missing"), str(tmp_path)
+    elif case == "empty":
+        value, expected = "", os.getcwd()
+    elif case == "no value":
+        value, expected = None, os.getcwd()
+    else:
+        value, expected = _missing_drive() + "folder", os.getcwd()
+
+    setting, config, buttons = open_setting_popup("path", value)
+    # the setting is only changed if another path is selected
+    _tap(buttons["Ok"])
+
+    assert setting.textinput.path == expected
+    assert setting.popup is None
+    assert setting.value == value
+    if config is not None:
+        assert config.get("section", "key") == value
 
 
 @pytest.mark.parametrize("action", ["Ok", "Cancel"])

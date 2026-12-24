@@ -3333,12 +3333,6 @@ class TextInput(FocusBehavior, Widget):
         padding_right = self.padding[2]
         viewport_width = self.width - padding_left - padding_right
         sx = self.scroll_x
-        base_dir = self.base_direction or self._resolved_base_dir
-        auto_halign_r = (
-            self.halign == 'auto'
-            and base_dir
-            and 'rtl' in base_dir
-        )
 
         offset = self.cursor_offset()
         row_width = self._get_row_width(self.cursor_row)
@@ -3349,18 +3343,13 @@ class TextInput(FocusBehavior, Widget):
         elif offset < sx + 1:
             self.scroll_x = offset
 
-        # Avoid right/center horizontal alignment issues if the viewport is at
-        # the end of the line, if not multiline.
+        # Avoid horizontal alignment/offset issues if the viewport is past the
+        # end of the line, if not multiline.
         viewport_scroll_x = row_width - viewport_width
         if (
             not self.multiline
             and offset >= viewport_scroll_x
             and self.scroll_x >= viewport_scroll_x
-            and (
-                self.halign == "center"
-                or self.halign == "right"
-                or auto_halign_r
-            )
         ):
             self.scroll_x = max(0, viewport_scroll_x)
 

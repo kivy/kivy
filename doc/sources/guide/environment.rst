@@ -247,7 +247,7 @@ KIVY_AUDIO_OUTPUT
 KIVY_IMAGE
     Implementation to use for reading image
 
-    Values: sdl3, pil, imageio, tex, dds, thorvg_svg, resvg_svg
+    Values: sdl3, pil, imageio, dds, thorvg_svg, resvg_svg
 
     ``resvg_svg`` needs ``pip install "kivy[resvg]"``. Place it before
     ``thorvg_svg`` to give resvg priority for SVG files.
@@ -257,6 +257,7 @@ KIVY_IMAGE
 
     .. versionchanged:: 3.0.0
         Added the ``thorvg_svg`` and ``resvg_svg`` SVG implementations.
+        Removed the ``tex`` implementation.
 
 KIVY_SVG
     Implementation to use for loading SVG documents in

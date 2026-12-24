@@ -570,7 +570,7 @@ class WindowBase(EventDispatcher):
     :attr:`size` is an :class:`~kivy.properties.AliasProperty`.
     '''
 
-    clearcolor = ColorProperty((0, 0, 0, 1))
+    clearcolor = ColorProperty((0, 0, 0, 1), allownone=True)
     '''Color used to clear the window.
 
     ::
@@ -1689,9 +1689,12 @@ class WindowBase(EventDispatcher):
 
     def clear(self):
         '''Clear the window with the background color'''
+        cc = self.clearcolor
+        if cc is None:
+            return
         # XXX FIXME use late binding
         from kivy.graphics import opengl as gl
-        gl.glClearColor(*self.clearcolor)
+        gl.glClearColor(*cc)
         gl.glClear(
             gl.GL_COLOR_BUFFER_BIT
             | gl.GL_DEPTH_BUFFER_BIT

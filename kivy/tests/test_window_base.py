@@ -399,3 +399,47 @@ class WindowSystemThemeTest(GraphicUnitTest):
 
         # We expect a valid theme: either 'light' or 'dark'
         self.assertIn(theme, ["light", "dark"])
+
+
+class WindowClearcolorTest(GraphicUnitTest):
+
+    def setUp(self):
+        super().setUp()
+        prev = self.Window.clearcolor
+        self._prev_clearcolor = list(prev) if prev is not None else None
+
+    def tearDown(self):
+        self.Window.clearcolor = self._prev_clearcolor
+        super().tearDown()
+
+    def test_clearcolor_none_skips_gl_clear(self):
+        from kivy.graphics import opengl as gl
+
+        win = self.Window
+        win.clearcolor = None
+        self.assertIsNone(win.clearcolor)
+
+        with mock.patch.object(gl, 'glClearColor') as gl_clear_color, \
+                mock.patch.object(gl, 'glClear') as gl_clear:
+            win.clear()
+
+        gl_clear_color.assert_not_called()
+        gl_clear.assert_not_called()
+
+    def test_clearcolor_color_calls_gl_clear(self):
+        from kivy.graphics import opengl as gl
+
+        win = self.Window
+        win.clearcolor = (0.25, 0.5, 0.75, 1.0)
+        self.assertEqual(win.clearcolor, [0.25, 0.5, 0.75, 1.0])
+
+        with mock.patch.object(gl, 'glClearColor') as gl_clear_color, \
+                mock.patch.object(gl, 'glClear') as gl_clear:
+            win.clear()
+
+        gl_clear_color.assert_called_once_with(0.25, 0.5, 0.75, 1.0)
+        gl_clear.assert_called_once_with(
+            gl.GL_COLOR_BUFFER_BIT
+            | gl.GL_DEPTH_BUFFER_BIT
+            | gl.GL_STENCIL_BUFFER_BIT
+        )

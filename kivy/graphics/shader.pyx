@@ -644,6 +644,10 @@ cdef class Shader:
         "--FRAGMENT" (case insensitive).
 
         .. versionadded:: 1.6.0
+
+        .. versionchanged:: 3.0.0
+            The file is always read as UTF-8. Before, the encoding depended on
+            the system.
         '''
         return self._source
 
@@ -658,7 +662,8 @@ cdef class Shader:
         self.frag_src = ""
         glsl_source = "\n"
         Logger.info('Shader: Read <{}>'.format(self._source))
-        with open(self._source) as fin:
+        # utf-8-sig also accepts a byte order mark, which some editors add
+        with open(self._source, encoding='utf-8-sig') as fin:
             glsl_source += fin.read()
         sections = glsl_source.split('\n---')
         for section in sections:

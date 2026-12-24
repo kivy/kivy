@@ -172,6 +172,7 @@ __all__ = ('Settings', 'SettingsPanel', 'SettingItem', 'SettingString',
 
 import json
 import os
+import re
 import kivy.utils as utils
 from kivy.factory import Factory
 from kivy.metrics import dp
@@ -326,6 +327,22 @@ class SettingItem(FloatLayout):
         if not isinstance(value, str):
             value = str(value)
         panel.set_value(self.section, self.key, value)
+        # the config can hold another value now, e.g. the `errorvalue` of a
+        # ConfigParserProperty. A handler of on_config_change can also have
+        # removed the key.
+        config = panel.config
+        if not config or not config.has_option(self.section, self.key):
+            return
+        stored = panel.get_value(self.section, self.key)
+        if (isinstance(stored, str) and stored != value and
+                self._can_show_value(stored)):
+            self._show_stored_value(stored)
+
+    def _can_show_value(self, value):
+        return True
+
+    def _show_stored_value(self, value):
+        self.value = value
 
 
 class SettingBoolean(SettingItem):
@@ -349,6 +366,10 @@ class SettingBoolean(SettingItem):
     :attr:`values` is a :class:`~kivy.properties.ListProperty` and defaults to
     ['0', '1']
     '''
+
+    def _can_show_value(self, value):
+        # a ConfigParserProperty with a bool stores e.g. 'True' instead of '1'
+        return value in self.values
 
 
 class SettingString(SettingItem):
@@ -491,6 +512,16 @@ class SettingPath(SettingItem):
 
         self.value = os.path.realpath(value[0])
 
+    def _get_initial_path(self):
+        # If the path does not exist (anymore), start at its closest parent.
+        # The filechooser would be empty otherwise, and on Windows there is no
+        # way to leave a missing drive.
+        path = os.path.expanduser(self.value or '')
+        while path and not os.path.exists(path):
+            parent = os.path.dirname(path)
+            path = parent if parent != path else ''
+        return path or os.getcwd()
+
     def _create_popup(self, instance):
         # create popup layout
         content = BoxLayout(orientation='vertical', spacing=5)
@@ -500,9 +531,8 @@ class SettingPath(SettingItem):
             width=popup_width)
 
         # create the filechooser
-        initial_path = self.value or os.getcwd()
         self.textinput = textinput = FileChooserListView(
-            path=initial_path, size_hint=(1, 1),
+            path=self._get_initial_path(), size_hint=(1, 1),
             dirselect=self.dirselect, show_hidden=self.show_hidden)
         textinput.bind(on_path=self._validate)
 
@@ -551,6 +581,9 @@ class SettingColor(SettingItem):
             self.popup.dismiss()
         self.popup = None
 
+    def _can_show_value(self, value):
+        return re.fullmatch('#?([0-9a-f]{6}|[0-9a-f]{8})', value, re.I)
+
     def _validate(self, *args):
         self._dismiss()
         value = utils.get_hex_from_color(self.colorpicker.color)
@@ -594,16 +627,27 @@ class SettingNumeric(SettingString):
     value.
     '''
 
-    def _validate(self, *largs):
-        # The value is a string. int() accepts '10', but not '1.5' or '1e-05'.
+    _is_float = False
+
+    def on_value(self, instance, value):
+        # int() accepts '10', but not '1.5' or '1e-05'
         try:
-            int(self.value or 0)
-            is_float = False
+            int(str(value) or 0)
+            self._is_float = False
         except ValueError:
-            is_float = True
+            self._is_float = True
+        super().on_value(instance, value)
+
+    def _show_stored_value(self, value):
+        # the config can hold e.g. '100.0' for an int, keep the type
+        is_float = self._is_float
+        super()._show_stored_value(value)
+        self._is_float = is_float
+
+    def _validate(self, *largs):
         self._dismiss()
         try:
-            if is_float:
+            if self._is_float:
                 self.value = str(float(self.textinput.text))
             else:
                 self.value = str(int(self.textinput.text))
@@ -637,6 +681,10 @@ class SettingOptions(SettingItem):
         if value is None:
             return
         self.fbind('on_release', self._create_popup)
+
+    def _can_show_value(self, value):
+        # a ConfigParserProperty with a bool stores e.g. 'True', not 'Yes'
+        return value in self.options
 
     def _set_option(self, instance, *args):
         self.value = instance.text

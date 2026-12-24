@@ -426,7 +426,7 @@ class ImageData(object):
                     self.width, self.height, self.fmt,
                     self.source, len(self.mipmaps)))
 
-    def add_mipmap(self, level, width, height, data, rowlength):
+    def add_mipmap(self, level, width, height, data, rowlength=0):
         '''Add a image for a specific mipmap level.
 
         .. versionadded:: 1.0.7
@@ -1640,7 +1640,6 @@ image_libs = []
 if platform in ('macosx', 'ios'):
     image_libs.append(make_provider_tuple('imageio', all_providers))
 
-image_libs.append(make_provider_tuple('tex', all_providers))
 image_libs.append(make_provider_tuple('dds', all_providers))
 
 if USE_SDL3:

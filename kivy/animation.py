@@ -170,13 +170,19 @@ class Animation(EventDispatcher):
             # and later
             Animation.stop_all(widget, 'x')
         '''
-        if len(largs):
-            for animation in list(Animation._instances):
-                for x in largs:
+        # an on_complete handler may start animations again, leave those alone
+        uid = widget.uid
+        running = [(animation, animation._widgets[uid])
+                   for animation in Animation._instances
+                   if uid in animation._widgets]
+        for animation, entry in running:
+            if not largs:
+                if animation._widgets.get(uid) is entry:
+                    animation.stop(widget)
+                continue
+            for x in largs:
+                if animation._widgets.get(uid) is entry:
                     animation.stop_property(widget, x)
-        else:
-            for animation in set(Animation._instances):
-                animation.stop(widget)
 
     @staticmethod
     def cancel_all(widget, *largs):
@@ -200,11 +206,15 @@ class Animation(EventDispatcher):
         '''
         if widget is None:
             if largs:
-                for animation in Animation._instances.copy():
-                    for info in tuple(animation._widgets.values()):
-                        widget = info['widget']
-                        for x in largs:
-                            animation.cancel_property(widget, x)
+                # a compound animation doesn't store its widgets, but the
+                # animation it is currently running does
+                widgets = {
+                    uid: info['widget']
+                    for animation in Animation._instances
+                    if not isinstance(animation, CompoundAnimation)
+                    for uid, info in animation._widgets.items()}
+                for widget in widgets.values():
+                    Animation.cancel_all(widget, *largs)
             else:
                 for animation in Animation._instances:
                     animation._widgets.clear()
@@ -231,9 +241,10 @@ class Animation(EventDispatcher):
         '''Stop the animation previously applied to a widget, triggering the
         `on_complete` event.'''
         props = self._widgets.pop(widget.uid, None)
+        # clean up first, an on_complete handler may start us again
+        self.cancel(widget)
         if props:
             self.dispatch('on_complete', widget)
-        self.cancel(widget)
 
     def cancel(self, widget):
         '''Cancel the animation previously applied to a widget. Same
@@ -371,8 +382,8 @@ class Animation(EventDispatcher):
 
             self.dispatch('on_progress', widget, progress)
 
-            # time to stop ?
-            if progress >= 1.:
+            # time to stop ? on_progress may have stopped or restarted us
+            if progress >= 1. and widgets.get(uid) is anim:
                 self.stop(widget)
 
     def _calculate(self, a, b, t):
@@ -487,13 +498,17 @@ class Sequence(CompoundAnimation):
         props = self._widgets.pop(widget.uid, None)
         self.anim1.stop(widget)
         self.anim2.stop(widget)
+        super().cancel(widget)
         if props:
             self.dispatch('on_complete', widget)
-        super().cancel(widget)
 
     def start(self, widget):
         self.stop(widget)
-        self._widgets[widget.uid] = True
+        # an on_complete handler may have started us again
+        self.cancel(widget)
+        # a new object for each run, so stop_all() can tell a restart from the
+        # old run
+        self._widgets[widget.uid] = object()
         self._register()
         self.dispatch('on_start', widget)
         self.anim1.start(widget)
@@ -516,8 +531,8 @@ class Sequence(CompoundAnimation):
         if self.repeat:
             self.anim1.start(widget)
         else:
-            self.dispatch('on_complete', widget)
             self.cancel(widget)
+            self.dispatch('on_complete', widget)
 
     def on_anim2_progress(self, instance, widget, progress):
         self.dispatch('on_progress', widget, .5 + progress / 2.)
@@ -538,14 +553,17 @@ class Parallel(CompoundAnimation):
         return max(self.anim1.duration, self.anim2.duration)
 
     def stop(self, widget):
+        props = self._widgets.pop(widget.uid, None)
         self.anim1.stop(widget)
         self.anim2.stop(widget)
-        if self._widgets.pop(widget.uid, None):
-            self.dispatch('on_complete', widget)
         super().cancel(widget)
+        if props:
+            self.dispatch('on_complete', widget)
 
     def start(self, widget):
         self.stop(widget)
+        # an on_complete handler may have started us again
+        self.cancel(widget)
         self.anim1.start(widget)
         self.anim2.start(widget)
         self._widgets[widget.uid] = {'complete': 0}
@@ -553,6 +571,8 @@ class Parallel(CompoundAnimation):
         self.dispatch('on_start', widget)
 
     def on_anim_complete(self, instance, widget):
+        if widget.uid not in self._widgets:
+            return
         self._widgets[widget.uid]['complete'] += 1
         if self._widgets[widget.uid]['complete'] == 2:
             self.stop(widget)
