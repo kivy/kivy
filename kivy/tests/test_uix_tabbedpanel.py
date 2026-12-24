@@ -1,10 +1,8 @@
 import pytest
 
-from kivy.clock import Clock
-
 
 @pytest.fixture
-def panel():
+def panel(kivy_clock):
     from kivy.uix.label import Label
     from kivy.uix.tabbedpanel import TabbedPanel, TabbedPanelItem
 
@@ -54,10 +52,11 @@ def test_content_removed_in_on_current_tab(panel):
 
 @pytest.mark.parametrize("do_scroll", [False, True])
 @pytest.mark.parametrize("case", ["content", "removed by handler", "empty"])
-def test_switch_to_do_scroll(panel, monkeypatch, case, do_scroll):
+def test_switch_to_do_scroll(
+        panel, kivy_clock, monkeypatch, case, do_scroll):
     """The tab strip scrolls to the tab, also if the tab has no content."""
     panel.size = (400, 300)
-    Clock.tick()  # lay out the tab strip
+    kivy_clock.tick()  # lay out the tab strip
     scrolled = []
     monkeypatch.setattr(
         panel._tab_strip.parent, "scroll_to", scrolled.append)
