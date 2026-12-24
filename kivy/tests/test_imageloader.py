@@ -373,10 +373,6 @@ class ImageLoaderTestCase(unittest.TestCase):
         loadercls = LOADERS.get('ImageLoaderDDS')
         ctx = self._test_imageloader(loadercls)
 
-    def test_ImageLoaderTex(self):
-        loadercls = LOADERS.get('ImageLoaderTex')
-        ctx = self._test_imageloader(loadercls)
-
     def test_ImageLoaderImageIO(self):
         loadercls = LOADERS.get('ImageLoaderImageIO')
         ctx = self._test_imageloader(loadercls)

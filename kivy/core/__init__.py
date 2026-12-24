@@ -77,7 +77,6 @@ PROVIDER_CONFIGS = {
         ('gstplayer', 'audio_gstplayer'),
     ],
     'image': [
-        ('tex', 'img_tex'),
         ('imageio', 'img_imageio'),
         ('dds', 'img_dds'),
         ('sdl3', 'img_sdl3'),

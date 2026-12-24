@@ -343,10 +343,10 @@
         controller: root
 
 <FileListEntry>:
-    # FIXME: is_selected is actually a read_only treeview property. In this
-    # case, however, we're doing this because treeview only has single-selection
-    # hardcoded in it. The fix to this would be to update treeview to allow
-    # multiple selection.
+    # The treeview only supports selecting a single node, so its own selection
+    # is disabled. FileChooserListLayout updates is_selected when the selection
+    # of the controller changes.
+    no_selection: True
     is_selected: root.path in root.controller().selection if root.controller else False
 
     orientation: 'horizontal'

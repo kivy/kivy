@@ -14,6 +14,10 @@ loading of modules is managed by the config file. Currently, we include:
       events.
     * :class:`~kivy.modules.screen`: Emulate the characteristics (dpi/density/
       resolution) of different screens.
+    * :class:`~kivy.modules.console`: A reboot of the inspector, with an
+      addons architecture.
+    * :class:`~kivy.modules.cursor`: Draw a cursor following mouse motion
+      events.
     * :class:`~kivy.modules.inspector`: Examines your widget hierarchy and
       widget properties.
     * :class:`~kivy.modules.webdebugger`: Realtime examination of your app

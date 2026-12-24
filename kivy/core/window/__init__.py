@@ -342,13 +342,13 @@ class WindowBase(EventDispatcher):
                 The *unicode* parameter has be deprecated in favor of
                 codepoint, and will be removed completely in future versions.
 
-        `on_drop_begin`: x, y, *args
+        `on_drop_begin`: x, y, ``*args``
             Fired when text(s) or file(s) drop on the application is about to
             begin.
 
             .. versionadded:: 2.1.0
 
-        `on_drop_file`: filename (bytes), x, y, *args
+        `on_drop_file`: filename (bytes), x, y, ``*args``
             Fired when a file is dropped on the application.
 
             .. versionadded:: 1.2.0
@@ -356,12 +356,12 @@ class WindowBase(EventDispatcher):
             .. versionchanged:: 2.1.0
                 Renamed from `on_dropfile` to `on_drop_file`.
 
-        `on_drop_text`: text (bytes), x, y, *args
+        `on_drop_text`: text (bytes), x, y, ``*args``
             Fired when a text is dropped on the application.
 
             .. versionadded:: 2.1.0
 
-        `on_drop_end`: x, y, *args
+        `on_drop_end`: x, y, ``*args``
             Fired when text(s) or file(s) drop on the application has ended.
 
             .. versionadded:: 2.1.0
@@ -570,7 +570,7 @@ class WindowBase(EventDispatcher):
     :attr:`size` is an :class:`~kivy.properties.AliasProperty`.
     '''
 
-    clearcolor = ColorProperty((0, 0, 0, 1))
+    clearcolor = ColorProperty((0, 0, 0, 1), allownone=True)
     '''Color used to clear the window.
 
     ::
@@ -702,6 +702,11 @@ class WindowBase(EventDispatcher):
     _kanimation = None
     _softinput_offset = 0
     _system_pans_softinput = False
+    _mobile_kheight = None
+
+    def _on_mobile_keyboard_height(self, height):
+        self._mobile_kheight = height
+        self.trigger_keyboard_height()
 
     def _free_kanimation(self, *largs):
         WindowBase._kanimation = None
@@ -751,7 +756,16 @@ class WindowBase(EventDispatcher):
         return 0
 
     def _get_kheight(self):
-        if platform in {'android', 'ios'}:
+        if platform == 'android':
+            if self._mobile_kheight is not None:
+                return self._mobile_kheight
+            if not self._system_keyboard.target and not any(
+                kb.target is not None for kb in self._keyboards.values()
+            ):
+                return 0.0
+            from kivy.mobile import get_keyboard_height
+            return get_keyboard_height()
+        if platform == 'ios':
             from kivy.mobile import get_keyboard_height
             return get_keyboard_height()
         return self._get_kivy_vkheight()
@@ -1253,14 +1267,9 @@ class WindowBase(EventDispatcher):
 
         if platform in {'ios', 'android'}:
             from kivy.mobile import subscribe_keyboard_height
-            # subscribe_keyboard_height fires on every IME height change; route
-            # it through trigger_keyboard_height for parity with iOS. That is a
-            # 0.5s Clock trigger, so keyboard_height lags briefly but always
-            # re-reads the live value (a shorter/zero-delay trigger is a
-            # possible future refinement).
-            subscribe_keyboard_height(
-                lambda h: self.trigger_keyboard_height()
-            )
+            subscribe_keyboard_height(self._on_mobile_keyboard_height)
+            if platform == 'android':
+                self._mobile_kheight = 0.0
 
         self.bind(show_cursor=lambda *dt: self._set_cursor_state(dt[1]))
 
@@ -1680,9 +1689,12 @@ class WindowBase(EventDispatcher):
 
     def clear(self):
         '''Clear the window with the background color'''
+        cc = self.clearcolor
+        if cc is None:
+            return
         # XXX FIXME use late binding
         from kivy.graphics import opengl as gl
-        gl.glClearColor(*self.clearcolor)
+        gl.glClearColor(*cc)
         gl.glClear(
             gl.GL_COLOR_BUFFER_BIT
             | gl.GL_DEPTH_BUFFER_BIT
@@ -1742,8 +1754,10 @@ class WindowBase(EventDispatcher):
         if smode in {'pan', 'below_target'}:
             # touches must follow the content as update_viewport drew it
             kheight = self._softinput_offset
-        else:
+        elif smode == 'scale':
             kheight = self.keyboard_height
+        else:
+            kheight = 0
         me.scale_for_screen(
             width, height,
             rotation=self.rotation,
@@ -2471,6 +2485,13 @@ class WindowBase(EventDispatcher):
             if keyboard:
                 keyboard.release()
 
+    def _set_mobile_keyboard_polling(self, active):
+        if platform == 'android':
+            from kivy.mobile._platform.android import (
+                set_keyboard_polling_active,
+            )
+            set_keyboard_polling_active(active)
+
     def request_keyboard(
             self, callback, target, input_type='text', keyboard_suggestions=True
     ):
@@ -2582,6 +2603,8 @@ class WindowBase(EventDispatcher):
             keyboard.callback = callback
             keyboard.target = target
 
+        self._set_mobile_keyboard_polling(True)
+
         # use system (hardware) keyboard according to flag
         if self.allow_vkeyboard and self.use_syskeyboard:
             self.unbind(
@@ -2614,12 +2637,23 @@ class WindowBase(EventDispatcher):
             self.remove_widget(keyboard.widget)
             if key != 'single' and key in self._keyboards:
                 del self._keyboards[key]
-        elif self._system_keyboard.callback:
-            # this way will prevent possible recursion.
+            if not any(kb.target is not None for kb in self._keyboards.values()):
+                self._set_mobile_keyboard_polling(False)
+        else:
             callback = self._system_keyboard.callback
-            self._system_keyboard.callback = None
-            callback()
-            return True
+            was_active = (
+                callback is not None
+                or self._system_keyboard.target is not None
+            )
+            if callback:
+                # this way will prevent possible recursion.
+                self._system_keyboard.callback = None
+                callback()
+            self._system_keyboard.target = None
+            if was_active:
+                self._set_mobile_keyboard_polling(False)
+            if callback:
+                return True
 
     def grab_mouse(self):
         '''Grab mouse - so won't leave window
@@ -2686,6 +2720,7 @@ class WindowBase(EventDispatcher):
         updates occur on the main application thread:
 
         .. code-block:: python
+
             def start_system_theme_monitor(self, interval=1.0):
                 '''
                 Starts a background monitor that checks for system theme changes.

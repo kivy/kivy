@@ -844,6 +844,36 @@ class TextInputGraphicTest(GraphicUnitTest):
         assert tibubble.but_paste.parent == tibubble.content
         assert tibubble.but_selectall.parent == tibubble.content
 
+    def test_multiline_false_text_shortened_resets_scroll_x(self):
+        ti = TextInput(
+            multiline=False, size_hint=(None, None), size=(100, 40)
+        )
+        self.render(ti)
+
+        ti.text = 'a' * 100
+        self.advance_frames(1)
+        self.assertGreater(ti.scroll_x, 0)
+
+        ti.text = 'hello'
+        self.advance_frames(1)
+        self.assertEqual(ti.scroll_x, 0)
+
+    def test_multiline_false_text_shortened_clamps_scroll_x(self):
+        ti = TextInput(
+            multiline=False, size_hint=(None, None), size=(100, 40)
+        )
+        self.render(ti)
+
+        ti.text = 'a' * 100
+        self.advance_frames(1)
+        long_scroll = ti.scroll_x
+        self.assertGreater(long_scroll, 0)
+
+        ti.text = 'b' * 30
+        self.advance_frames(1)
+        self.assertEqual(ti.scroll_x, ti.get_max_scroll_x())
+        self.assertLess(ti.scroll_x, long_scroll)
+
 
 def ti_height_for_x_lines(ti, x):
     """Calculate TextInput height required to display x lines in viewport.
@@ -855,6 +885,96 @@ def ti_height_for_x_lines(ti, x):
     padding_bottom = ti.padding[3]
     return int((ti.line_height + ti.line_spacing) * x
                + padding_top + padding_bottom)
+
+
+class VKeyboardTabTest(GraphicUnitTest):
+
+    def setUp(self):
+        super().setUp()
+        win = self.Window
+        self._orig_allow_vkeyboard = win.allow_vkeyboard
+        self._orig_docked_vkeyboard = win.docked_vkeyboard
+        self._orig_use_syskeyboard = win.use_syskeyboard
+        self._orig_keyboards = dict(win._keyboards)
+        win.allow_vkeyboard = True
+        win.docked_vkeyboard = True
+        win.use_syskeyboard = False
+
+    def tearDown(self):
+        win = self.Window
+        # Release while allow_vkeyboard is still True so the docked
+        # vkeyboard is let go, then drop the cached 'single' vkeyboard:
+        # later tests expect the window's keyboards as they were.
+        win.release_all_keyboards()
+        win._keyboards.clear()
+        win._keyboards.update(self._orig_keyboards)
+        win.allow_vkeyboard = self._orig_allow_vkeyboard
+        win.docked_vkeyboard = self._orig_docked_vkeyboard
+        win.use_syskeyboard = self._orig_use_syskeyboard
+        super().tearDown()
+
+    def _press_vkeyboard_tab(self, vkeyboard):
+        orig_get_key = vkeyboard.get_key_at_pos
+        vkeyboard.get_key_at_pos = (
+            lambda x, y: (['\u21B9', '\t', 'tab', 1.5], (2, 0))
+        )
+        try:
+            class _FakeTouch:
+                uid = 1
+                pos = vkeyboard.to_window(
+                    vkeyboard.width / 2, vkeyboard.height / 2
+                )
+                ud = {}
+
+            touch = _FakeTouch()
+            vkeyboard.process_key_on(touch)
+            vkeyboard.process_key_up(touch)
+        finally:
+            vkeyboard.get_key_at_pos = orig_get_key
+
+    def test_vkeyboard_write_tab_false_moves_focus(self):
+        from kivy.uix.boxlayout import BoxLayout
+
+        box = BoxLayout(orientation='vertical')
+        ti1 = TextInput(text='first', write_tab=False)
+        ti2 = TextInput(text='second', write_tab=False)
+        box.add_widget(ti1)
+        box.add_widget(ti2)
+        self.render(box)
+
+        ti1.focus = True
+        self.advance_frames(1)
+        self.assertTrue(ti1.focus)
+        self.assertIsNotNone(ti1._keyboard)
+
+        self._press_vkeyboard_tab(ti1._keyboard.widget)
+        self.advance_frames(1)
+
+        self.assertFalse(ti1.focus)
+        self.assertTrue(ti2.focus)
+        self.assertEqual(ti1.text, 'first')
+
+    def test_vkeyboard_write_tab_true_inserts_tab(self):
+        from kivy.uix.boxlayout import BoxLayout
+
+        box = BoxLayout(orientation='vertical')
+        ti1 = TextInput(text='first', write_tab=True)
+        ti2 = TextInput(text='second', write_tab=True)
+        box.add_widget(ti1)
+        box.add_widget(ti2)
+        self.render(box)
+
+        ti1.focus = True
+        self.advance_frames(1)
+        self.assertTrue(ti1.focus)
+        self.assertIsNotNone(ti1._keyboard)
+
+        self._press_vkeyboard_tab(ti1._keyboard.widget)
+        self.advance_frames(1)
+
+        self.assertTrue(ti1.focus)
+        self.assertFalse(ti2.focus)
+        self.assertNotEqual(ti1.text, 'first')
 
 
 if __name__ == '__main__':

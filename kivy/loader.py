@@ -71,6 +71,11 @@ def _loader_cache_key(filename):
     return normcase(normpath(filename))
 
 
+class _LoadError:
+    def __init__(self, error):
+        self.error = error
+
+
 class ProxyImage(Image):
     '''Image returned by the Loader.image() function.
 
@@ -296,15 +301,27 @@ class LoaderBase(object):
         except Exception:
             # if blank filename then return
             return
-        if load_callback is not None:
-            data = load_callback(filename)
-        elif proto in ('http', 'https', 'ftp', 'smb'):
-            data = self._load_urllib(filename, key, kwargs['kwargs'])
-        else:
-            data = self._load_local(filename, kwargs['kwargs'])
+        try:
+            if load_callback is not None:
+                data = load_callback(filename)
+            elif proto in ('http', 'https', 'ftp', 'smb'):
+                data = self._load_urllib(filename, key, kwargs['kwargs'])
+            else:
+                data = self._load_local(filename, kwargs['kwargs'])
 
-        if post_callback:
-            data = post_callback(data)
+            if post_callback:
+                data = post_callback(data)
+        except Exception as ex:
+            Logger.exception('Loader: Failed to load image <%s>' % filename)
+            self._q_done.appendleft((key, _LoadError(ex)))
+            self._trigger_update()
+            return
+
+        if data is None:
+            ex = ValueError(f'Unable to load image <{filename}>')
+            self._q_done.appendleft((key, _LoadError(ex)))
+            self._trigger_update()
+            return
 
         self._q_done.appendleft((key, data))
         self._trigger_update()
@@ -392,25 +409,6 @@ class LoaderBase(object):
             # FIXME create a clean API for that
             for imdata in data._data:
                 imdata.source = filename
-        except Exception as ex:
-            Logger.exception('Loader: Failed to load image <%s>' % filename)
-            # close file when remote file not found or download error
-            try:
-                if _out_osfd:
-                    close(_out_osfd)
-            except OSError:
-                pass
-
-            # update client
-            for c_key, client in self._client[:]:
-                if key != c_key:
-                    continue
-                # got one client to update
-                client.image = self.error_image
-                client.dispatch('on_error', error=ex)
-                self._client.remove((c_key, client))
-
-            return self.error_image
         finally:
             if fd:
                 fd.close()
@@ -439,6 +437,20 @@ class LoaderBase(object):
                 key, data = self._q_done.pop()
             except IndexError:
                 return
+
+            if isinstance(data, _LoadError):
+                # drop the "already queued" marker so the source can be
+                # requested again
+                if Cache.get('kv.loader', key) is False:
+                    Cache.remove('kv.loader', key)
+                error_image = self.error_image
+                for c_key, client in self._client[:]:
+                    if key != c_key:
+                        continue
+                    client.image = error_image
+                    client.dispatch('on_error', error=data.error)
+                    self._client.remove((c_key, client))
+                continue
 
             # create the image
             image = data  # ProxyImage(data)
@@ -553,8 +565,8 @@ else:
                 func, args, kargs = self.tasks.get()
                 try:
                     func(*args, **kargs)
-                except Exception as e:
-                    print(e)
+                except Exception:
+                    Logger.exception('Loader: Unhandled exception in worker')
                 self.tasks.task_done()
 
     class _ThreadPool(object):

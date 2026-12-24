@@ -291,7 +291,7 @@ Available configuration tokens
         .. warning::
             For shaping to work reliably across platforms, set
             `Window.clearcolor` to `(0, 0, 0, 0)`.
-    `alpha_size: int (default: 0 on the Raspberry Pi and 8 on all other platforms)
+    `alpha_size`: int (default: 0 on the Raspberry Pi and 8 on all other platforms)
         Specifies the minimum number of bits for the alpha channel of the color buffer.
         Set this to 0, so SDL3 works without X11.
         Only applicable for the SDL3 window provider.
@@ -683,9 +683,13 @@ class ConfigParser(PythonConfigParser, object):
     def update_config(self, filename, overwrite=False):
         '''Upgrade the configuration based on a new default config file.
         Overwrite any existing values if overwrite is True.
+
+        .. versionchanged:: 3.0.0
+            The file is always read as UTF-8. Before, the encoding depended on
+            the system.
         '''
         pcp = PythonConfigParser()
-        pcp.read(filename)
+        pcp.read(filename, encoding="utf-8-sig")
         confset = self.setall if overwrite else self.setdefaults
         for section in pcp.sections():
             confset(section, dict(pcp.items(section)))
