@@ -680,6 +680,11 @@ VideoFrame *VideoPlayer::retrieveFrame() {
 }
 
 
+bool VideoPlayer::isReady() {
+    return mPlayerItem != nil &&
+        mPlayerItem.status == AVPlayerItemStatusReadyToPlay;
+}
+
 bool VideoPlayer::isEOS() {
     return mIsEOS.load();
 }

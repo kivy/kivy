@@ -151,9 +151,6 @@ class VideoFFPy(VideoBase):
             return self._ffplayer.get_pts()
         return 0
 
-    def _set_position(self, pos):
-        self.seek(pos)
-
     def _set_volume(self, volume):
         self._volume = volume
         if self._ffplayer is not None:
