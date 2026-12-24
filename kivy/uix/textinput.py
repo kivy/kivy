@@ -3097,7 +3097,8 @@ class TextInput(FocusBehavior, Widget):
 
     def _bind_keyboard(self):
         super()._bind_keyboard()
-        Window.bind(on_textedit=self.window_on_textedit)
+        if self.focus:
+            Window.bind(on_textedit=self.window_on_textedit)
 
     def _unbind_keyboard(self):
         super()._unbind_keyboard()

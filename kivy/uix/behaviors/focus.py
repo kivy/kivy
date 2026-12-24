@@ -107,6 +107,8 @@ class FocusBehavior(object):
     _requested_keyboard = False
     _keyboard = ObjectProperty(None, allownone=True)
     _keyboards = {}
+    # Incremented each time a widget starts to take the keyboard.
+    _focus_requests = 0
 
     ignored_touch = []
     '''A list of touches that should not be used to defocus. After on_touch_up,
@@ -406,7 +408,8 @@ class FocusBehavior(object):
 
     def _on_focus(self, instance, value, *largs):
         if self.keyboard_mode == 'auto':
-            if value:
+            # not `value`: a handler that ran before may have changed the focus
+            if self.focus:
                 self._bind_keyboard()
             else:
                 self._unbind_keyboard()
@@ -424,7 +427,31 @@ class FocusBehavior(object):
             if keyboard not in keyboards:
                 keyboards[keyboard] = None
 
+    def _unfocus_keyboard_holder(self):
+        '''Take the keyboard from the widget that requested it, before this
+        widget requests it. Requesting it first would have the window release
+        it, and run the holder's on_focus handlers, halfway the request.
+        '''
+        window = EventLoop.window
+        if window.allow_vkeyboard and not window.single_vkeyboard:
+            return  # every widget gets a keyboard of its own
+        for widget in list(FocusBehavior._keyboards.values()):
+            if widget and widget._requested_keyboard:
+                widget.focus = False
+                if not widget.focus:
+                    # not done yet if an on_focus handler got here first
+                    widget._unbind_keyboard()
+
     def _bind_keyboard(self):
+        FocusBehavior._focus_requests += 1
+        if self._keyboard is None:
+            requests = FocusBehavior._focus_requests
+            self._unfocus_keyboard_holder()
+            if requests != FocusBehavior._focus_requests:
+                # An on_focus handler of the holder focused a widget. That is
+                # the latest request, so it wins over this one.
+                self.focus = False
+                return
         self._ensure_keyboard()
         keyboard = self._keyboard
 
@@ -433,9 +460,13 @@ class FocusBehavior(object):
             return
         keyboards = FocusBehavior._keyboards
         old_focus = keyboards[keyboard]  # keyboard should be in dict
-        if old_focus:
+        if old_focus and old_focus is not self:
             old_focus.focus = False
             # keyboard shouldn't have been released here, see keyboard warning
+            holder = keyboards[keyboard]
+            if holder and holder.focus:
+                self.focus = False
+                return
         keyboards[keyboard] = self
         keyboard.bind(on_key_down=self.keyboard_on_key_down,
                       on_key_up=self.keyboard_on_key_up,
@@ -452,7 +483,7 @@ class FocusBehavior(object):
                 self._keyboard = None
                 self._requested_keyboard = False
                 del FocusBehavior._keyboards[keyboard]
-            else:
+            elif FocusBehavior._keyboards.get(keyboard) is self:
                 FocusBehavior._keyboards[keyboard] = None
 
     def keyboard_on_textinput(self, window, text):
