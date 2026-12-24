@@ -1,5 +1,7 @@
 import pytest
 
+from kivy.clock import Clock
+
 
 @pytest.fixture
 def panel():
@@ -48,3 +50,51 @@ def test_content_removed_in_on_current_tab(panel):
     panel.switch_to(panel.tab_list[0])
 
     assert _shown(panel) == []
+
+
+@pytest.mark.parametrize("do_scroll", [False, True])
+@pytest.mark.parametrize("case", ["content", "removed by handler", "empty"])
+def test_switch_to_do_scroll(panel, monkeypatch, case, do_scroll):
+    """The tab strip scrolls to the tab, also if the tab has no content."""
+    panel.size = (400, 300)
+    Clock.tick()  # lay out the tab strip
+    scrolled = []
+    monkeypatch.setattr(
+        panel._tab_strip.parent, "scroll_to", scrolled.append)
+    second = panel.tab_list[0]
+    if case == "empty":
+        second.content = None
+    elif case == "removed by handler":
+        panel.bind(current_tab=lambda _, tab: _set_content(tab, None))
+
+    panel.switch_to(second, do_scroll=do_scroll)
+
+    assert _shown(panel) == (["second"] if case == "content" else [])
+    assert scrolled == ([second] if do_scroll else [])
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_switch_to_do_scroll_before_layout(panel, empty):
+    second = panel.tab_list[0]
+    if empty:
+        second.content = None
+
+    panel.switch_to(second, do_scroll=True)
+
+    assert panel.current_tab is second
+    assert _shown(panel) == ([] if empty else ["second"])
+
+
+def test_switch_to_another_tab_in_on_current_tab(panel):
+    second, first = panel.tab_list
+
+    def go_back(_, tab):
+        if tab is second:
+            panel.switch_to(first)
+
+    panel.bind(current_tab=go_back)
+
+    panel.switch_to(second)
+
+    assert panel.current_tab is first
+    assert _shown(panel) == ["first"]

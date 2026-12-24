@@ -537,19 +537,22 @@ class TabbedPanel(GridLayout):
         self._current_tab.activated = False
         header.activated = True
         self._current_tab = header
-        # an on_current_tab handler can change the content of the tab
+        if self._current_tab is not header:
+            # an on_current_tab handler switched to another tab
+            return
+        # the handler can also change the content of the tab
         header_content = header.content
         self.clear_widgets()
-        if header_content is None:
-            return
-        # if content has a previous parent remove it from that parent
-        parent = header_content.parent
-        if parent:
-            parent.remove_widget(header_content)
-        self.add_widget(header_content)
+        if header_content is not None:
+            # if content has a previous parent remove it from that parent
+            parent = header_content.parent
+            if parent:
+                parent.remove_widget(header_content)
+            self.add_widget(header_content)
 
-        if do_scroll:
-            tabs = self._tab_strip
+        tabs = self._tab_strip
+        # the tab strip has no parent before the first layout
+        if do_scroll and tabs.parent:
             tabs.parent.scroll_to(header)
 
     def clear_tabs(self, *args):
