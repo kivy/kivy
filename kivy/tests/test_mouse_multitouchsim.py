@@ -966,6 +966,57 @@ class MultitouchSimulatorTestCase(GraphicUnitTest):
         mouse.stop()
         eventloop.remove_input_provider(mouse)
 
+    def test_resize_releases_all_touches(self):
+        # Window resize (system_size change) releases all active touches and
+        # clears multitouch simulation graphics.
+        eventloop, win, mouse, wid = self.mouse_init()
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+        orig_size = win.system_size
+        try:
+            # Right-click creates a persistent multitouch dot.
+            win.dispatch(
+                'on_mouse_down',
+                10, self.correct_y(win, 10),
+                'right', {}
+            )
+            win.dispatch(
+                'on_mouse_up',
+                10, self.correct_y(win, 10),
+                'right', {}
+            )
+            self.assertEqual(len(mouse.touches), 1)
+            dot_touch = next(iter(mouse.touches.values()))
+            de = dot_touch.ud.get('_drawelement')
+            self.assertIsNotNone(de)
+            self.assertIn(de[1], win.canvas.after.children)
+
+            # Active left drag creates a second touch.
+            win.dispatch(
+                'on_mouse_down',
+                50, self.correct_y(win, 50),
+                'left', {}
+            )
+            self.assertEqual(len(mouse.touches), 2)
+            self.assertEqual(len(mouse.current_drag), 1)
+            eventloop.idle()
+
+            # Resizing the window should release all touches and remove dots.
+            win.system_size = (orig_size[0] + 100, orig_size[1] + 50)
+            self.assertEqual(mouse.touches, {})
+            self.assertEqual(mouse.current_drag, {})
+            self.assertNotIn(de[1], win.canvas.after.children)
+            end_events = [
+                t for etype, t in mouse.waiting_event if etype == 'end'
+            ]
+            self.assertEqual(len(end_events), 2)
+            eventloop.idle()
+        finally:
+            win.system_size = orig_size
+            mouse.stop()
+            eventloop.remove_input_provider(mouse)
+
 
 if __name__ == '__main__':
     import unittest

@@ -232,7 +232,7 @@ class MouseMotionEventProvider(MotionEventProvider):
         fbind('on_mouse_move', self.on_mouse_motion)
         fbind('on_mouse_up', self.on_mouse_release)
         fbind('on_rotate', self.update_touch_graphics)
-        fbind('system_size', self.update_touch_graphics)
+        fbind('system_size', self._clear_touches_on_resize)
         if not self.disable_hover:
             self._start_hover_events()
         self._running = True
@@ -255,7 +255,7 @@ class MouseMotionEventProvider(MotionEventProvider):
         funbind('on_mouse_move', self.on_mouse_motion)
         funbind('on_mouse_up', self.on_mouse_release)
         funbind('on_rotate', self.update_touch_graphics)
-        funbind('system_size', self.update_touch_graphics)
+        funbind('system_size', self._clear_touches_on_resize)
         if not self.disable_hover:
             self._stop_hover_events()
         self._running = False
@@ -284,9 +284,10 @@ class MouseMotionEventProvider(MotionEventProvider):
         return False
 
     def find_touch(self, win, x, y):
-        factor = 10. / win.system_size[0]
+        factor_x = 10. / win.system_size[0]
+        factor_y = 10. / win.system_size[1]
         for touch in self.touches.values():
-            if abs(x - touch.sx) < factor and abs(y - touch.sy) < factor:
+            if abs(x - touch.sx) < factor_x and abs(y - touch.sy) < factor_y:
                 return touch
         return None
 
@@ -412,6 +413,9 @@ class MouseMotionEventProvider(MotionEventProvider):
                 del self.current_drag[key]
             else:
                 touch.update_graphics(win, True)
+
+    def _clear_touches_on_resize(self, win, *args):
+        self.on_mouse_release(win, 0, 0, 'all', [])
 
     def update_touch_graphics(self, win, *args):
         for touch in self.touches.values():
