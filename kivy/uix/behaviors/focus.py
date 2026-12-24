@@ -69,6 +69,48 @@ effect. To initialize focus, you can use the 'on_parent' event::
 
 If you are using a :class:`~kivy.uix.popup`, you can use the 'on_open' event.
 
+.. _focus-moving:
+
+Moving focus from an event handler
+----------------------------------
+
+When focusing a widget takes the focus from another one, the `on_focus`
+handlers of the widget losing it run before the change is complete. Do not set
+the :attr:`~FocusBehavior.focus` of a widget from such a handler, as two
+widgets would then be taking the same keyboard at once, which raises an
+exception.
+
+To move to another widget when enter is pressed, use the `on_text_validate`
+event of the :class:`~kivy.uix.textinput.TextInput`, and keep `on_focus` for
+work that does not change the focus::
+
+    <NameInput@TextInput>:
+        multiline: False
+        write_tab: False
+        on_focus: if not self.focus: self.text = self.text.capitalize()
+
+    BoxLayout:
+        NameInput:
+            id: first
+            focus_next: last
+            on_text_validate: last.focus = True
+        NameInput:
+            id: last
+
+If losing the focus does have to move it, wait until the change is complete by
+using the :class:`~kivy.clock.Clock`::
+
+    def on_focus(self, instance, value):
+        if not value:
+            Clock.schedule_once(self.move_focus)
+
+    def move_focus(self, dt):
+        self.other_widget.focus = True
+
+This takes the focus from the widget the user just selected. If that widget
+moves the focus in the same way, the two can keep taking it from each other, so
+check in the callback whether the focus still has to move.
+
 For an overview of behaviors, please refer to the :mod:`~kivy.uix.behaviors`
 documentation.
 
@@ -217,6 +259,9 @@ class FocusBehavior(object):
     and/or release the keyboard. For a given keyboard, only one widget can
     have its focus, so focusing one will automatically unfocus the other
     instance holding its focus.
+
+    Do not set the focus of a widget from an `on_focus` handler of a widget
+    that is losing it, see :ref:`focus-moving`.
 
     When using a software keyboard, please refer to the
     :attr:`~kivy.core.window.WindowBase.softinput_mode` property to determine
@@ -451,6 +496,16 @@ class FocusBehavior(object):
                 keyboard.release()
                 self._keyboard = None
                 self._requested_keyboard = False
+                if keyboard not in FocusBehavior._keyboards:
+                    raise RuntimeError(
+                        f'The keyboard of {self!r} was already released when '
+                        f'the widget lost focus. The usual cause is an '
+                        f'on_focus handler that sets the focus of a widget '
+                        f'while another one is losing it. Move the focus '
+                        f'after the change is complete instead, e.g. with '
+                        f'Clock.schedule_once. See "Moving focus from an '
+                        f'event handler" in the documentation of '
+                        f'kivy.uix.behaviors.focus.')
                 del FocusBehavior._keyboards[keyboard]
             else:
                 FocusBehavior._keyboards[keyboard] = None
