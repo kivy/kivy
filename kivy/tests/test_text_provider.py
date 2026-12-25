@@ -457,6 +457,71 @@ class TestMarkupLabelProvider:
             label.refresh()
             assert label.texture is not None
 
+    def test_widget_refs_and_anchors_with_text_provider(self, kivy_window):
+        """Label should expose refs and anchors for every text provider."""
+        from kivy.core.text import LabelBase
+        from kivy.tests.common import UnitTestTouch
+        from kivy.uix.label import Label
+
+        providers = LabelBase.available_providers()
+        assert providers
+        for provider in providers:
+            label = Label(
+                text="[ref=link]Link[/ref] [anchor=end]end",
+                markup=True,
+                text_provider=provider,
+            )
+            label.texture_update()
+            label.size = label.texture_size
+
+            assert list(label.refs) == ["link"], provider
+            assert list(label.anchors) == ["end"], provider
+            (x1, y1, x2, y2), = label.refs["link"]
+            assert label.anchors["end"][0] >= x2 > x1, provider
+
+            pressed = []
+            label.bind(on_ref_press=lambda _, ref: pressed.append(ref))
+            touch = UnitTestTouch(
+                label.x + (x1 + x2) / 2, label.top - (y1 + y2) / 2)
+            assert label.on_touch_down(touch), provider
+            assert pressed == ["link"], provider
+
+            # removing the text should also remove the refs and anchors
+            label.text = ""
+            label.texture_update()
+            assert label.refs == {}, provider
+            assert label.anchors == {}, provider
+
+    def test_superscript_with_text_provider(self, kivy_window):
+        """Superscript should render with every text provider."""
+        from kivy.core.text import LabelBase
+        from kivy.uix.label import Label
+
+        providers = LabelBase.available_providers()
+        assert providers
+        for provider in providers:
+            label = Label(
+                text="x[sup]2[/sup]", markup=True, text_provider=provider)
+            label.texture_update()
+            assert label.texture is not None, provider
+
+    def test_pil_superscript_is_not_cut_off(self, kivy_window, monkeypatch):
+        """A line with only superscript is as tall as the superscript, so the
+        text must start at the top of the line."""
+        from kivy.core.text.markup import get_markup_label_class
+
+        cls = get_markup_label_class("pil")
+        if cls is None:
+            pytest.skip("pil text provider is not available")
+        label = cls(text="[sup]note[/sup]", font_size=40)
+        positions = []
+        monkeypatch.setattr(
+            label, "_render_text",
+            lambda text, x, y: positions.append((text, y)))
+        label.refresh()
+        label.texture.bind()  # the text is rendered on the first bind
+        assert positions == [("note", 0)]
+
     def test_widget_markup_with_text_provider(self, kivy_window):
         """Label widget with markup=True and text_provider should work."""
         from kivy.uix.label import Label
@@ -476,6 +541,56 @@ class TestMarkupLabelProvider:
             # Should use the markup class for this provider
             expected_cls = get_markup_label_class(provider)
             assert label._label.__class__ is expected_cls
+
+    def test_widget_refs_and_anchors_follow_mixed_font_sizes(
+            self, kivy_window, monkeypatch):
+        from kivy.uix.label import Label
+
+        label = Label(
+            markup=True,
+            text=("[ref=large][size=40]Large[/size][/ref] "
+                  "[ref=small][anchor=small]Small[/ref]"),
+            font_size=16,
+        )
+        positions = {}
+        render_text = label._label._render_text
+
+        def record_position(text, x, y):
+            positions[text] = (x, y)
+            render_text(text, x, y)
+
+        monkeypatch.setattr(label._label, "_render_text", record_position)
+        label.texture_update()
+
+        large_box, = label.refs["large"]
+        small_box, = label.refs["small"]
+        assert small_box[:2] == positions["Small"]
+        assert large_box[:2] == positions["Large"]
+        assert small_box[1] > large_box[1]
+        width, height = label._label.get_extents("Small")
+        assert small_box[2:] == (small_box[0] + width, small_box[1] + height)
+        # An anchor marks the top of its line, not the rendered position of the
+        # word, so it sits above a word whose font is smaller than the line's.
+        assert label.anchors["small"][0] == positions["Small"][0]
+        assert label.anchors["small"][1] < positions["Small"][1]
+
+    def test_widget_refs_and_anchors_are_not_negative_with_fractional_line_height(
+            self, kivy_window):
+        from kivy.uix.label import Label
+
+        label = Label(
+            markup=True,
+            text="[ref=link]A link[/ref] and [anchor=mark]text",
+            font_size=16,
+            line_height=1.1,
+        )
+        label.texture_update()
+
+        link_box, = label.refs["link"]
+        # The word is not taller than its line, so the box starts at the top of
+        # the line, where the anchor is, instead of a fraction above it.
+        assert link_box[1] == label.anchors["mark"][1]
+        assert link_box[1] >= 0
 
 
 class TestRegisterProvider:

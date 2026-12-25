@@ -671,6 +671,11 @@ every audio provider installed. Three environment variables control them:
 * `KIVY_TEST_AUDIO=0` skips the tests that need an audio device.
 * `KIVY_TEST_AUDIO_REQUIRE=sdl3,gstplayer` makes the named providers'
   tests fail instead of skip when they can't play (CI uses this).
+* `KIVY_TEST_AUDIO_FORMATS=all` plays every format a provider claims;
+  by default each provider plays one, plus a few format cases that check
+  Kivy logic of their own. CI plays every format when a change touches the
+  audio providers or their dependencies. `KIVY_TEST_AUDIO_FORMATS=m4a,aac`
+  plays only those formats.
 * `KIVY_TEST_AUDIO_TIMING=1` also runs the `test_timing_*` tests, which
   check how fast a provider is: how late it reports the end of a sound,
   how quickly a seek lands. CI never sets it, since on a shared runner

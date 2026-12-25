@@ -10,6 +10,7 @@ Lottie providers:
 * :class:`Picture` load (from bytes), accessible-mode, sizing, child paint
   lookup via :class:`Accessor`.
 * :class:`Accessor` ID generation and SVG element-name round-tripping.
+* Font registration, and text drawn with the fallback font.
 * :class:`LottieAnimation` picture, metadata, frame/segment/marker/slot ops.
 
 The tests deliberately avoid any Kivy graphics context - they exercise the
@@ -302,6 +303,142 @@ def test_canvas_add_transfers_ownership():
     # access a freed paint and typically crash the process.
     assert c.draw(True) == tvg.Result.SUCCESS
     assert c.sync() == tvg.Result.SUCCESS
+
+
+# ---- Fonts ---------------------------------------------------------------
+
+
+def _font_path(name):
+    # kivy/data/fonts, found from the package so it also works in the CI
+    # wrapper gate, where ``kivy`` is a stub without ``kivy_data_dir``.
+    import os
+    kivy_dir = os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(tvg.__file__))))
+    return os.path.join(kivy_dir, 'data', 'fonts', name)
+
+
+def _render_text(family=None):
+    if family is None:
+        attr = ''
+    elif '"' in family:
+        attr = " font-family='{}'".format(family)
+    else:
+        attr = ' font-family="{}"'.format(family)
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60">'
+           '<text x="5" y="40" font-size="32"{}>Hello</text>'
+           '</svg>').format(attr).encode()
+    p = tvg.Picture()
+    assert p.load_data(svg, 'svg') == tvg.Result.SUCCESS
+    c = tvg.SwCanvas()
+    c.set_target(200, 60)
+    assert c.add(p) == tvg.Result.SUCCESS
+    assert c.draw(True) == tvg.Result.SUCCESS
+    assert c.sync() == tvg.Result.SUCCESS
+    return bytes(c)
+
+
+@pytest.mark.parametrize('family', [
+    None, 'sans-serif', 'serif', tvg.DEFAULT_FONT_NAME,
+    'Font Never Registered', "'Font Never Registered', monospace"])
+def test_text_draws_with_default_font(family):
+    # ThorVG draws text only with registered fonts. The fallback font
+    # (DejaVu Sans) is registered at import and stands in for any
+    # unregistered family.
+    pixels = _render_text(family)
+    assert any(pixels[3::4]), 'text drew nothing'
+    assert pixels == _render_text(tvg.DEFAULT_FONT_NAME)
+
+
+def test_font_load_registers_font_by_file_stem():
+    assert tvg.font_load(_font_path('Roboto-Regular.ttf')) \
+        == tvg.Result.SUCCESS
+    pixels = _render_text('Roboto-Regular')
+    assert any(pixels[3::4])
+    assert pixels != _render_text(tvg.DEFAULT_FONT_NAME)
+
+
+def test_font_load_data_registers_font_by_name():
+    with open(_font_path('RobotoMono-Regular.ttf'), 'rb') as f:
+        data = f.read()
+    assert tvg.font_load_data('Kivy Test Mono', data) == tvg.Result.SUCCESS
+    del data  # The binding keeps the font data alive.
+    pixels = _render_text('Kivy Test Mono')
+    assert any(pixels[3::4])
+    assert pixels != _render_text(tvg.DEFAULT_FONT_NAME)
+
+
+@pytest.fixture(scope='module')
+def list_mono_font():
+    with open(_font_path('RobotoMono-Regular.ttf'), 'rb') as f:
+        assert tvg.font_load_data('Kivy List Mono', f.read()) \
+            == tvg.Result.SUCCESS
+    return 'Kivy List Mono'
+
+
+@pytest.mark.parametrize('family', [
+    "'Kivy List Mono', monospace",
+    'Kivy List Mono, sans-serif',
+    '"Kivy List Mono"',
+    "Nope, 'Kivy List Mono'"])
+def test_text_matches_font_family_list(list_mono_font, family):
+    # SVG font-family is a list of optionally quoted names; the first
+    # registered one is used. Needs Kivy's ThorVG patch
+    # tools/thorvg-patches/svg-font-family-list.patch.
+    pixels = _render_text(family)
+    assert any(pixels[3::4])
+    assert pixels == _render_text(list_mono_font)
+    assert pixels != _render_text(tvg.DEFAULT_FONT_NAME)
+
+
+def test_font_load_rejects_bad_input():
+    assert tvg.font_load('definitely/does/not/exist.ttf') \
+        != tvg.Result.SUCCESS
+    # An empty buffer would ask ThorVG to unload the name instead.
+    assert tvg.font_load_data('Kivy Empty', b'') \
+        == tvg.Result.INVALID_ARGUMENT
+    assert tvg.font_load_data('Kivy Garbage', b'not a font') \
+        != tvg.Result.SUCCESS
+
+
+def _render_lottie_text(font_name):
+    import json
+    doc = {
+        'v': '5.7.1', 'fr': 30, 'ip': 0, 'op': 60, 'w': 200, 'h': 60,
+        'nm': 't', 'ddd': 0, 'assets': [],
+        'fonts': {'list': [{'fName': font_name, 'fFamily': font_name,
+                            'fStyle': 'Regular', 'ascent': 75}]},
+        'layers': [{
+            'ddd': 0, 'ind': 1, 'ty': 5, 'nm': 'text', 'sr': 1,
+            'ks': {'o': {'a': 0, 'k': 100}, 'r': {'a': 0, 'k': 0},
+                   'p': {'a': 0, 'k': [5, 40, 0]},
+                   'a': {'a': 0, 'k': [0, 0, 0]},
+                   's': {'a': 0, 'k': [100, 100, 100]}},
+            'ao': 0, 'ip': 0, 'op': 60, 'st': 0, 'bm': 0,
+            't': {'d': {'k': [{'s': {'s': 32, 'f': font_name, 't': 'Hello',
+                                     'j': 0, 'tr': 0, 'lh': 38, 'ls': 0,
+                                     'fc': [0, 0, 0]},
+                               't': 0}]},
+                  'p': {}, 'm': {'g': 1, 'a': {'a': 0, 'k': [0, 0]}},
+                  'a': []}}]}
+    a = tvg.LottieAnimation()
+    pic = a.get_picture()
+    assert pic.load_data(json.dumps(doc).encode(), 'lottie') \
+        == tvg.Result.SUCCESS
+    c = tvg.SwCanvas()
+    c.set_target(200, 60)
+    assert c.add(pic) == tvg.Result.SUCCESS
+    assert c.draw(True) == tvg.Result.SUCCESS
+    assert c.sync() == tvg.Result.SUCCESS
+    return bytes(c)
+
+
+@pytest.mark.parametrize('font_name', [
+    tvg.DEFAULT_FONT_NAME, 'Font Never Registered'])
+def test_lottie_text_draws_with_default_font(font_name):
+    # Lottie text layers use the same registered fonts as SVG <text>.
+    pixels = _render_lottie_text(font_name)
+    assert any(pixels[3::4]), 'text drew nothing'
+    assert pixels == _render_lottie_text(tvg.DEFAULT_FONT_NAME)
 
 
 # ---- LottieAnimation -----------------------------------------------------

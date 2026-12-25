@@ -31,6 +31,15 @@ or per-widget via the ``render_size`` keyword argument on
 When ``render_size`` is ``None`` the provider uses the Lottie composition's
 native size, scaled up if its shortest axis is below ``default_size``.
 
+The longest axis is then capped at ``[lottie] max_size`` (default ``4096``),
+preserving the aspect ratio, so that a file declaring very large dimensions
+cannot exhaust memory.  The cap also applies to an explicit size::
+
+    [lottie]
+    max_size = 2048
+
+Set ``max_size`` to ``0`` to disable the cap.
+
 Colorspace note
 ---------------
 
@@ -62,6 +71,7 @@ Logger.info(
         tvg.engine_version()))
 
 _DEFAULT_SIZE = 512
+_MAX_SIZE = 4096
 
 
 def _resolve_render_size(picture, render_size):
@@ -72,21 +82,35 @@ def _resolve_render_size(picture, render_size):
     default of 512) is used as the floor.  The Lottie composition's native
     size is used when it already exceeds the floor; otherwise the frame is
     scaled up while preserving the aspect ratio.
+
+    The longest axis is then capped at ``[lottie] max_size`` (or the module
+    default of 4096), also preserving the aspect ratio.  A ``max_size`` of 0
+    or less disables the cap.
     '''
     if render_size is not None:
         floor = max(int(render_size[0]), int(render_size[1]))
     else:
         floor = Config.getdefaultint('lottie', 'default_size', _DEFAULT_SIZE)
 
-    result, native_w, native_h = picture.get_size()
-    if result != Result.SUCCESS or native_w <= 0 or native_h <= 0:
-        return floor, floor
+    result, w, h = picture.get_size()
+    if result != Result.SUCCESS or w <= 0 or h <= 0:
+        w = h = floor
+    elif w < floor or h < floor:
+        scale = max(floor / w, floor / h)
+        w, h = w * scale, h * scale
 
-    if native_w >= floor and native_h >= floor:
-        return int(native_w), int(native_h)
+    max_size = Config.getdefaultint('lottie', 'max_size', _MAX_SIZE)
+    longest = max(w, h)
+    if 0 < max_size < longest:
+        scale = max_size / longest
+        capped_w = max(1, min(max_size, round(w * scale)))
+        capped_h = max(1, min(max_size, round(h * scale)))
+        Logger.debug(
+            f'LottieThorvg: raster size {w:.0f}x{h:.0f} exceeds [lottie] '
+            f'max_size {max_size}; using {capped_w}x{capped_h}')
+        return capped_w, capped_h
 
-    scale = max(floor / native_w, floor / native_h)
-    return int(native_w * scale), int(native_h * scale)
+    return int(w), int(h)
 
 
 def _marker_names_from_animation(anim):

@@ -184,12 +184,20 @@ name and the path. Parameters are ``key=value`` pairs separated by commas::
 
     @image_provider:providername[key=value,key2=value2](path/to/image.ext)
 
-The only parameter currently defined is ``size``, which is recognised by the
-ThorVG SVG provider (``thorvg_svg``) and sets the rasterization size in pixels,
-overriding both the SVG's native size and the ``[svg] default_size`` config
-setting::
+The ``size`` parameter sets the minimum rasterization size in pixels for
+``thorvg_svg`` and ``resvg_svg``, overriding the ``[svg] default_size``
+configuration setting. The result is still capped at ``[svg] max_size``
+(``4096`` by default), so a request that would exceed the cap, either
+because ``size`` is larger or because the aspect ratio pushes the longer
+side past it, is scaled down and a debug message reports the capped size.
+Set ``[svg] max_size`` to ``0`` to remove the cap.
+
+For example, to rasterize at a minimum of 256 pixels::
 
     @image_provider:thorvg_svg[size=256](icons/house.svg)
+    @image_provider:resvg_svg[size=256](icons/house.svg)
+
+The ``resvg_svg`` provider is available after installing ``kivy[resvg]``.
 
 Example in Python::
 
@@ -229,8 +237,9 @@ instructions, load it explicitly via :class:`~kivy.core.image.Image`::
     with widget.canvas:
         Rectangle(texture=tex, pos=self.pos, size=self.size)
 
-The texture is cached (keyed by filename and mipmap flag), so repeated calls
-with the same arguments return the cached result without re-rasterizing.
+The texture is cached (keyed by filename, mipmap flag, and any explicit provider
+or render size), so repeated calls with the same arguments return the cached
+result without re-rasterizing.
 
 Strict mode
 ~~~~~~~~~~~
@@ -417,7 +426,7 @@ class ImageData(object):
                     self.width, self.height, self.fmt,
                     self.source, len(self.mipmaps)))
 
-    def add_mipmap(self, level, width, height, data, rowlength):
+    def add_mipmap(self, level, width, height, data, rowlength=0):
         '''Add a image for a specific mipmap level.
 
         .. versionadded:: 1.0.7
@@ -447,6 +456,17 @@ class ImageData(object):
             yield x, item[0], item[1], item[2], item[3]
 
 
+def _build_cache_key_suffix(image_provider=None, render_size=None):
+    parts = []
+    if image_provider:
+        parts.append(f'provider={image_provider.lower()}')
+    if render_size is not None:
+        parts.append(f'size={render_size}')
+    if not parts:
+        return ''
+    return '|' + '|'.join(parts)
+
+
 class ImageLoaderBase(object):
     '''Base to implement an image loader.'''
 
@@ -461,6 +481,7 @@ class ImageLoaderBase(object):
         self._nocache = kwargs.get('nocache', False)
         self._ext = kwargs.get('ext')
         self._inline = kwargs.get('inline')
+        self._cache_key_suffix = ''
         self.filename = filename
         if self._inline:
             self._data = self.load(kwargs.get('rawdata'))
@@ -493,7 +514,8 @@ class ImageLoaderBase(object):
 
     def _get_texture(self, count, imagedata_provider):
         fname = self.filename
-        uid = f'{fname}|{self._mipmap:d}|{count:d}'
+        base_uid = f'{fname}|{self._mipmap:d}|{count:d}'
+        uid = f'{base_uid}{self._cache_key_suffix}'
         texture = Cache.get('kv.texture', uid)
 
         if texture is None:
@@ -502,7 +524,7 @@ class ImageLoaderBase(object):
                 return None
             source = (f"{'zip|' if fname.endswith('.zip') else ''}"
                       f"{self._nocache}|")
-            imagedata.source = f'{source}{uid}'
+            imagedata.source = f'{source}{base_uid}'
             texture = Texture.create_from_data(
                 imagedata, mipmap=self._mipmap)
             if not self._nocache:
@@ -851,11 +873,19 @@ class ImageLoader(object):
                 return False
             return True
 
+        # Every loader gets the same stream, and one tried earlier may have
+        # read it, so each loader starts where the caller left it.
+        start = None
+        if inline and hasattr(rawdata, 'seek'):
+            start = rawdata.tell()
+
         def try_load(loader, fname):
             """Try to load image with the given loader."""
             try:
                 Logger.debug(f'Image{loader.__name__[11:]}: Load <{fname}>')
                 if inline and rawdata is not None:
+                    if start is not None:
+                        rawdata.seek(start)
                     return loader(fname, ext=ext, rawdata=rawdata,
                                   inline=True, **kwargs)
                 else:
@@ -878,7 +908,7 @@ class ImageLoader(object):
             Logger.warning(f'Image: Unknown <{ext}> type, no loader found.')
             return None
 
-        return load_with_provider_selection(
+        result = load_with_provider_selection(
             filename=filename,
             extension=ext,
             provider_name=image_provider,
@@ -888,6 +918,11 @@ class ImageLoader(object):
             try_load=try_load,
             fallback_load=fallback_load
         )
+        if result is not None:
+            result._cache_key_suffix = _build_cache_key_suffix(
+                image_provider, kwargs.get('render_size')
+            )
+        return result
 
     @staticmethod
     def _load_atlas(filename):
@@ -1032,7 +1067,8 @@ class Image(EventDispatcher):
     '''
 
     copy_attributes = ('_size', '_filename', '_texture', '_image',
-                       '_mipmap', '_nocache')
+                       '_mipmap', '_nocache', '_image_provider',
+                       '_kv_image_uid')
 
     data_uri_re = re.compile(r'^data:image/([^;,]*)(;[^,]*)?,(.*)$')
 
@@ -1058,6 +1094,7 @@ class Image(EventDispatcher):
         # indicator of images having been loded in cache
         self._iteration_done = False
         self._image_provider = kwargs.get('image_provider', None)
+        self._kv_image_uid = None
 
         # Accept os.PathLike (e.g. pathlib.Path) as a filename argument by
         # coercing to str; non-path args (Image, Texture, BytesIO, ...) are
@@ -1118,20 +1155,30 @@ class Image(EventDispatcher):
             # this time image will be re-loaded from disk
 
         '''
-        uid = f'{self.filename}|{self._mipmap:d}|0'
+        uid = getattr(self, '_kv_image_uid', None)
+        if uid is None:
+            uid = f'{self.filename}|{self._mipmap:d}|0'
+            if self._image_provider:
+                uid += f'|provider={self._image_provider.lower()}'
         Cache.remove("kv.image", uid)
+        tex_fname = self._image.filename if self._image else self.filename
+        if self._image:
+            suffix = getattr(self._image, '_cache_key_suffix', '')
+        else:
+            suffix = _build_cache_key_suffix(self._image_provider)
         if self._image and getattr(self._image, '_textures', None) is not None:
             for count in range(len(self._image._textures)):
                 Cache.remove(
                     "kv.texture",
-                    f'{self.filename}|{self._mipmap:d}|{count:d}'
+                    f'{tex_fname}|{self._mipmap:d}|{count:d}{suffix}'
                 )
         else:
             count = 0
-            while Cache.get("kv.texture", uid):
-                Cache.remove("kv.texture", uid)
+            tex_uid = f'{tex_fname}|{self._mipmap:d}|0{suffix}'
+            while Cache.get("kv.texture", tex_uid):
+                Cache.remove("kv.texture", tex_uid)
                 count += 1
-                uid = f'{self.filename}|{self._mipmap:d}|{count:d}'
+                tex_uid = f'{tex_fname}|{self._mipmap:d}|{count:d}{suffix}'
 
     def _anim(self, *largs):
         if not self._image:
@@ -1274,6 +1321,7 @@ class Image(EventDispatcher):
 
     def _set_image(self, image):
         self._image = image
+        self._kv_image_uid = None
         if hasattr(image, 'filename'):
             self._filename = image.filename
         if image:
@@ -1294,6 +1342,9 @@ class Image(EventDispatcher):
         # construct uid as a key for Cache
         f = self.filename
         uid = f'{f}|{self._mipmap:d}|0'
+        if self._image_provider:
+            uid += f'|provider={self._image_provider.lower()}'
+        self._kv_image_uid = uid
 
         # in case of Image have been asked with keep_data
         # check the kv.image cache instead of texture.
@@ -1301,6 +1352,7 @@ class Image(EventDispatcher):
         if image:
             # we found an image, yeah ! but reset the texture now.
             self.image = image
+            self._kv_image_uid = uid
             # if image.__class__ is core image then it's a texture
             # from atlas or other sources and has no data so skip
             if (image.__class__ != self.__class__ and
@@ -1316,6 +1368,9 @@ class Image(EventDispatcher):
             _texture = Cache.get('kv.texture', uid)
             if _texture:
                 self._texture = _texture
+                # drop any loader left from a previous filename
+                self._image = None
+                self._size = _texture.size
                 return
 
         # if image not already in cache then load
@@ -1331,6 +1386,7 @@ class Image(EventDispatcher):
             self._size = image.size
         else:
             self.image = image
+            self._kv_image_uid = uid
             if not self._nocache:
                 Cache.append('kv.image', uid, self.image)
 
@@ -1552,6 +1608,30 @@ def load(filename):
     return Image.load(filename)
 
 
+def _apply_min_raster_size(w, h, min_size=512, max_size=4096):
+    """Clamp raster dimensions to ``[min_size, max_size]`` preserving aspect ratio.
+
+    Applies the ``min_size`` floor first (scaling up if either axis is smaller
+    than ``min_size``), then caps the longest axis at ``max_size`` when
+    ``max_size`` is positive, returning integer dimensions of at least 1.
+    """
+    if w <= 0 or h <= 0:
+        w, h = int(min_size), int(min_size)
+    elif w < min_size or h < min_size:
+        scale = max(min_size / w, min_size / h)
+        # round(), not int(): min_size / w * w can land just below min_size.
+        w, h = round(w * scale), round(h * scale)
+    else:
+        w, h = int(w), int(h)
+
+    if max_size is not None and max_size > 0 and max(w, h) > max_size:
+        scale = max_size / max(w, h)
+        w = max(1, min(max_size, round(w * scale)))
+        h = max(1, min(max_size, round(h * scale)))
+
+    return w, h
+
+
 # load image loaders
 # Build platform-specific list from registry
 all_providers = get_provider_modules('image')
@@ -1560,7 +1640,6 @@ image_libs = []
 if platform in ('macosx', 'ios'):
     image_libs.append(make_provider_tuple('imageio', all_providers))
 
-image_libs.append(make_provider_tuple('tex', all_providers))
 image_libs.append(make_provider_tuple('dds', all_providers))
 
 if USE_SDL3:
@@ -1569,6 +1648,7 @@ if USE_SDL3:
 image_libs.append(make_provider_tuple('ffpy', all_providers))
 image_libs.append(make_provider_tuple('pil', all_providers))
 image_libs.append(make_provider_tuple('thorvg_svg', all_providers))
+image_libs.append(make_provider_tuple('resvg_svg', all_providers))
 
 libs_loaded = core_register_libs('image', image_libs)
 

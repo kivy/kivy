@@ -13,7 +13,8 @@ import math
 import xml.etree.ElementTree as ET
 
 from kivy.logger import Logger
-from kivy.core.svg import SvgProviderBase, SvgLoader
+from kivy.core.svg import (
+    SvgProviderBase, SvgLoader, _apply_current_color)
 
 # Module-level Accessor singleton.  The Accessor is stateless for the
 # ``accessor_generate_id()`` use-case and can be reused across calls - it's
@@ -92,27 +93,6 @@ def _extract_element_ids_accessible(pic):
     return ids
 
 
-def _apply_current_color(svg_bytes, color_tuple):
-    '''Replace every ``currentColor`` token in *svg_bytes* with a hex colour.
-
-    ``currentColor`` is an SVG reserved keyword and will not appear inside
-    element names or IDs, so a plain byte-string replacement is safe.
-
-    Per the SVG 1.1 spec, ``currentColor`` carries only RGB - opacity is
-    expressed separately via ``fill-opacity`` / ``stroke-opacity``.  Only
-    the first three components of *color_tuple* are used.
-
-    :param bytes svg_bytes: Raw SVG source.
-    :param tuple color_tuple: ``(r, g, b[, a])`` floats 0.0-1.0.  The alpha
-        component, if present, is ignored.
-    :returns: Modified SVG bytes.
-    '''
-    r, g, b = color_tuple[:3]
-    hex_color = (f'#{int(r * 255):02x}{int(g * 255):02x}{int(b * 255):02x}'
-                 ).encode('ascii')
-    return svg_bytes.replace(b'currentColor', hex_color)
-
-
 def _svg_parse_dim(s):
     '''Parse *s* as a positive finite float; return ``None`` on failure.
 
@@ -158,6 +138,8 @@ class SvgProviderThorvg(SvgProviderBase):
             or ThorVG cannot parse it, so that :class:`SvgLoader` can try
             the next provider.
         '''
+        if not _thorvg_available:
+            return False
         try:
             with open(source, 'rb') as fh:
                 data = fh.read()
@@ -182,6 +164,8 @@ class SvgProviderThorvg(SvgProviderBase):
             ThorVG cannot parse it, so that :class:`SvgLoader` can try the
             next provider.
         '''
+        if not _thorvg_available:
+            return False
         if not data:
             Logger.error('SvgThorvg: load_data() called with empty data')
             return False
@@ -300,8 +284,9 @@ class SvgProviderThorvg(SvgProviderBase):
 
         :param int width: Output width in pixels (must be > 0).
         :param int height: Output height in pixels (must be > 0).
-        :param current_color: If set, every ``currentColor`` token in the SVG
-            source is replaced with this colour before loading into ThorVG.
+        :param current_color: If set, ``currentColor`` keywords in the SVG
+            source are replaced with this colour before loading into ThorVG,
+            as described in :meth:`SvgProviderBase.render`.
         :param element_overrides: Per-element visibility/opacity dict.
         :returns: A :class:`kivy.lib.thorvg.SwCanvas` exposing ``width *
             height * 4`` RGBA bytes via the Python buffer protocol, or
@@ -396,5 +381,15 @@ class SvgProviderThorvg(SvgProviderBase):
         return canvas
 
 
-# Self-register when this module is imported.
+try:
+    from kivy.lib import thorvg as _thorvg
+except ImportError:
+    _thorvg_available = False
+    Logger.debug(
+        'SvgThorvg: kivy.lib.thorvg is not available. '
+        'This build of Kivy was compiled without ThorVG support.'
+    )
+else:
+    _thorvg_available = True
+
 SvgLoader.register(SvgProviderThorvg)

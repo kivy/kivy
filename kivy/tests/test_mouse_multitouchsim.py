@@ -966,6 +966,219 @@ class MultitouchSimulatorTestCase(GraphicUnitTest):
         mouse.stop()
         eventloop.remove_input_provider(mouse)
 
+    def test_resize_releases_simulated_touches_and_keeps_left_drag(self):
+        # Window resize releases simulated multitouch dots while preserving
+        # ordinary mouse drags.
+        eventloop, win, mouse, wid = self.mouse_init()
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+        orig_size = win.system_size
+        try:
+            # Right-click creates a persistent multitouch dot.
+            win.dispatch(
+                'on_mouse_down',
+                10, self.correct_y(win, 10),
+                'right', {}
+            )
+            win.dispatch(
+                'on_mouse_up',
+                10, self.correct_y(win, 10),
+                'right', {}
+            )
+            self.assertEqual(len(mouse.touches), 1)
+            dot_touch = next(iter(mouse.touches.values()))
+            de = dot_touch.ud.get('_drawelement')
+            self.assertIsNotNone(de)
+            self.assertIn(de[1], win.canvas.after.children)
+
+            # Active left drag creates a second (non-simulated) touch.
+            win.dispatch(
+                'on_mouse_down',
+                50, self.correct_y(win, 50),
+                'left', {}
+            )
+            self.assertEqual(len(mouse.touches), 2)
+            left_touch = next(
+                t for t in mouse.touches.values() if t is not dot_touch
+            )
+            self.assertEqual(len(mouse.current_drag), 1)
+            eventloop.idle()
+
+            # Resizing releases only the simulated touch and keeps left drag.
+            win.system_size = (orig_size[0] + 100, orig_size[1] + 50)
+            self.assertEqual(len(mouse.touches), 1)
+            self.assertIn(left_touch.id, mouse.touches)
+            self.assertNotIn(dot_touch.id, mouse.touches)
+            self.assertEqual(len(mouse.current_drag), 1)
+            self.assertNotIn(de[1], win.canvas.after.children)
+            end_events = [
+                t for etype, t in mouse.waiting_event if etype == 'end'
+            ]
+            self.assertEqual(end_events, [dot_touch])
+            eventloop.idle()
+
+            # Left drag continues to move and releases cleanly.
+            win.dispatch(
+                'on_mouse_move',
+                60, self.correct_y(win, 60),
+                {}
+            )
+            win.dispatch(
+                'on_mouse_up',
+                60, self.correct_y(win, 60),
+                'left', {}
+            )
+            eventloop.idle()
+            self.assertEqual(mouse.touches, {})
+        finally:
+            win.system_size = orig_size
+            mouse.stop()
+            eventloop.remove_input_provider(mouse)
+
+    def test_resize_with_held_dot_does_not_jump_scrollview(self):
+        import time
+        from kivy.uix.scrollview import ScrollView
+        from kivy.uix.widget import Widget
+
+        eventloop, win, mouse, _ = self.mouse_init()
+        sv = ScrollView(size_hint=(1, 1))
+        content = Widget(size_hint=(1, None), height=2000)
+        sv.add_widget(content)
+        win.add_widget(sv)
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+        orig_size = win.system_size
+        try:
+            win.system_size = (400, 400)
+            eventloop.idle()
+
+            # Right-click, drag up to scroll down, hold stationary, and release
+            # so the dot stays held with zero velocity.
+            win.dispatch('on_mouse_down', 200, self.correct_y(win, 100),
+                         'right', {})
+            eventloop.idle()
+            win.dispatch('on_mouse_move', 200, self.correct_y(win, 300), {})
+            eventloop.idle()
+            time.sleep(0.15)
+            win.dispatch('on_mouse_move', 200, self.correct_y(win, 300), {})
+            eventloop.idle()
+            win.dispatch('on_mouse_up', 200, self.correct_y(win, 300),
+                         'right', {})
+            eventloop.idle()
+            self.assertEqual(len(mouse.touches), 1)
+            scroll_before = sv.scroll_y
+            self.assertLess(scroll_before, 1.0)
+
+            # Resizing should release the dot without a false fling/jump.
+            win.system_size = (400, 800)
+            for _ in range(5):
+                eventloop.idle()
+            self.assertEqual(mouse.touches, {})
+            self.assertAlmostEqual(sv.scroll_y, scroll_before, delta=0.01)
+            self.assertLess(abs(sv.effect_y.velocity), 10.0)
+        finally:
+            win.remove_widget(sv)
+            win.system_size = orig_size
+            mouse.stop()
+            eventloop.remove_input_provider(mouse)
+
+    def test_two_resizes_in_one_frame_do_not_jump_scrollview(self):
+        import time
+        from kivy.uix.scrollview import ScrollView
+        from kivy.uix.widget import Widget
+
+        eventloop, win, mouse, _ = self.mouse_init()
+        sv = ScrollView(size_hint=(1, 1))
+        content = Widget(size_hint=(1, None), height=2000)
+        sv.add_widget(content)
+        win.add_widget(sv)
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+        orig_size = win.system_size
+        try:
+            win.system_size = (400, 400)
+            eventloop.idle()
+
+            # Right-click, drag up to scroll down, hold stationary, and release
+            # so the dot stays held with zero velocity.
+            win.dispatch('on_mouse_down', 200, self.correct_y(win, 100),
+                         'right', {})
+            eventloop.idle()
+            win.dispatch('on_mouse_move', 200, self.correct_y(win, 300), {})
+            eventloop.idle()
+            time.sleep(0.15)
+            win.dispatch('on_mouse_move', 200, self.correct_y(win, 300), {})
+            eventloop.idle()
+            win.dispatch('on_mouse_up', 200, self.correct_y(win, 300),
+                         'right', {})
+            eventloop.idle()
+            self.assertEqual(len(mouse.touches), 1)
+            dot_touch = next(iter(mouse.touches.values()))
+            before_w, before_h = win.system_size
+            orig_px_x = dot_touch.sx * before_w
+            orig_px_y = dot_touch.sy * before_h
+            scroll_before = sv.scroll_y
+            self.assertLess(scroll_before, 1.0)
+
+            # Multiple resizes before eventloop.idle() dispatches the queued
+            # 'end' event should still keep the touch's pre-resize pixel
+            # position and avoid jumping the ScrollView.
+            win.system_size = (400, 600)
+            win.system_size = (400, 800)
+            self.assertEqual(mouse.touches, {})
+            end_events = [
+                t for etype, t in mouse.waiting_event if etype == 'end'
+            ]
+            self.assertEqual(end_events, [dot_touch])
+            after_w, after_h = win.system_size
+            self.assertAlmostEqual(
+                dot_touch.sx * after_w, orig_px_x, places=5
+            )
+            self.assertAlmostEqual(
+                dot_touch.sy * after_h, orig_px_y, places=5
+            )
+            for _ in range(5):
+                eventloop.idle()
+            self.assertEqual(mouse.touches, {})
+            self.assertAlmostEqual(sv.scroll_y, scroll_before, delta=0.01)
+            self.assertLess(abs(sv.effect_y.velocity), 10.0)
+        finally:
+            win.remove_widget(sv)
+            win.system_size = orig_size
+            mouse.stop()
+            eventloop.remove_input_provider(mouse)
+
+    def test_resize_after_canvas_after_clear_does_not_raise(self):
+        eventloop, win, mouse, wid = self.mouse_init()
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+        orig_size = win.system_size
+        try:
+            win.dispatch(
+                'on_mouse_down',
+                10, self.correct_y(win, 10),
+                'right', {}
+            )
+            win.dispatch(
+                'on_mouse_up',
+                10, self.correct_y(win, 10),
+                'right', {}
+            )
+            self.assertEqual(len(mouse.touches), 1)
+
+            win.canvas.after.clear()
+            win.system_size = (orig_size[0] + 100, orig_size[1] + 50)
+            self.assertEqual(mouse.touches, {})
+            eventloop.idle()
+        finally:
+            win.system_size = orig_size
+            mouse.stop()
+            eventloop.remove_input_provider(mouse)
+
 
 if __name__ == '__main__':
     import unittest

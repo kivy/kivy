@@ -22,7 +22,7 @@ from kivy.logger import Logger
 from kivy.base import EventLoop
 from kivy.clock import Clock
 from kivy.config import Config
-from kivy.core.window import WindowBase
+from kivy.core.window import WindowBase, _textedit_range
 try:
     from kivy.core.window._window_sdl3 import _WindowSDL3Storage
 except ImportError:
@@ -162,6 +162,7 @@ class WindowSDL(WindowBase):
         self._cursor_entered = False
         self._drop_pos = None
         self._win = _WindowSDL3Storage()
+        self._sdl_version = self._win.get_sdl_version()
         super(WindowSDL, self).__init__()
         self.titlebar_widget = None
         self._mouse_x = self._mouse_y = -1
@@ -374,7 +375,10 @@ class WindowSDL(WindowBase):
             Logger.exception('Window: cannot set icon')
 
     def _update_density(self):
+        old_density = self._density
         self._density = self._win.get_window_pixel_density()
+        if self.initialized and self._density != old_density:
+            self._schedule_resize()
 
     def _update_dpi(self):
         if self._is_desktop:
@@ -689,11 +693,7 @@ class WindowSDL(WindowBase):
                 except KeyError:
                     pass
 
-                if action == 'keydown':
-                    self._update_modifiers(mod, key)
-                else:
-                    # ignore the key, it has been released
-                    self._update_modifiers(mod)
+                self._update_modifiers(mod)
 
                 # if mod in self._meta_keys:
                 if (key not in self._modifiers and
@@ -734,8 +734,14 @@ class WindowSDL(WindowBase):
                 self.dispatch('on_textinput', text)
 
             elif action == 'textedit':
-                text = args[0]
-                self.dispatch('on_textedit', text)
+                text, start, length = args
+                self.textedit_start, self.textedit_length = _textedit_range(
+                    text, start, length, platform, self._sdl_version)
+                try:
+                    self.dispatch('on_textedit', text)
+                finally:
+                    self.textedit_start = None
+                    self.textedit_length = 0
 
             # unhandled event !
             else:
@@ -831,41 +837,28 @@ class WindowSDL(WindowBase):
         """Update modifiers state from current SDL state"""
         self._update_modifiers(self._win.get_current_key_modifiers())
 
-    def _update_modifiers(self, mods=None, key=None):
-        if mods is None and key is None:
+    def _update_modifiers(self, mods=None):
+        if mods is None:
             return
+        # ``mods`` is SDL's KMOD_* bitmask. On a key down it already includes
+        # the pressed key, if that is a modifier. Never compare keycodes with
+        # KMOD_*: they are unrelated values that overlap.
         modifiers = set()
 
-        if mods is not None:
-            if mods & (KMOD_RSHIFT | KMOD_LSHIFT):
-                modifiers.add('shift')
-            if mods & (KMOD_RALT | KMOD_LALT | KMOD_MODE):
-                modifiers.add('alt')
-            if mods & (KMOD_RCTRL | KMOD_LCTRL):
-                modifiers.add('ctrl')
-            if mods & (KMOD_RGUI | KMOD_LGUI):
-                modifiers.add('meta')
-            if mods & KMOD_NUM:
-                modifiers.add('numlock')
-            if mods & KMOD_CAPS:
-                modifiers.add('capslock')
-
-        if key is not None:
-            if key in (KMOD_RSHIFT, KMOD_LSHIFT):
-                modifiers.add('shift')
-            if key in (KMOD_RALT, KMOD_LALT, KMOD_MODE):
-                modifiers.add('alt')
-            if key in (KMOD_RCTRL, KMOD_LCTRL):
-                modifiers.add('ctrl')
-            if key in (KMOD_RGUI, KMOD_LGUI):
-                modifiers.add('meta')
-            if key == KMOD_NUM:
-                modifiers.add('numlock')
-            if key == KMOD_CAPS:
-                modifiers.add('capslock')
+        if mods & (KMOD_RSHIFT | KMOD_LSHIFT):
+            modifiers.add('shift')
+        if mods & (KMOD_RALT | KMOD_LALT | KMOD_MODE):
+            modifiers.add('alt')
+        if mods & (KMOD_RCTRL | KMOD_LCTRL):
+            modifiers.add('ctrl')
+        if mods & (KMOD_RGUI | KMOD_LGUI):
+            modifiers.add('meta')
+        if mods & KMOD_NUM:
+            modifiers.add('numlock')
+        if mods & KMOD_CAPS:
+            modifiers.add('capslock')
 
         self._modifiers = list(modifiers)
-        return
 
     def request_keyboard(
             self, callback, target, input_type='text', keyboard_suggestions=True

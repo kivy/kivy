@@ -246,7 +246,7 @@ class MetricsBase(EventDispatcher):
         if platform in {'android', 'ios'}:
             from kivy.mobile import get_density as _mobile_get_density
             value = _mobile_get_density()
-        elif platform in {'macosx', 'win'}:
+        elif platform in {'macosx', 'win', 'linux'}:
             value = self.dpi / 96.
 
         sync_pixel_scale(density=value)

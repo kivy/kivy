@@ -658,7 +658,7 @@ cdef class Point(VertexInstruction):
         cdef list _points = list(points)
         if len(_points) > 2**15-2:
             raise GraphicException('Too many elements (limit is 2^15-2)')
-        self._points = list(points)
+        self._points = _points
         self.flag_data_update()
 
     @property
@@ -1176,6 +1176,7 @@ cdef class Ellipse(Rectangle):
         self._points = []
 
         if self.w == 0 or self.h == 0:
+            self.batch.clear_data()
             return
 
 
@@ -1435,6 +1436,7 @@ cdef class RoundedRectangle(Rectangle):
 
         # zero size of the figure
         if self.w == 0 or self.h == 0:
+            self.batch.clear_data()
             return
 
 

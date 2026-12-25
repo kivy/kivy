@@ -119,15 +119,34 @@ class VectorTestCase(unittest.TestCase):
 
     def test_div_inplace(self):
         finalVector = Vector(6, 6)
+        original = finalVector
         finalVector /= Vector(2, 2)
+        self.assertIs(finalVector, original)
         self.assertEqual(finalVector.x, 3)
         self.assertEqual(finalVector.y, 3)
 
     def test_div_inplace_scalar(self):
         finalVector = Vector(6, 6)
+        original = finalVector
         finalVector /= 2
+        self.assertIs(finalVector, original)
         self.assertEqual(finalVector.x, 3)
         self.assertEqual(finalVector.y, 3)
+
+    def test_div_inplace_tuple(self):
+        vector = Vector(8, 12)
+        original = vector
+        vector /= (2, 3)
+        self.assertIs(vector, original)
+        self.assertEqual(vector, [4, 4])
+
+    def test_div_inplace_short_operand(self):
+        vector = Vector(6, 8)
+        original = vector
+        with self.assertRaises(ValueError):
+            vector /= (2,)
+        self.assertIs(vector, original)
+        self.assertEqual(original, [6, 8])
 
     def test_div_scalar(self):
         finalVector = Vector(6, 6) / 2

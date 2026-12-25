@@ -130,6 +130,51 @@ class WindowSoftinputTest(GraphicUnitTest):
         assert self.drawn_offset() == 0
         assert self.touch_y(170) == pytest.approx(170)
 
+    def test_android_keyboard_height_cached_when_idle(self):
+        win = self.Window
+        calls = []
+        sys.modules['kivy.mobile'].get_keyboard_height = (
+            lambda: (calls.append(1) or 42.0)
+        )
+        try:
+            win._system_keyboard.target = None
+            win._mobile_kheight = None
+            assert win.keyboard_height == 0.0
+            assert calls == []
+
+            win._on_mobile_keyboard_height(320.0)
+            assert win.keyboard_height == 320.0
+            assert calls == []
+        finally:
+            win._mobile_kheight = None
+
+    def test_request_and_release_toggle_mobile_polling(self):
+        win = self.Window
+        events = []
+        with mock.patch.object(
+            win, '_set_mobile_keyboard_polling', side_effect=events.append
+        ):
+            # an earlier test may have left a keyboard requested
+            win.release_keyboard()
+            events.clear()
+
+            # System keyboard with and without callback
+            kb = win.request_keyboard(None, self.target)
+            kb.release()
+            assert events == [True, False]
+
+            events.clear()
+            kb = win.request_keyboard(lambda: None, self.target)
+            kb.release()
+            assert events == [True, False]
+
+            # VKeyboard / dock mode
+            events.clear()
+            with mock.patch.object(win, 'allow_vkeyboard', True):
+                kb = win.request_keyboard(lambda: None, self.target)
+                kb.release()
+                assert events == [True, False]
+
     def test_vkeyboard_height_is_already_target_relative(self):
         win = self.Window
         with mock.patch.object(win, 'allow_vkeyboard', True):
@@ -354,3 +399,47 @@ class WindowSystemThemeTest(GraphicUnitTest):
 
         # We expect a valid theme: either 'light' or 'dark'
         self.assertIn(theme, ["light", "dark"])
+
+
+class WindowClearcolorTest(GraphicUnitTest):
+
+    def setUp(self):
+        super().setUp()
+        prev = self.Window.clearcolor
+        self._prev_clearcolor = list(prev) if prev is not None else None
+
+    def tearDown(self):
+        self.Window.clearcolor = self._prev_clearcolor
+        super().tearDown()
+
+    def test_clearcolor_none_skips_gl_clear(self):
+        from kivy.graphics import opengl as gl
+
+        win = self.Window
+        win.clearcolor = None
+        self.assertIsNone(win.clearcolor)
+
+        with mock.patch.object(gl, 'glClearColor') as gl_clear_color, \
+                mock.patch.object(gl, 'glClear') as gl_clear:
+            win.clear()
+
+        gl_clear_color.assert_not_called()
+        gl_clear.assert_not_called()
+
+    def test_clearcolor_color_calls_gl_clear(self):
+        from kivy.graphics import opengl as gl
+
+        win = self.Window
+        win.clearcolor = (0.25, 0.5, 0.75, 1.0)
+        self.assertEqual(win.clearcolor, [0.25, 0.5, 0.75, 1.0])
+
+        with mock.patch.object(gl, 'glClearColor') as gl_clear_color, \
+                mock.patch.object(gl, 'glClear') as gl_clear:
+            win.clear()
+
+        gl_clear_color.assert_called_once_with(0.25, 0.5, 0.75, 1.0)
+        gl_clear.assert_called_once_with(
+            gl.GL_COLOR_BUFFER_BIT
+            | gl.GL_DEPTH_BUFFER_BIT
+            | gl.GL_STENCIL_BUFFER_BIT
+        )

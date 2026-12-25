@@ -13,6 +13,14 @@ by commas (``sdl3,gstplayer``). Their tests fail where they would otherwise
 skip (provider missing, or nothing plays), so a CI job can't lose them
 silently.
 
+``KIVY_TEST_AUDIO_FORMATS`` picks the formats the behavior tests play.
+Unset, each provider plays one format, plus the few format cases that
+check Kivy logic of their own: what Kivy adds to a provider is the same
+for every format, and the decoders are the framework's. ``all`` plays every
+format a provider claims, which CI does when a change touches the audio
+providers, their dependencies or how they are installed
+(``.ci/audio_formats.sh``). A list such as ``m4a,aac`` plays only those.
+
 Checks of how fast a provider is (how late it reports an end, how quickly
 a seek lands, how far a paused sound drifts) measure the machine as much as
 the provider, so on a shared runner they mean nothing. Tests marked
@@ -30,7 +38,7 @@ import os
 import pytest
 
 __all__ = ('CI_FACTOR', 'timeout', 'required_providers', 'skip_or_fail',
-           'TIMING', 'audio_timing')
+           'TIMING', 'audio_timing', 'formats_wanted')
 
 #: How much longer a wait for a condition is under CI.
 CI_FACTOR = 5 if os.environ.get('CI') else 1
@@ -49,6 +57,17 @@ def timeout(seconds):
     '''A deadline for waiting on a condition: ``seconds``, times
     :data:`CI_FACTOR`.'''
     return seconds * CI_FACTOR
+
+
+def formats_wanted():
+    '''What ``KIVY_TEST_AUDIO_FORMATS`` asks for: ``None`` when unset (the
+    gate formats), ``'all'``, or a set of extensions.'''
+    value = os.environ.get('KIVY_TEST_AUDIO_FORMATS', '').strip().lower()
+    if not value:
+        return None
+    if value == 'all':
+        return 'all'
+    return {ext.strip() for ext in value.split(',') if ext.strip()}
 
 
 def required_providers():

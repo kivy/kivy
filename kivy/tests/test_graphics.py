@@ -1018,6 +1018,25 @@ class FBOInstructionTestCase(GraphicUnitTest):
         data = fbo.pixels
         fbo.texture.save('results.png')
 
+    def test_fbo_zero_size_shape(self):
+        from kivy.graphics import (
+            Fbo, ClearColor, ClearBuffers, Color, Ellipse, RoundedRectangle)
+
+        empty = bytes(64 * 64 * 4)
+        for shape_cls in (Ellipse, RoundedRectangle):
+            fbo = Fbo(size=(64, 64))
+            with fbo:
+                ClearColor(0, 0, 0, 0)
+                ClearBuffers()
+                Color(1, 1, 1, 1)
+                shape = shape_cls(pos=(0, 0), size=(64, 64))
+            fbo.draw()
+            self.assertNotEqual(fbo.pixels, empty)
+
+            shape.size = (64, 0)
+            fbo.draw()
+            self.assertEqual(fbo.pixels, empty)
+
 
 class TransformationsTestCase(GraphicUnitTest):
 
@@ -1189,3 +1208,43 @@ class Test_glReadPixels_inplace(GraphicUnitTest):
             glReadPixels_inplace
         with pytest.raises(ValueError):
             glReadPixels_inplace(0, 0, 1, 1, GL_RGB565, GL_UNSIGNED_BYTE, bytearray(16))
+
+
+@requires_graphics
+class Test_glGetString(GraphicUnitTest):
+
+    def test_known_name(self):
+        from kivy.graphics.opengl import glGetString, GL_VERSION
+        assert glGetString(GL_VERSION)
+
+    def test_unknown_name(self):
+        # GL returns NULL for an unknown name. Converting it used to crash
+        # the process.
+        from kivy.graphics.opengl import glGetString, glGetError, GL_NO_ERROR
+        while glGetError() != GL_NO_ERROR:
+            pass
+        assert glGetString(0x1234) == b''
+        assert glGetError() != GL_NO_ERROR
+
+
+@requires_graphics
+@pytest.mark.parametrize('encoding', ['utf-8', 'utf-8-sig'])
+def test_shader_source_non_ascii(kivy_init, tmp_path, encoding):
+    from kivy.graphics.shader import Shader
+    path = tmp_path / 'shader.glsl'
+    # without a leading newline, so that a byte order mark comes right before
+    # the first section
+    path.write_text(
+        '---VERTEX\n'
+        '$HEADER$\n'
+        'void main(void) { gl_Position = vec4(vPosition, 0.0, 1.0); }\n'
+        '---FRAGMENT\n'
+        '$HEADER$\n'
+        '// Zürich 名古屋\n'
+        'void main(void) { gl_FragColor = vec4(1.0); }\n',
+        encoding=encoding)
+
+    shader = Shader()
+    shader.source = str(path)
+    assert shader.success
+    assert 'Zürich 名古屋' in shader.fs

@@ -32,6 +32,24 @@ MACOS__ANGLE__VERSION="chromium-6943_rev1"
 MACOS__ANGLE_URL="https://github.com/kivy/angle-builder/releases/download/${MACOS__ANGLE__VERSION}/angle-macos-universal.tar.gz"
 MACOS__ANGLE__FOLDER="angle-macos-universal"
 
+# Run the SDL library's external/download.sh, retrying if a git clone fails.
+download_externals() {
+  local attempt
+  for attempt in 1 2 3; do
+    if sh ./external/download.sh; then
+      return 0
+    fi
+    echo "Download attempt $attempt of 3 failed" >&2
+    if [ "$attempt" -lt 3 ]; then
+      # git does not clone into the directories left by the failed attempt
+      sed -n 's|^[[:space:]]*path = external/|external/|p' .gitmodules |
+        while read -r path; do rm -rf "./$path"; done
+      sleep 20
+    fi
+  done
+  return 1
+}
+
 # Clean the dependencies folder
 rm -rf kivy-dependencies
 
@@ -42,12 +60,12 @@ mkdir kivy-dependencies
 echo "Downloading dependencies..."
 mkdir kivy-dependencies/download
 pushd kivy-dependencies/download
-curl -L $MACOS__SDL3__URL -o "${MACOS__SDL3__FOLDER}.tar.gz"
-curl -L $MACOS__SDL3_IMAGE__URL -o "${MACOS__SDL3_IMAGE__FOLDER}.tar.gz"
-curl -L $MACOS__SDL3_MIXER__URL -o "${MACOS__SDL3_MIXER__FOLDER}.tar.gz"
-curl -L $MACOS__SDL3_TTF__URL -o "${MACOS__SDL3_TTF__FOLDER}.tar.gz"
-curl -L $MACOS__LIBPNG__URL -o "${MACOS__LIBPNG__FOLDER}.tar.gz"
-curl -L $MACOS__ANGLE_URL -o "${MACOS__ANGLE__FOLDER}.tar.gz"
+curl -fL --retry 5 $MACOS__SDL3__URL -o "${MACOS__SDL3__FOLDER}.tar.gz"
+curl -fL --retry 5 $MACOS__SDL3_IMAGE__URL -o "${MACOS__SDL3_IMAGE__FOLDER}.tar.gz"
+curl -fL --retry 5 $MACOS__SDL3_MIXER__URL -o "${MACOS__SDL3_MIXER__FOLDER}.tar.gz"
+curl -fL --retry 5 $MACOS__SDL3_TTF__URL -o "${MACOS__SDL3_TTF__FOLDER}.tar.gz"
+curl -fL --retry 5 $MACOS__LIBPNG__URL -o "${MACOS__LIBPNG__FOLDER}.tar.gz"
+curl -fL --retry 5 $MACOS__ANGLE_URL -o "${MACOS__ANGLE__FOLDER}.tar.gz"
 popd
 
 # Extract the dependencies into build folder
@@ -143,7 +161,7 @@ popd
 
 echo "-- Build SDL3_ttf (Universal)"
 pushd $MACOS__SDL3_TTF__FOLDER
-sh ./external/download.sh
+download_externals
 
 xcodebuild ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=10.15 \
         -project Xcode/SDL_ttf.xcodeproj -target SDL3_ttf -configuration Release \

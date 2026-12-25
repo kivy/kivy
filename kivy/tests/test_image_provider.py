@@ -864,9 +864,22 @@ class TestZipLazyLoading:
         assert b._data[2] is not None
 
     def test_zip_sequence_eager_corrupt_frame_keep_data_false(
-        self, tmp_path, kivy_window
+        self, tmp_path, kivy_window, monkeypatch
     ):
-        """Eager mode with corrupt frame and keep_data=False keeps pixels."""
+        """Eager mode with corrupt frame and keep_data=False keeps pixels.
+
+        The failed slot holds its own copy of the previous frame's
+        ImageData, so releasing frame 0's data after its upload must not
+        leave frame 1 without pixels.
+
+        The pixels are checked on the CPU side, as they are handed to each
+        texture upload. Comparing ``Texture.pixels`` read-backs was flaky on
+        the macOS Intel CI runner: there the GL read-back can leave its
+        buffer unwritten, so both sides held stale heap memory.
+        """
+        from types import SimpleNamespace
+
+        import kivy.core.image as core_image
         from kivy.core.image import ImageLoader
 
         test_image = Path(__file__).parent / "test_button.png"
@@ -879,10 +892,33 @@ class TestZipLazyLoading:
         img = ImageLoader.load(
             str(zip_path), nocache=True, keep_data=False, _lazy=False
         )
+        frame_pixels = img._data[0].data
+        assert frame_pixels
         assert img._data[1] is not img._data[0]
-        textures = img.textures
+
+        # Record what each frame's texture is uploaded from.
+        real_texture = core_image.Texture
+        uploads = []
+
+        def create_from_data(imagedata, mipmap=False):
+            uploads.append((imagedata, imagedata.data))
+            return real_texture.create_from_data(imagedata, mipmap=mipmap)
+
+        with monkeypatch.context() as m:
+            m.setattr(
+                core_image, "Texture",
+                SimpleNamespace(create_from_data=create_from_data)
+            )
+            textures = img.textures
+
         assert len(textures) == 3
-        assert textures[1].pixels == textures[0].pixels
+        assert all(t is not None for t in textures)
+        assert len(uploads) == 3
+        for idx, (imagedata, pixels) in enumerate(uploads):
+            assert imagedata is img._data[idx]
+            assert pixels == frame_pixels, f"frame {idx} uploaded no pixels"
+        # keep_data=False still releases each frame once it is uploaded
+        assert all(data.data is None for data in img._data)
 
     def test_zip_sequence_closes_without_frame_zero(
         self, multi_frame_zip_path, kivy_window
@@ -896,6 +932,257 @@ class TestZipLazyLoading:
         assert img.image.textures[1] is not None
         assert img.image.textures[2] is not None
         assert img.image.textures._zip is None
+
+
+class TestInlineFallback:
+    """Every loader tried on in-memory data must see the whole stream."""
+
+    @staticmethod
+    def _loaders():
+        from kivy.core.image import ImageData, ImageLoaderBase
+
+        class ReadAndFail(ImageLoaderBase):
+            _provider_name = 'read_and_fail'
+
+            @staticmethod
+            def extensions():
+                return ('kivyfake',)
+
+            @staticmethod
+            def can_load_memory():
+                return True
+
+            def load(self, rawdata):
+                rawdata.read()
+                raise ValueError('cannot decode')
+
+        class ReadAll(ReadAndFail):
+            _provider_name = 'read_all'
+
+            def load(self, rawdata):
+                data = rawdata.read()
+                return [ImageData(len(data), 1, 'rgba', data * 4)]
+
+        return [ReadAndFail, ReadAll]
+
+    @pytest.mark.parametrize('prefix', [b'', b'xx'])
+    def test_next_loader_reads_from_start(self, monkeypatch, prefix):
+        from io import BytesIO
+
+        from kivy.core.image import ImageLoader
+
+        monkeypatch.setattr(
+            ImageLoader, 'loaders', self._loaders())
+        stream = BytesIO(prefix + b'abcd')
+        stream.seek(len(prefix))
+        image = ImageLoader._load_single(
+            '__inline__', 'kivyfake', rawdata=stream, inline=True,
+            require_memory=True)
+        assert image is not None
+        assert image.width == 4
+
+
+class TestTextureCacheKey:
+    """Texture cache keys must distinguish explicit provider and render_size."""
+
+    @staticmethod
+    def _make_fake_loaders():
+        from kivy.core.image import ImageData, ImageLoaderBase
+
+        class FakeSizedLoaderA(ImageLoaderBase):
+            _provider_name = 'fake_sized_a'
+
+            @staticmethod
+            def extensions():
+                return ('kivysvg',)
+
+            def __init__(self, filename, **kwargs):
+                self._render_size = kwargs.pop('render_size', 512)
+                super().__init__(filename, **kwargs)
+
+            def load(self, filename):
+                s = int(self._render_size)
+                return [ImageData(s, s, 'rgba', b'\xff\x00\x00\xff' * (s * s))]
+
+        class FakeSizedLoaderB(FakeSizedLoaderA):
+            _provider_name = 'fake_sized_b'
+
+            def load(self, filename):
+                s = int(self._render_size)
+                return [ImageData(s, s, 'rgba', b'\x00\xff\x00\xff' * (s * s))]
+
+        return [FakeSizedLoaderA, FakeSizedLoaderB]
+
+    @pytest.fixture
+    def fake_svg_file(self, tmp_path, monkeypatch):
+        from kivy.cache import Cache
+        from kivy.core.image import ImageLoader
+
+        loaders = self._make_fake_loaders()
+        monkeypatch.setattr(ImageLoader, 'loaders', loaders)
+        monkeypatch.setattr(
+            ImageLoader,
+            'loaders_by_name',
+            {ldr._provider_name: ldr for ldr in loaders},
+        )
+        p = tmp_path / 'icon.kivysvg'
+        p.write_text('dummy')
+        yield str(p)
+        Cache.remove('kv.image')
+        Cache.remove('kv.texture')
+
+    def test_plain_then_sized_uri_returns_distinct_textures(
+            self, fake_svg_file, kivy_window):
+        from kivy.core.image import Image as CoreImage
+
+        plain = CoreImage(fake_svg_file)
+        sized = CoreImage(
+            f'@image_provider:fake_sized_a[size=1024]({fake_svg_file})'
+        )
+        assert plain.texture.size == (512, 512)
+        assert sized.texture.size == (1024, 1024)
+
+    def test_sized_uri_then_plain_returns_distinct_textures(
+            self, fake_svg_file, kivy_window):
+        from kivy.core.image import Image as CoreImage
+
+        sized = CoreImage(
+            f'@image_provider:fake_sized_a[size=1024]({fake_svg_file})'
+        )
+        plain = CoreImage(fake_svg_file)
+        assert sized.texture.size == (1024, 1024)
+        assert plain.texture.size == (512, 512)
+
+    def test_two_plain_loads_share_cached_texture_and_key(
+            self, fake_svg_file, kivy_window):
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage
+
+        first = CoreImage(fake_svg_file)
+        second = CoreImage(fake_svg_file)
+        assert first.texture is second.texture
+        assert Cache.get('kv.texture', f'{fake_svg_file}|0|0') is first.texture
+        assert first.image._data[0].source == f'False|{fake_svg_file}|0|0'
+
+    def test_explicit_provider_parameter_and_uri_do_not_collide(
+            self, fake_svg_file, kivy_window):
+        from kivy.core.image import Image as CoreImage
+
+        img_a = CoreImage(fake_svg_file, image_provider='fake_sized_a')
+        img_b = CoreImage(fake_svg_file, image_provider='fake_sized_b')
+        uri_b = CoreImage(f'@image_provider:fake_sized_b({fake_svg_file})')
+        assert img_a.texture is not img_b.texture
+        assert img_a.texture is not uri_b.texture
+
+    def test_remove_from_cache_clears_uri_entries_only(
+            self, fake_svg_file, kivy_window):
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage
+
+        plain = CoreImage(fake_svg_file)
+        uri_str = f'@image_provider:fake_sized_a[size=1024]({fake_svg_file})'
+        sized = CoreImage(uri_str)
+        sized_tex = sized.texture
+        plain_tex = plain.texture
+        assert sized_tex is not plain_tex
+
+        sized.remove_from_cache()
+        assert Cache.get('kv.image', f'{uri_str}|0|0') is None
+        assert Cache.get(
+            'kv.texture',
+            f'{fake_svg_file}|0|0|provider=fake_sized_a|size=1024',
+        ) is None
+        assert Cache.get('kv.texture', f'{fake_svg_file}|0|0') is plain_tex
+
+        reloaded = CoreImage(uri_str)
+        assert reloaded.texture is not sized_tex
+        assert reloaded.texture.size == (1024, 1024)
+
+    def test_remove_from_cache_when_texture_already_cached_with_provider(
+            self, fake_svg_file, kivy_window):
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage, ImageLoader
+
+        loader = ImageLoader.load(
+            fake_svg_file, image_provider='fake_sized_a'
+        )
+        assert loader.texture is not None
+        img = CoreImage(fake_svg_file, image_provider='fake_sized_a')
+        assert img._image is None
+
+        img.remove_from_cache()
+        assert Cache.get(
+            'kv.image', f'{fake_svg_file}|0|0|provider=fake_sized_a'
+        ) is None
+        assert Cache.get(
+            'kv.texture', f'{fake_svg_file}|0|0|provider=fake_sized_a'
+        ) is None
+
+    def test_remove_from_cache_on_copied_image_with_provider(
+            self, fake_svg_file, kivy_window):
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage
+
+        a = CoreImage(fake_svg_file, image_provider='fake_sized_a')
+        assert a.texture is not None
+        b = CoreImage(a)
+
+        b.remove_from_cache()
+        assert Cache.get(
+            'kv.image', f'{fake_svg_file}|0|0|provider=fake_sized_a'
+        ) is None
+        assert Cache.get(
+            'kv.texture', f'{fake_svg_file}|0|0|provider=fake_sized_a'
+        ) is None
+
+    def test_remove_from_cache_after_replacing_image(
+            self, fake_svg_file, tmp_path, kivy_window):
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage, ImageLoader
+
+        other_file = str(tmp_path / 'other.kivysvg')
+        (tmp_path / 'other.kivysvg').write_text('dummy2')
+
+        other = CoreImage(other_file)
+        assert other.texture is not None
+        img = CoreImage(fake_svg_file)
+        assert img.texture is not None
+
+        img.image = ImageLoader.load(other_file)
+        img.remove_from_cache()
+        assert Cache.get('kv.image', f'{other_file}|0|0') is None
+        assert Cache.get('kv.texture', f'{other_file}|0|0') is None
+        assert Cache.get('kv.image', f'{fake_svg_file}|0|0') is not None
+        assert Cache.get('kv.texture', f'{fake_svg_file}|0|0') is not None
+
+    def test_remove_from_cache_after_filename_change_to_cached_texture(
+            self, fake_svg_file, tmp_path, kivy_window):
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage, ImageLoader
+
+        other_file = str(tmp_path / 'other.kivysvg')
+        (tmp_path / 'other.kivysvg').write_text('dummy2')
+
+        # fills kv.texture only, so CoreImage reuses the texture directly
+        other_tex = ImageLoader.load(other_file).texture
+        img = CoreImage(fake_svg_file)
+        first_tex = img.texture
+        img.filename = other_file
+        assert img.texture is other_tex
+
+        img.remove_from_cache()
+        assert Cache.get('kv.texture', f'{other_file}|0|0') is None
+        assert Cache.get('kv.texture', f'{fake_svg_file}|0|0') is first_tex
+
+    def test_size_is_set_when_texture_already_cached(
+            self, fake_svg_file, kivy_window):
+        from kivy.core.image import Image as CoreImage, ImageLoader
+
+        texture = ImageLoader.load(fake_svg_file).texture
+        img = CoreImage(fake_svg_file)
+        assert img.texture is texture
+        assert tuple(img.size) == (512, 512)
+        assert (img.width, img.height) == (512, 512)
 
 
 if __name__ == '__main__':

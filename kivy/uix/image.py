@@ -2,7 +2,7 @@
 Image
 =====
 
-The :class:`Image` widget is used to display an image::
+The :class:`Image` widget is used to display an image.
 
 Example in python::
 
@@ -44,7 +44,7 @@ options include:
 - ``"fill"``: stretches to fill widget, may cause distortion.
 - ``"contain"``: maintains aspect ratio and resizes to fit inside widget.
 - ``"cover"``: maintains aspect ratio and stretches to fill widget, may clip
-image.
+  image.
 
 For more details, refer to the :attr:`~kivy.uix.image.Image.fit_mode`.
 
@@ -102,6 +102,16 @@ the ``@image_provider:`` URI with a ``size`` parameter::
 
 This is useful when you know the maximum display size and want to avoid
 rasterizing at the full 512-pixel default for small icons.
+
+Whatever the requested size, the texture is capped at ``[svg] max_size``
+(``4096`` pixels on the longest side by default), so an SVG with very large
+declared dimensions cannot allocate an unbounded buffer. The default is within
+the texture size limit of most GPUs; lower ``max_size`` for devices with a
+smaller limit. The cap bounds the texture, not the widget: with the default
+``fit_mode`` of ``"scale-down"`` the image is shown at the capped size rather
+than enlarged again. Set ``[svg] max_size`` to ``0`` to disable the cap.
+:class:`~kivy.uix.svg.SvgWidget` rasterizes through its own path and is not
+affected by this setting.
 
 '''
 __all__ = ('Image', 'AsyncImage')

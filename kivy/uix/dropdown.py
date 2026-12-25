@@ -39,7 +39,7 @@ dropdown. ::
         # for each button, attach a callback that will call the select() method
         # on the dropdown. We'll pass the text of the button as the data of the
         # selection.
-        btn.bind(on_release=lambda btn: dropdown.select(btn.text))
+        btn.bind(on_release=lambda btn, touch: dropdown.select(btn.text))
 
         # then add the button inside the dropdown
         dropdown.add_widget(btn)
@@ -229,7 +229,7 @@ class DropDown(ScrollView):
         if value is not None:
             self.container.bind(minimum_size=self._reposition)
 
-    def open(self, widget):
+    def open(self, widget, *largs):
         '''Open the dropdown list and attach it to a specific widget.
         Depending on the position of the widget within the window and
         the height of the dropdown, the dropdown might be above or below
