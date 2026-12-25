@@ -69,6 +69,9 @@ effect. To initialize focus, you can use the 'on_parent' event::
 
 If you are using a :class:`~kivy.uix.popup`, you can use the 'on_open' event.
 
+For an overview of behaviors, please refer to the :mod:`~kivy.uix.behaviors`
+documentation.
+
 .. _focus-moving:
 
 Moving focus from an event handler
@@ -110,9 +113,6 @@ using the :class:`~kivy.clock.Clock`::
 This takes the focus from the widget the user just selected. If that widget
 moves the focus in the same way, the two can keep taking it from each other, so
 check in the callback whether the focus still has to move.
-
-For an overview of behaviors, please refer to the :mod:`~kivy.uix.behaviors`
-documentation.
 
 .. warning::
 
