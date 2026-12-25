@@ -610,6 +610,24 @@ def _is_ignored_zip_entry(zfilename):
     return not name or name.startswith('.')
 
 
+def _is_animated_webp(source):
+    # `source` is a filename or a seekable stream, whose position is kept.
+    # The animation flag is in the VP8X chunk, always the first one:
+    # https://developers.google.com/speed/webp/docs/riff_container
+    if hasattr(source, 'read'):
+        start = source.tell()
+        header = source.read(21)
+        source.seek(start)
+    else:
+        try:
+            with open(source, 'rb') as f:
+                header = f.read(21)
+        except OSError:
+            return False
+    return (len(header) == 21 and header[:4] == b'RIFF' and
+            header[8:16] == b'WEBPVP8X' and bool(header[20] & 0x02))
+
+
 def _copy_imagedata(src):
     w, h, data, rowlength = src.mipmaps[0]
     copy = ImageData(
@@ -899,7 +917,14 @@ class ImageLoader(object):
 
         def fallback_load():
             """Load using default priority order."""
-            for loader in ImageLoader.loaders:
+            loaders = ImageLoader.loaders
+            # SDL3 and ImageIO only return the first frame of an animated
+            # webp, so let Pillow, if available, try it before them.
+            if ext == 'webp' and (not inline or start is not None):
+                if _is_animated_webp(rawdata if inline else filename):
+                    loaders = sorted(
+                        loaders, key=lambda x: x._provider_name != 'pil')
+            for loader in loaders:
                 if not check_compatibility(loader, ext):
                     continue
                 result = try_load(loader, filename)
