@@ -167,8 +167,9 @@ class MouseMotionEvent(MotionEvent):
     def clear_graphics(self, win):
         de = self.ud.pop('_drawelement', None)
         if de is not None:
-            win.canvas.after.remove(de[0])
-            win.canvas.after.remove(de[1])
+            for instr in de:
+                if instr in win.canvas.after.children:
+                    win.canvas.after.remove(instr)
 
 
 class MouseMotionEventProvider(MotionEventProvider):
@@ -184,6 +185,7 @@ class MouseMotionEventProvider(MotionEventProvider):
         self.hover_event = None
         self._disable_hover = False
         self._running = False
+        self._prev_system_size = None
         # split arguments
         args = args.split(',')
         for arg in args:
@@ -227,6 +229,7 @@ class MouseMotionEventProvider(MotionEventProvider):
         '''Start the mouse provider'''
         if not EventLoop.window:
             return
+        self._prev_system_size = tuple(EventLoop.window.system_size)
         fbind = EventLoop.window.fbind
         fbind('on_mouse_down', self.on_mouse_press)
         fbind('on_mouse_move', self.on_mouse_motion)
@@ -415,7 +418,25 @@ class MouseMotionEventProvider(MotionEventProvider):
                 touch.update_graphics(win, True)
 
     def _clear_touches_on_resize(self, win, *args):
-        self.on_mouse_release(win, 0, 0, 'all', [])
+        new_size = tuple(win.system_size)
+        prev_size = self._prev_system_size
+        self._prev_system_size = new_size
+        new_w, new_h = new_size
+        scale_x = prev_size[0] / new_w if prev_size and new_w else 1.0
+        scale_y = prev_size[1] / new_h if prev_size and new_h else 1.0
+
+        for touch in list(self.touches.values()):
+            if 'multitouch_sim' in touch.profile and touch.multitouch_sim:
+                # Preserve pre-resize pixel position so widgets like
+                # ScrollView do not treat the resize as finger movement.
+                touch.sx *= scale_x
+                touch.sy *= scale_y
+                self.remove_touch(win, touch)
+                for key, drag_touch in list(self.current_drag.items()):
+                    if drag_touch is touch:
+                        del self.current_drag[key]
+            else:
+                touch.update_graphics(win)
 
     def update_touch_graphics(self, win, *args):
         for touch in self.touches.values():
