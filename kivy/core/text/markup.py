@@ -172,6 +172,7 @@ class MarkupLabel(MarkupLabelBase):
         find_base_dir = Label.find_base_direction
         base_dir = options['base_direction']
         self._resolved_base_dir = None
+        in_word = False  # whether the text so far ends within a word
         for item in self.markup:
             if item == '[b]':
                 spush('bold')
@@ -287,12 +288,16 @@ class MarkupLabel(MarkupLabelBase):
                 opts = copy(options)
                 extents = self.get_cached_extents()
                 opts['space_width'] = extents(' ')[0]
+                if in_word and uw_temp is not None:
+                    h += self._wrap_open_word(
+                        item, lines, uw_temp - xpad, extents)
                 w, h, clipped = layout_text(
                     item, lines, (w, h), (uw_temp, uhh),
                     opts, extents,
                     append_down=True,
                     complete=False
                 )
+                in_word = item[-1] not in ' \n'
 
         if len(lines):  # remove any trailing spaces from the last line
             old_opts = self.options
@@ -451,6 +456,74 @@ class MarkupLabel(MarkupLabelBase):
         if h < 1:
             h = 1
         return int(w), int(h)
+
+    def _wrap_open_word(self, text, lines, width, get_extents):
+        ''' Moves the last word in `lines` to a new line if it goes on in
+        `text` and doesn't fit in its line as a whole.
+
+        :func:`layout_text` gets the parts of a word that have different
+        options one by one. When a part doesn't fit in the line, it can only
+        wrap that part, which would break the line in the middle of the word.
+
+        :params:
+
+            `text`: str, the text that will be appended to `lines`.
+            `lines`: list of `LayoutLine` instances describing the text so far.
+            `width`: int, the constrained width, not including padding.
+            `get_extents`: callable, returns the size of a part of `text`.
+
+        :returns:
+            int, by how much the height of the text in lines changed.
+        '''
+        line = lines[-1]
+        word_w = get_extents(re.split('[ \n]', text, maxsplit=1)[0])[0]
+        if line.w + word_w <= width:
+            return 0
+
+        # look for the last space in the line, the word starts after it
+        words = line.words
+        for i in range(len(words) - 1, -1, -1):
+            start = words[i].text.rfind(' ') + 1
+            if start:
+                break
+        else:
+            return 0
+
+        def cut(word, text):
+            old_opts = self.options
+            self.options = word.options
+            lw = self.get_extents(text)[0]
+            self.options = old_opts
+            return LayoutWord(word.options, lw, word.lh, text)
+
+        def get_height(words):
+            return max(int(w.lh * w.options['line_height']) for w in words)
+
+        moved = words[i + 1:]
+        if start < len(words[i].text):
+            moved.insert(0, cut(words[i], words[i].text[start:]))
+        moved_w = sum(word.lw for word in moved)
+        # a word that is too long for any line is split anyway
+        if moved_w + word_w > width:
+            return 0
+
+        old_h = line.h
+        # a newline with a larger font can make the line higher than its words
+        if old_h == get_height(words):
+            line.h = get_height(words[:i + 1])
+        words[i:] = [cut(words[i], words[i].text[:start])]
+        if self.options['strip'] or self.options['strip_reflow']:
+            while words and words[-1].text.endswith(' '):
+                word = words.pop()
+                stripped = word.text.rstrip(' ')
+                if stripped:
+                    words.append(cut(word, stripped))
+        line.w = sum(word.lw for word in words)
+
+        new_line = LayoutLine(
+            w=moved_w, h=get_height(moved), line_wrap=1, words=moved)
+        lines.append(new_line)
+        return line.h + new_line.h - old_h
 
     def render_lines(self, lines, options, render_text, y, size):
         padding_left = options['padding'][0]
