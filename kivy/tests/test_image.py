@@ -178,6 +178,7 @@ class AnimatedWebpTestCase(unittest.TestCase):
     COLORS = [(255, 0, 0), (0, 255, 0), (0, 0, 255)]
 
     def setUp(self):
+        from unittest.mock import patch
         from kivy.core.image import ImageLoader
         from kivy.core.image.img_pil import ImageLoaderPIL
 
@@ -193,68 +194,50 @@ class AnimatedWebpTestCase(unittest.TestCase):
                 return super().load(filename)[:1]
 
         self.first_frame_loader = FirstFrameLoader
-        self.pil_loader = ImageLoaderPIL
-        self._set_loaders(FirstFrameLoader, ImageLoaderPIL)
+        patcher = patch.object(
+            ImageLoader, 'loaders', [FirstFrameLoader, ImageLoaderPIL])
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
-    def _set_loaders(self, *loaders):
-        from unittest.mock import patch
-        from kivy.core.image import ImageLoader
-
-        by_name = {x._provider_name: x for x in loaders}
-        for name, value in (
-                ('loaders', list(loaders)), ('loaders_by_name', by_name)):
-            patcher = patch.object(ImageLoader, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
-    def _webp(self, colors):
+    def _load(self, colors, **kwargs):
+        """Load a webp with one frame per color from a file and from memory."""
         from PIL import Image as PILImage
+        from kivy.core.image import ImageLoader
 
         frames = [PILImage.new('RGB', (4, 4), c) for c in colors]
         bio = io.BytesIO()
         frames[0].save(
             bio, format='webp', lossless=True, save_all=True,
             append_images=frames[1:], duration=100)
-        bio.seek(0)
-        return bio
-
-    def _load_file(self, bio, **kwargs):
-        from kivy.core.image import ImageLoader
-
         with tempfile.TemporaryDirectory() as path:
             filename = os.path.join(path, 'image.webp')
             with open(filename, 'wb') as f:
-                f.write(bio.read())
-            return ImageLoader.load(filename, keep_data=True, **kwargs)
-
-    def _load_memory(self, bio):
-        from kivy.core.image import ImageLoader
-
-        return ImageLoader._load_single(
+                f.write(bio.getvalue())
+            from_file = ImageLoader.load(filename, keep_data=True, **kwargs)
+        bio.seek(0)
+        from_memory = ImageLoader._load_single(
             'image.webp', 'webp', rawdata=bio, inline=True,
-            require_memory=True, keep_data=True)
+            require_memory=True, keep_data=True, **kwargs)
+        return from_file, from_memory
 
-    def test_animated_webp_loads_all_frames(self):
-        for load in (self._load_file, self._load_memory):
-            with self.subTest(load.__name__):
-                image = load(self._webp(self.COLORS))
-                self.assertEqual(
-                    [tuple(x.data[:3]) for x in image._data], self.COLORS)
+    def test_warning_when_only_first_frame_loads(self):
+        with self.assertLogs('kivy', 'WARNING') as logs:
+            images = self._load(self.COLORS)
+        for image in images:
+            self.assertIsInstance(image, self.first_frame_loader)
+        self.assertEqual(len(logs.output), 2)
+        for message in logs.output:
+            self.assertIn("image_provider='pil'", message)
 
-    def test_static_webp_keeps_loader_order(self):
-        for load in (self._load_file, self._load_memory):
-            with self.subTest(load.__name__):
-                image = load(self._webp(self.COLORS[:1]))
-                self.assertIsInstance(image, self.first_frame_loader)
+    def test_no_warning_with_pil(self):
+        with self.assertNoLogs('kivy', 'WARNING'):
+            images = self._load(self.COLORS, image_provider='pil')
+        for image in images:
+            self.assertEqual(
+                [tuple(x.data[:3]) for x in image._data], self.COLORS)
 
-    def test_animated_webp_with_requested_provider(self):
-        image = self._load_file(
-            self._webp(self.COLORS), image_provider='firstframe')
-        self.assertIsInstance(image, self.first_frame_loader)
-
-    def test_animated_webp_without_pil(self):
-        self._set_loaders(self.first_frame_loader)
-        for load in (self._load_file, self._load_memory):
-            with self.subTest(load.__name__):
-                image = load(self._webp(self.COLORS))
-                self.assertEqual(len(image._data), 1)
+    def test_no_warning_for_static_webp(self):
+        with self.assertNoLogs('kivy', 'WARNING'):
+            images = self._load(self.COLORS[:1])
+        for image in images:
+            self.assertIsInstance(image, self.first_frame_loader)
