@@ -167,9 +167,11 @@ class ParserRuleProperty(object):
     def precompile(self):
         name = self.name
         value = self.value
+        # the newlines give the compiled code the right line number
+        padded_value = '\n' * self.line + value
 
         # first, remove all the string from the value
-        tmp = sub(lang_str, '', self.value)
+        value_without_strings = sub(lang_str, '', value)
 
         # detecting how to handle the value according to the key name
         mode = self.mode
@@ -178,38 +180,39 @@ class ParserRuleProperty(object):
         if mode == 'eval':
             # if we don't detect any string/key in it, we can eval and give the
             # result
-            if re.search(lang_key, tmp) is None:
-                value = '\n' * self.line + value
+            if re.search(lang_key, value_without_strings) is None:
                 self.co_value = eval(
-                    compile(value, self.ctx.filename or '<string>', 'eval')
+                    compile(
+                        padded_value, self.ctx.filename or '<string>', 'eval'
+                    )
                 )
                 return
 
         # ok, we can compile.
-        value = '\n' * self.line + value
-        self.co_value = compile(value, self.ctx.filename or '<string>', mode)
+        self.co_value = compile(
+            padded_value, self.ctx.filename or '<string>', mode
+        )
 
         # for exec mode, we don't need to watch any keys.
         if mode == 'exec':
             return
 
         # now, detect obj.prop
-        # find all the fstrings in the value, without the padding added above
-        fstrings = lang_fstr.findall(self.value)
+        # find all the fstrings in the  value
+        fstrings = lang_fstr.findall(value)
         wk = set()
         for s in fstrings:
             expression = ast.parse(s)
             wk |= set(self.get_names_from_expression(expression.body[0].value))
 
-        # tmp is the value with all the strings removed
-        idx = tmp.find('#')
+        idx = value_without_strings.find('#')
         if idx != -1:
-            tmp = tmp[:idx]
+            value_without_strings = value_without_strings[:idx]
         # detect key.value inside value, and split them
-        wk |= set(findall(lang_keyvalue, tmp))
+        wk |= set(findall(lang_keyvalue, value_without_strings))
         if wk:
             self.watched_keys = [x.split('.') for x in wk]
-        if findall(lang_tr, tmp):
+        if findall(lang_tr, value_without_strings):
             if self.watched_keys:
                 self.watched_keys += [['_']]
             else:
