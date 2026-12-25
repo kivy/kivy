@@ -2222,15 +2222,10 @@ class TextInput(FocusBehavior, Widget):
             cursor = None
         else:
             cursor = self.cursor_index()
-            _lines, self._lines_flags = self._split_smart(text)
-        _lines_labels = []
-        _line_rects = []
-        _create_label = self._create_line_label
-
-        for x in _lines:
-            lbl = _create_label(x)
-            _lines_labels.append(lbl)
-            _line_rects.append(Rectangle(size=lbl.size))
+            _lines, _lines_flags = self._split_smart(text)
+            self._lines_flags = _lines_flags
+        _lines_labels = self._create_lines_labels(_lines, _lines_flags)
+        _line_rects = [Rectangle(size=lbl.size) for lbl in _lines_labels]
 
         if mode == 'all':
             self._lines_labels = _lines_labels
@@ -2712,6 +2707,10 @@ class TextInput(FocusBehavior, Widget):
             }
             self._label_cached = Label(**kw)
         return self._line_options
+
+    def _create_lines_labels(self, lines, lines_flags):
+        # Create the labels of some consecutive lines
+        return [self._create_line_label(line) for line in lines]
 
     def _create_line_label(self, text, hint=False):
         # Create a label from a text, using line options

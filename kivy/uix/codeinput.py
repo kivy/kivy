@@ -37,12 +37,14 @@ To create a CodeInput with highlighting for `Cython`::
 
 __all__ = ('CodeInput', )
 
-from pygments import highlight
+from itertools import accumulate
+
+from pygments import format as format_tokens
 from pygments import lexers
 from pygments import styles
 from pygments.formatters import BBCodeFormatter
 
-from kivy.uix.textinput import TextInput
+from kivy.uix.textinput import TextInput, FL_IS_LINEBREAK
 from kivy.core.text.markup import MarkupLabel as Label
 from kivy.cache import Cache
 from kivy.properties import ObjectProperty, OptionProperty
@@ -122,14 +124,58 @@ class CodeInput(CodeNavigationBehavior, TextInput):
         self.formatter = BBCodeFormatter(style=self.style)
         self._trigger_update_graphics()
 
-    def _create_line_label(self, text, hint=False):
+    def _create_lines_labels(self, lines, lines_flags):
+        # A wrapped line is shown in several rows. Highlight them together, or
+        # the rows after the first one lose the start of a string or comment.
+        if self.password:
+            return super(CodeInput, self)._create_lines_labels(
+                lines, lines_flags)
+        labels = []
+        start = 0
+        while start < len(lines):
+            end = start + 1
+            while end < len(lines) and not lines_flags[end] & FL_IS_LINEBREAK:
+                end += 1
+            rows = lines[start:end]
+            labels.extend(
+                self._create_line_label(row, bbcode=bbcode)
+                for row, bbcode in zip(rows, self._get_rows_bbcode(rows)))
+            start = end
+        return labels
+
+    def _refresh_text(self, text, *largs):
+        super(CodeInput, self)._refresh_text(text, *largs)
+        if len(largs) > 1:
+            # the first new row can belong to a line that starts above it
+            self._refresh_wrapped_line(largs[1])
+
+    def _set_line_text(self, line_num, text):
+        super(CodeInput, self)._set_line_text(line_num, text)
+        self._refresh_wrapped_line(line_num)
+
+    def _refresh_wrapped_line(self, row):
+        # highlight all the rows of the line that the row is a part of
+        flags = self._lines_flags
+        start, end = row, row + 1
+        while start > 0 and not flags[start] & FL_IS_LINEBREAK:
+            start -= 1
+        while end < len(flags) and not flags[end] & FL_IS_LINEBREAK:
+            end += 1
+        if end - start > 1:
+            self._lines_labels[start:end] = self._create_lines_labels(
+                self._lines[start:end], flags[start:end])
+
+    def _create_line_label(self, text, hint=False, bbcode=None):
         # Create a label from a text, using line options
-        ntext = text.replace(u'\n', u'').replace(u'\t', u' ' * self.tab_width)
-        if self.password and not hint:  # Don't replace hint_text with *
-            ntext = u'*' * len(ntext)
-        ntext = self._get_bbcode(ntext)
+        ntext = bbcode
+        if ntext is None:
+            ntext = self._expand_tabs(text.replace(u'\n', u''))
+            if self.password and not hint:  # Don't replace hint_text with *
+                ntext = u'*' * len(ntext)
+            ntext = self._get_bbcode(ntext)
         kw = self._get_line_options()
-        cid = u'{}\0{}\0{}'.format(text, self.password, kw)
+        # the same text can be highlighted in more than one way
+        cid = u'{}\0{}\0{}'.format(text, ntext, kw)
         texture = Cache_get('textinput.label', cid)
 
         if texture is None:
@@ -169,24 +215,57 @@ class CodeInput(CodeNavigationBehavior, TextInput):
         Cache_append('textinput.width', cid, width)
         return width
 
+    def _expand_tabs(self, text):
+        return text.replace(u'\t', u' ' * self.tab_width)
+
+    def _get_tokens(self, ntext):
+        # replace brackets with special chars that aren't highlighted
+        # by pygment. can't use &bl; ... cause & is highlighted
+        ntext = ntext.replace(u'[', u'\x01').replace(u']', u'\x02')
+        return self.lexer.get_tokens(ntext)
+
     def _get_bbcode(self, ntext):
         # get bbcoded text for python
-        try:
-            ntext[0]
-            # replace brackets with special chars that aren't highlighted
-            # by pygment. can't use &bl; ... cause & is highlighted
-            ntext = ntext.replace(u'[', u'\x01').replace(u']', u'\x02')
-            ntext = highlight(ntext, self.lexer, self.formatter)
-            ntext = ntext.replace(u'\x01', u'&bl;').replace(u'\x02', u'&br;')
-            # replace special chars with &bl; and &br;
-            ntext = ''.join((u'[color=', str(self.text_color), u']',
-                             ntext, u'[/color]'))
-            ntext = ntext.replace(u'\n', u'')
-            # remove possible extra highlight options
-            ntext = ntext.replace(u'[u]', '').replace(u'[/u]', '')
-            return ntext
-        except IndexError:
+        if not ntext:
             return ''
+        return self._format_tokens(self._get_tokens(ntext))
+
+    def _get_rows_bbcode(self, rows):
+        # get the bbcoded text of each row of a line
+        rows = [self._expand_tabs(row) for row in rows]
+        if len(rows) == 1:
+            return [self._get_bbcode(rows[0])]
+
+        tokens = list(self._get_tokens(''.join(rows)))
+        ends = list(accumulate(len(row) for row in rows))
+        if len(''.join(value for _, value in tokens).rstrip('\n')) != ends[-1]:
+            # the lexer changed the text, so there's no telling where a row
+            # ends
+            return [self._get_bbcode(row) for row in rows]
+
+        rows_tokens = [[] for _ in rows]
+        row = pos = 0
+        for token_type, value in tokens:
+            # a token that doesn't fit in the row goes on in the next one
+            while value and row < len(rows):
+                part = value[:ends[row] - pos]
+                rows_tokens[row].append((token_type, part))
+                value = value[len(part):]
+                pos += len(part)
+                if pos == ends[row]:
+                    row += 1
+        return [self._format_tokens(row_tokens) for row_tokens in rows_tokens]
+
+    def _format_tokens(self, tokens):
+        ntext = format_tokens(tokens, self.formatter)
+        ntext = ntext.replace(u'\x01', u'&bl;').replace(u'\x02', u'&br;')
+        # replace special chars with &bl; and &br;
+        ntext = ''.join((u'[color=', str(self.text_color), u']',
+                         ntext, u'[/color]'))
+        ntext = ntext.replace(u'\n', u'')
+        # remove possible extra highlight options
+        ntext = ntext.replace(u'[u]', '').replace(u'[/u]', '')
+        return ntext
 
     # overridden to prevent cursor position off screen
     def _cursor_offset(self):
