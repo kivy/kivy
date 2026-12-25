@@ -194,15 +194,14 @@ class ParserRuleProperty(object):
             return
 
         # now, detect obj.prop
-        # find all the fstrings in the  value
-        fstrings = lang_fstr.findall(value)
+        # find all the fstrings in the value, without the padding added above
+        fstrings = lang_fstr.findall(self.value)
         wk = set()
         for s in fstrings:
             expression = ast.parse(s)
             wk |= set(self.get_names_from_expression(expression.body[0].value))
 
-        # first, remove all the string from the value
-        tmp = sub(lang_str, '', value)
+        # tmp is the value with all the strings removed
         idx = tmp.find('#')
         if idx != -1:
             tmp = tmp[:idx]
