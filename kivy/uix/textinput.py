@@ -551,6 +551,12 @@ class TextInput(FocusBehavior, Widget):
         self._long_touch_ev = None
         self._do_blink_cursor_ev = Clock.create_trigger(
             self._do_blink_cursor, .5, interval=True)
+        self._trigger_cursor_reset = Clock.create_trigger(
+            self._reset_cursor_blink)
+        self._trigger_show_handles = Clock.create_trigger(
+            self._show_handles, .05)
+        self._trigger_update_cutbuffer = Clock.create_trigger(
+            self._update_cutbuffer)
         self._refresh_line_options_ev = None
         self._scroll_distance_x = 0
         self._scroll_distance_y = 0
@@ -596,15 +602,6 @@ class TextInput(FocusBehavior, Widget):
         fbind('base_direction', refresh_line_options)
         fbind('text_language', refresh_line_options)
 
-        def handle_readonly(instance, value):
-            if value and (not _is_desktop or not self.allow_copy):
-                self.is_focusable = False
-            if (not (value or self.disabled) or _is_desktop and
-                    self._keyboard_mode == 'system'):
-                self._editable = True
-            else:
-                self._editable = False
-
         fbind('padding', update_text_options)
         fbind('tab_width', update_text_options)
         fbind('font_size', update_text_options)
@@ -615,18 +612,11 @@ class TextInput(FocusBehavior, Widget):
 
         fbind('pos', trigger_update_graphics)
         fbind('halign', trigger_update_graphics)
-        fbind('readonly', handle_readonly)
+        fbind('readonly', self._handle_readonly)
         fbind('focus', self._on_textinput_focused)
-        handle_readonly(self, self.readonly)
 
         handles = self._trigger_position_handles = Clock.create_trigger(
             self._position_handles)
-        self._trigger_show_handles = Clock.create_trigger(
-            self._show_handles, .05)
-        self._trigger_cursor_reset = Clock.create_trigger(
-            self._reset_cursor_blink)
-        self._trigger_update_cutbuffer = Clock.create_trigger(
-            self._update_cutbuffer)
         refresh_line_options()
         self._trigger_refresh_text()
 
@@ -638,6 +628,24 @@ class TextInput(FocusBehavior, Widget):
 
         if platform == 'linux':
             self._ensure_clipboard()
+
+        if self.focus and self._editable:
+            # focus was set by a keyword argument or a kv rule before the
+            # binding above, so the cursor doesn't blink yet
+            self._trigger_cursor_reset()
+
+    def _init_focusable(self):
+        self._handle_readonly(self, self.readonly)
+        super()._init_focusable()
+
+    def _handle_readonly(self, instance, value):
+        if value and (not _is_desktop or not self.allow_copy):
+            self.is_focusable = False
+        if (not (value or self.disabled) or _is_desktop and
+                self._keyboard_mode == 'system'):
+            self._editable = True
+        else:
+            self._editable = False
 
     def on_text_validate(self):
         pass
@@ -2153,7 +2161,8 @@ class TextInput(FocusBehavior, Widget):
     def _reset_cursor_blink(self, *args):
         self._do_blink_cursor_ev.cancel()
         self._cursor_blink = False
-        self._do_blink_cursor_ev()
+        if self.focus:  # it can be lost after this was triggered
+            self._do_blink_cursor_ev()
 
     def on_cursor(self, instance, value):
         """

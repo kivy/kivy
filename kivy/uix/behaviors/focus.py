@@ -50,22 +50,21 @@ keyboard.
 Initializing focus
 ------------------
 
-Widgets needs to be visible before they can receive the focus. This means that
-setting their *focus* property to True before they are visible will have no
-effect. To initialize focus, you can use the 'on_parent' event::
+To give a widget the focus from the start, set its *focus* property to True
+when you create it, or in a kv rule::
 
     from kivy.app import App
     from kivy.uix.textinput import TextInput
 
-    class MyTextInput(TextInput):
-        def on_parent(self, widget, parent):
-            self.focus = True
-
     class SampleApp(App):
         def build(self):
-            return MyTextInput()
+            return TextInput(focus=True)
 
     SampleApp().run()
+
+The widget takes the keyboard as soon as it is created, unless its
+:attr:`~FocusBehavior.keyboard_mode` is 'managed'. If several widgets that share
+a keyboard are created in this way, the last one has the focus.
 
 If you are using a :class:`~kivy.uix.popup`, you can use the 'on_open' event.
 
@@ -393,12 +392,24 @@ class FocusBehavior(object):
         super(FocusBehavior, self).__init__(**kwargs)
 
         self._keyboard_mode = _keyboard_mode
+        self._init_focusable()
         fbind = self.fbind
         fbind('focus', self._on_focus)
         fbind('disabled', self._on_focusable)
         fbind('is_focusable', self._on_focusable)
         fbind('focus_next', self._set_on_focus_next)
         fbind('focus_previous', self._set_on_focus_previous)
+
+        if self.focus:
+            # focus was set by a keyword argument or a kv rule before the
+            # bindings above
+            self._on_focus(self, True)
+
+    def _init_focusable(self):
+        # Called before focus is bound, so that a widget that can't have the
+        # focus doesn't touch the keyboard of another one
+        if self.disabled or not self.is_focusable:
+            self.focus = False
 
     def _on_focusable(self, instance, value):
         if self.disabled or not self.is_focusable:

@@ -7,7 +7,9 @@ import unittest
 from itertools import count
 
 from kivy.core.window import Window
+from kivy.lang import Builder
 from kivy.tests.common import GraphicUnitTest, UTMotionEvent
+from kivy.uix.behaviors import FocusBehavior
 from kivy.uix.textinput import TextInput, TextInputCutCopyPaste
 from kivy.uix.widget import Widget
 from kivy.clock import Clock
@@ -388,6 +390,96 @@ class TextInputGraphicTest(GraphicUnitTest):
         )
         self.assertTrue(ti.validate_test)
         self.assertTrue(ti.focus)
+
+    def check_typing(self, ti):
+        self.addCleanup(setattr, ti, 'focus', False)
+        text = ti.text
+        self.render(ti)
+        self.advance_frames(1)
+        Window.dispatch('on_textinput', 'a')
+        self.assertEqual(ti.text, text + 'a')
+
+    def test_focus_in_constructor(self):
+        self.check_typing(TextInput(focus=True))
+
+    def test_focus_and_text_in_constructor(self):
+        for kwargs in (
+            {'focus': True, 'text': 'text'},
+            {'text': 'text', 'focus': True},
+        ):
+            ti = TextInput(**kwargs)
+            # the cursor starts to blink
+            self.assertTrue(ti._trigger_cursor_reset.is_triggered)
+            self.check_typing(ti)
+
+    def test_focus_in_class_rule(self):
+        class FocusedTextInput(TextInput):
+            pass
+
+        filename = 'test_focus_in_class_rule.kv'
+        self.addCleanup(Builder.unload_file, filename)
+        Builder.load_string(
+            '<FocusedTextInput>:\n    focus: True', filename=filename)
+        self.check_typing(FocusedTextInput())
+
+    def test_focus_and_selection_in_class_rule(self):
+        class RenameTextInput(TextInput):
+            pass
+
+        filename = 'test_focus_and_selection_in_class_rule.kv'
+        self.addCleanup(Builder.unload_file, filename)
+        Builder.load_string(
+            '<RenameTextInput>:\n    text: "name"\n    focus: True\n'
+            '    use_handles: True\n    on_kv_post: self.select_all()',
+            filename=filename)
+        ti = RenameTextInput()
+        self.addCleanup(setattr, ti, 'focus', False)
+        self.assertEqual(ti.selection_text, 'name')
+
+    def test_focus_in_constructor_when_disabled(self):
+        ti = TextInput(focus=True)
+        for kwargs in (
+            {'disabled': True},
+            {'is_focusable': False},
+            {'readonly': True, 'allow_copy': False},
+        ):
+            unfocused = TextInput(focus=True, text='text', **kwargs)
+            self.assertFalse(unfocused.focus)
+            # the other widget keeps the keyboard
+            self.assertTrue(ti.focus)
+            self.advance_frames(1)
+            self.assertFalse(unfocused._do_blink_cursor_ev.is_triggered)
+        self.check_typing(ti)
+
+    def test_focus_behavior_in_constructor(self):
+        class FocusableWidget(FocusBehavior, Widget):
+            pass
+
+        widget = FocusableWidget(focus=True, is_focusable=True)
+        self.addCleanup(setattr, widget, 'focus', False)
+        self.assertIsNotNone(widget.keyboard)
+
+    def test_two_inputs_with_focus_in_constructor(self):
+        first = TextInput(focus=True)
+        second = TextInput(focus=True)
+        self.assertFalse(first.focus)
+        self.check_typing(second)
+        self.assertEqual(first.text, '')
+        # only the cursor of the second one blinks
+        self.assertFalse(first._do_blink_cursor_ev.is_triggered)
+        self.assertTrue(second._do_blink_cursor_ev.is_triggered)
+
+    def test_disabled_input_leaves_assigned_keyboard_alone(self):
+        keyboard = Window.request_keyboard(lambda: None, None)
+        self.addCleanup(keyboard.release)
+        first = TextInput(keyboard=keyboard, focus=True)
+        self.assertFalse(
+            TextInput(keyboard=keyboard, focus=True, disabled=True).focus)
+        # the first input still loses the focus to another one
+        second = TextInput(keyboard=keyboard, focus=True)
+        self.assertFalse(first.focus)
+        self.check_typing(second)
+        self.assertEqual(first.text, '')
 
     def test_selection_enter_multiline(self):
         text = 'multiline\ntext'
