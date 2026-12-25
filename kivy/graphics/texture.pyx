@@ -1092,14 +1092,13 @@ cdef class Texture:
             texture = texture_create(self.size, self.colorfmt, self.bufferfmt,
                     self.mipmap)
         else:
-            source = osource = self._source
+            source = self._source
             proto = None
             if source.startswith('zip|'):
                 proto = 'zip'
                 source = source[4:]
             chr = type(source)
-            no_cache, filename, mipmap, count = source.split(chr('|'))
-            source = chr(u'{}|{}|{}').format(filename, mipmap, count)
+            no_cache, filename, mipmap, count, *options = source.split(chr('|'))
 
             if not proto:
                 proto = filename.split(chr(':'), 1)[0]
@@ -1114,32 +1113,23 @@ cdef class Texture:
                 return
 
             mipmap = 0 if mipmap == '0' else 1
-            if proto == 'zip':
-                if filename not in self._sequenced_textures:
-                    from kivy.core.image import ImageLoader
-                    image = ImageLoader.load(
-                        filename, nocache=True, mipmap=mipmap)
-                    self._sequenced_textures[filename] = image.textures
-                texture = self._sequenced_textures[filename][int(count)]
-            elif count == '0':
-                if filename.endswith('.gif'):
-                    from kivy.core.image import ImageLoader
-                    image = ImageLoader.load(filename, nocache=True, mipmap=mipmap)
-
-                    texture_list = []
-                    create_tex = self.create_from_data
-                    for data in image._data[1:]:
-                        tex = create_tex(data, mipmap=mipmap)
-                        texture_list.append(tex)
-                    self._sequenced_textures[filename] = texture_list
-                else:
-                    from kivy.core.image import Image
-                    image = Image(filename, nocache=True, mipmap=mipmap)
-                texture = image.texture
-            else:
-                item_no = int(count) - 1
-                texture = self._sequenced_textures[filename][item_no]
-
+            key = (filename, mipmap, *options)
+            # The first frame of an image also loads the others. Frame 0 always
+            # loads, so that two images of one file don't share textures:
+            # freeing one image would delete those of the other.
+            if count == '0' or key not in self._sequenced_textures:
+                from kivy.core.image import ImageLoader
+                kwargs = {}
+                for option in options:
+                    name, value = option.split('=')
+                    if name == 'provider':
+                        kwargs['image_provider'] = value
+                    elif name == 'size':
+                        kwargs['render_size'] = int(value)
+                image = ImageLoader.load(
+                    filename, nocache=True, mipmap=mipmap, **kwargs)
+                self._sequenced_textures[key] = image.textures
+            texture = self._sequenced_textures[key][int(count)]
 
         self._reload_propagate(texture)
 
