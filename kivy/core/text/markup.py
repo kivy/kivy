@@ -209,7 +209,7 @@ class MarkupLabel(MarkupLabelBase):
                     else:
                         size = int(item)
                 except ValueError:
-                    raise
+                    Logger.warning('Label: invalid markup size <%s>' % item)
                     size = options['font_size']
                 spush('font_size')
                 options['font_size'] = size
