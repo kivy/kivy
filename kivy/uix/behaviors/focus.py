@@ -499,13 +499,13 @@ class FocusBehavior(object):
                 if keyboard not in FocusBehavior._keyboards:
                     raise RuntimeError(
                         f'The keyboard of {self!r} was already released when '
-                        f'the widget lost focus. The usual cause is an '
-                        f'on_focus handler that sets the focus of a widget '
-                        f'while another one is losing it. Move the focus '
-                        f'after the change is complete instead, e.g. with '
-                        f'Clock.schedule_once. See "Moving focus from an '
-                        f'event handler" in the documentation of '
-                        f'kivy.uix.behaviors.focus.')
+                        'the widget lost focus. The usual cause is an '
+                        'on_focus handler that sets the focus of a widget '
+                        'while another one is losing it. Move the focus '
+                        'after the change is complete instead, e.g. with '
+                        'Clock.schedule_once. See "Moving focus from an '
+                        'event handler" in the documentation of '
+                        'kivy.uix.behaviors.focus.')
                 del FocusBehavior._keyboards[keyboard]
             else:
                 FocusBehavior._keyboards[keyboard] = None
