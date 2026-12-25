@@ -1313,15 +1313,17 @@ class WindowBase(EventDispatcher):
         Metrics.reset_dpi()
 
     def _bind_create_window(self):
+        # on_move dispatches top and left for observers. Recreating the
+        # window in response would emit a resize even if its size is unchanged.
         for prop in (
-                'fullscreen', 'borderless', 'position', 'top',
-                'left', '_size', 'system_size'):
+                'fullscreen', 'borderless', 'position', '_size',
+                'system_size'):
             self.bind(**{prop: self.trigger_create_window})
 
     def _unbind_create_window(self):
         for prop in (
-                'fullscreen', 'borderless', 'position', 'top',
-                'left', '_size', 'system_size'):
+                'fullscreen', 'borderless', 'position', '_size',
+                'system_size'):
             self.unbind(**{prop: self.trigger_create_window})
 
     def register(self):
