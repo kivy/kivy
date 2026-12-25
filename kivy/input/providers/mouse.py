@@ -425,6 +425,17 @@ class MouseMotionEventProvider(MotionEventProvider):
         scale_x = prev_size[0] / new_w if prev_size and new_w else 1.0
         scale_y = prev_size[1] / new_h if prev_size and new_h else 1.0
 
+        # Touches that already ended, but whose 'end' event has not been
+        # dispatched yet, must keep their pixel position too.
+        for etype, touch in self.waiting_event:
+            if (
+                etype == 'end'
+                and 'multitouch_sim' in touch.profile
+                and touch.multitouch_sim
+            ):
+                touch.sx *= scale_x
+                touch.sy *= scale_y
+
         for touch in list(self.touches.values()):
             if 'multitouch_sim' in touch.profile and touch.multitouch_sim:
                 # Preserve pre-resize pixel position so widgets like
