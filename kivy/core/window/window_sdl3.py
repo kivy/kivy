@@ -100,6 +100,7 @@ SDLK_F12 = 1073741893
 SDLK_F13 = 1073741894
 SDLK_F14 = 1073741895
 SDLK_F15 = 1073741896
+SDLK_AC_BACK = 1073742106
 
 
 class SDL3MotionEvent(MotionEvent):
@@ -209,7 +210,7 @@ class WindowSDL(WindowBase):
             self.key_map[127] = 8
         elif platform == 'android':
             # map android back button to escape
-            self.key_map[1073742094] = 27
+            self.key_map[SDLK_AC_BACK] = 27
 
         self.bind(minimum_width=self._set_minimum_size,
                   minimum_height=self._set_minimum_size)
