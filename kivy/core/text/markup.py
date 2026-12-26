@@ -172,6 +172,7 @@ class MarkupLabel(MarkupLabelBase):
         find_base_dir = Label.find_base_direction
         base_dir = options['base_direction']
         self._resolved_base_dir = None
+        in_word = False  # whether the text so far ends within a word
         for item in self.markup:
             if item == '[b]':
                 spush('bold')
@@ -287,12 +288,25 @@ class MarkupLabel(MarkupLabelBase):
                 opts = copy(options)
                 extents = self.get_cached_extents()
                 opts['space_width'] = extents(' ')[0]
-                w, h, clipped = layout_text(
-                    item, lines, (w, h), (uw_temp, uhh),
-                    opts, extents,
-                    append_down=True,
-                    complete=False
-                )
+                parts = [item]
+                if uw_temp is not None and lines and lines[-1].words:
+                    add_h, fit = self._wrap_open_word(
+                        item, in_word, lines, uw_temp - xpad, extents)
+                    h += add_h
+                    if fit:
+                        parts = [item[:fit], item[fit:]]
+                for part in parts:
+                    w, h, clipped = layout_text(
+                        part, lines, (w, h), (uw_temp, uhh),
+                        opts, extents,
+                        append_down=True,
+                        complete=False
+                    )
+                if item[-1] in ' \n':
+                    in_word = False
+                elif not in_word and lines and lines[-1].words:
+                    # text without a width isn't added to the line
+                    in_word = lines[-1].words[-1].options is opts
 
         if len(lines):  # remove any trailing spaces from the last line
             old_opts = self.options
@@ -451,6 +465,96 @@ class MarkupLabel(MarkupLabelBase):
         if h < 1:
             h = 1
         return int(w), int(h)
+
+    def _wrap_open_word(self, text, in_word, lines, width, get_extents):
+        ''' Wraps the last word in `lines` if it goes on in `text` and doesn't
+        fit in its line as a whole.
+
+        :func:`layout_text` gets the parts of a word that have different
+        options one by one. When a part doesn't fit in the line, it can only
+        wrap that part, which would break the line in the middle of the word.
+        So the start of the word is moved to a new line here. A word that is
+        too long for any line is broken where the line is full. This way the
+        lines are the same as without markup.
+
+        :params:
+
+            `text`: str, the text that will be appended to `lines`.
+            `in_word`: bool, whether the text so far ends within a word.
+            `lines`: list of `LayoutLine` instances describing the text so far.
+            `width`: int, the constrained width, not including padding.
+            `get_extents`: callable, returns the size of a part of `text`.
+
+        :returns:
+            2-tuple of ints, by how much the height of the text in lines
+            changed, and how many characters of `text` still fit in the last
+            line if the word has to be broken, otherwise 0.
+        '''
+        line = lines[-1]
+        words = line.words
+        last_text = words[-1].text
+        # a single space at the start of a line belongs to the word after it
+        if not in_word and (len(words) > 1 or last_text != ' '):
+            if (last_text[-1] != ' ' and
+                    text.lstrip(' ')[:1] not in ('', '\n')):
+                # the spaces before `text` didn't fit in the line and were
+                # dropped, so `text` starts on a new line
+                lines.append(LayoutLine(line_wrap=1))
+            return 0, 0
+
+        text = re.split('[ \n]', text, maxsplit=1)[0]
+        text_w = get_extents(text)[0]
+        if line.w + text_w <= width:
+            return 0, 0
+
+        def cut(word, text):
+            old_opts = self.options
+            self.options = word.options
+            lw = self.get_extents(text)[0]
+            self.options = old_opts
+            return LayoutWord(word.options, lw, word.lh, text)
+
+        def get_height(words):
+            return max(int(w.lh * w.options['line_height']) for w in words)
+
+        # look for the last space in the line, the word starts after it
+        for i in range(len(words) - 1, -1, -1):
+            start = words[i].text.rfind(' ') + 1
+            if start:
+                break
+
+        add_h = 0
+        if i or start > 1:
+            moved = words[i + 1:]
+            if start < len(words[i].text):
+                moved.insert(0, cut(words[i], words[i].text[start:]))
+
+            old_h = line.h
+            # a newline with a larger font can make the line higher than its
+            # words
+            if old_h == get_height(words):
+                line.h = get_height(words[:i + 1])
+            words[i:] = [cut(words[i], words[i].text[:start])]
+            if self.options['strip'] or self.options['strip_reflow']:
+                while words and words[-1].text.endswith(' '):
+                    word = words.pop()
+                    stripped = word.text.rstrip(' ')
+                    if stripped:
+                        words.append(cut(word, stripped))
+            line.w = sum(word.lw for word in words)
+
+            new_line = LayoutLine(
+                w=sum(word.lw for word in moved), h=get_height(moved),
+                line_wrap=1, words=moved)
+            lines.append(new_line)
+            add_h = line.h + new_line.h - old_h
+            line = new_line
+
+        fit = 0
+        if line.w + text_w > width:
+            while line.w + get_extents(text[:fit + 1])[0] <= width:
+                fit += 1
+        return add_h, fit
 
     def render_lines(self, lines, options, render_text, y, size):
         padding_left = options['padding'][0]
