@@ -807,13 +807,7 @@ class TextInput(FocusBehavior, Widget):
 
         if len_str > 1 or substring == u'\n' or\
             (substring == u' ' and _lines_flags[row] != FL_IS_LINEBREAK) or\
-            (row + 1 < len(_lines) and
-             _lines_flags[row + 1] != FL_IS_LINEBREAK) or\
-            (self._get_text_width(
-                new_text,
-                self.tab_width,
-                self._label_cached) > (self.width - self.padding[0] -
-                                       self.padding[2])):
+                self._is_wrap_needed(row, new_text):
             # Avoid refreshing text on every keystroke.
             # Allows for faster typing of text when the amount of text in
             # TextInput gets large.
@@ -832,6 +826,15 @@ class TextInput(FocusBehavior, Widget):
         self.cursor = self.get_cursor_from_index(cindex + len_str)
         # handle undo and redo
         self._set_unredo_insert(cindex, cindex + len_str, substring, from_undo)
+
+    def _is_wrap_needed(self, row, text):
+        # Whether the line has to be wrapped again after the text of the row
+        # changed
+        flags = self._lines_flags
+        if row + 1 < len(flags) and flags[row + 1] != FL_IS_LINEBREAK:
+            return True
+        width = self._get_text_width(text, self.tab_width, self._label_cached)
+        return width > self.width - self.padding[0] - self.padding[2]
 
     def _get_line_from_cursor(self, start, new_text, lines=None,
                               lines_flags=None):
@@ -1400,10 +1403,6 @@ class TextInput(FocusBehavior, Widget):
             len(lines) - 1
         ))
 
-        get_text_width = self._get_text_width
-        tab_width = self.tab_width
-        label_cached = self._label_cached
-
         # Offset for horizontal text alignment
         xoff = 0
         halign = self.halign
@@ -1422,17 +1421,17 @@ class TextInput(FocusBehavior, Widget):
                 0, int(viewport_width - self._get_row_width(cursor_y))
             )
 
-        for i in range(0, len(lines[cursor_y])):
-            line_y = lines[cursor_y]
-
+        offset = 0
+        for i, next_offset in enumerate(self._get_col_offsets(cursor_y)):
             if cursor_x + scroll_x < (
                 xoff
-                + self._get_col_offset(cursor_y, i)
-                + get_text_width(line_y[i], tab_width, label_cached) * 0.6
+                + offset
+                + (next_offset - offset) * 0.6
                 + padding_left
             ):
                 cursor_x = i
                 break
+            offset = next_offset
         else:
             cursor_x = len(lines[cursor_y])
 
@@ -2110,6 +2109,11 @@ class TextInput(FocusBehavior, Widget):
         return self._get_text_width(
             self._lines[row][:col], self.tab_width, self._label_cached)
 
+    def _get_col_offsets(self, row):
+        """Return the widths of the text up to and including each column"""
+        return (self._get_col_offset(row, col + 1)
+                for col in range(len(self._lines[row])))
+
     def _get_text_width(self, text, tab_width, _label_cached):
         """Return the width of a text, according to the current line options"""
         kw = self._get_line_options()
@@ -2232,7 +2236,8 @@ class TextInput(FocusBehavior, Widget):
             self._lines_rects = _line_rects
             self._lines[:] = _lines
         elif mode == 'del':
-            if finish > start:
+            # a single row was already changed, unless it has to be wrapped now
+            if finish > start or len(_lines) > 1:
                 self._insert_lines(start, finish + 1, len_lines,
                                    _lines_flags, _lines, _lines_labels,
                                    _line_rects)
@@ -2687,9 +2692,9 @@ class TextInput(FocusBehavior, Widget):
             self._label_cached = Label(**kw)
         return self._line_options
 
-    def _create_lines_labels(self, lines, lines_flags):
+    def _create_lines_labels(self, lines, lines_flags, hint=False):
         # Create the labels of some consecutive lines
-        return [self._create_line_label(line) for line in lines]
+        return [self._create_line_label(line, hint=hint) for line in lines]
 
     def _create_line_label(self, text, hint=False):
         # Create a label from a text, using line options
@@ -3175,14 +3180,10 @@ class TextInput(FocusBehavior, Widget):
 
     def _refresh_hint_text(self):
         _lines, self._hint_text_flags = self._split_smart(self.hint_text)
-        _hint_text_labels = []
-        _hint_text_rects = []
-        _create_label = self._create_line_label
-
-        for x in _lines:
-            lbl = _create_label(x, hint=True)
-            _hint_text_labels.append(lbl)
-            _hint_text_rects.append(Rectangle(size=lbl.size))
+        _hint_text_labels = self._create_lines_labels(
+            _lines, self._hint_text_flags, hint=True)
+        _hint_text_rects = [
+            Rectangle(size=lbl.size) for lbl in _hint_text_labels]
 
         self._hint_text_lines[:] = _lines
         self._hint_text_labels = _hint_text_labels

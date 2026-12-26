@@ -152,9 +152,11 @@ def assert_offsets_match_rows(widget):
 
 
 @pytest.mark.parametrize('text', [
-    '# import class while return for import class while return False None True',
+    '# import class while return for import class while return False None',
     'x = "import class while return for import class while return False None"',
     'import class while return for import class while return False None True',
+    # these aren't markup
+    'x = "[b]import[/b] &amp; &bl;while&br; return" # &amp; [class]',
 ])
 def test_offsets_in_wrapped_lines(kivy_init, text):
     widget = create_code_input(text=text, size=(400, 300), **PROPORTIONAL_FONT)
@@ -178,3 +180,83 @@ def test_offsets_change_with_style(kivy_init, name, value):
 
     assert widget._lines_labels[0].width != old_width
     assert_offsets_match_rows(widget)
+
+
+# The names are bold here, but not when they are highlighted on their own
+LONG_IMPORT = 'import ' + ', '.join((
+    'os sys json random string socket logging datetime itertools functools '
+    'collections threading subprocess').split() * 5)
+
+
+def assert_labels_fit(widget, labels):
+    space = widget.width - widget.padding[0] - widget.padding[2]
+    assert len(labels) > 1
+    assert max(label.width for label in labels) <= space
+
+
+@pytest.mark.parametrize('width', range(200, 1601, 100))
+def test_wrapped_rows_fit(kivy_init, width):
+    widget = create_code_input(
+        text=LONG_IMPORT, hint_text=LONG_IMPORT, size=(width, 300),
+        **PROPORTIONAL_FONT)
+    assert_labels_fit(widget, widget._lines_labels)
+    assert_labels_fit(widget, widget._hint_text_labels)
+
+
+def test_wrapped_rows_fit_after_edit(kivy_init):
+    kwargs = dict(size=(400, 300), **PROPORTIONAL_FONT)
+    widget = create_code_input(text='#' + LONG_IMPORT, **kwargs)
+
+    # the names in the rows below become bold
+    widget.cursor = 1, 0
+    widget.do_backspace()
+
+    assert widget.text == LONG_IMPORT
+    assert_labels_fit(widget, widget._lines_labels)
+    new_widget = create_code_input(text=LONG_IMPORT, **kwargs)
+    assert widget._lines == new_widget._lines
+    assert widget._lines_labels == new_widget._lines_labels
+
+
+def test_wrap_row_that_becomes_bold(kivy_init):
+    text = 'import class while return for import class while return for'
+    kwargs = dict(padding=0, **PROPORTIONAL_FONT)
+    widget = create_code_input(text='#' + text, size=(2000, 300), **kwargs)
+    width = widget._lines_labels[0].width
+    widget = create_code_input(text='#' + text, size=(width, 300), **kwargs)
+    assert len(widget._lines) == 1
+
+    widget.cursor = 1, 0
+    widget.do_backspace()
+
+    assert widget.text == text
+    assert_labels_fit(widget, widget._lines_labels)
+
+
+def test_click_highlights_line_once(kivy_init):
+    from kivy.cache import Cache
+    from pygments.lexers import PythonLexer
+
+    texts = []
+
+    class Lexer(PythonLexer):
+
+        def get_tokens(self, text, *args, **kwargs):
+            texts.append(text)
+            return super().get_tokens(text, *args, **kwargs)
+
+    widget = create_code_input(
+        text='x = 1\n' + LONG_IMPORT, lexer=Lexer(), size=(600, 300),
+        **PROPORTIONAL_FONT)
+    # edit another line
+    widget.cursor = 0, 0
+    widget.insert_text('xy')
+    Cache.remove('textinput.width')
+    texts.clear()
+
+    row = 2
+    col = len(widget._lines[row])
+    x = widget.x + widget.padding[0] + widget._lines_labels[row].width
+    y = widget.top - widget.padding[1] - (row + 0.5) * widget.line_height
+    assert widget.get_cursor_from_xy(x, y) == (col, row)
+    assert texts == [LONG_IMPORT]
