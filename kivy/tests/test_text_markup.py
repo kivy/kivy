@@ -45,10 +45,34 @@ def test_wrap_words_with_markup(text, columns, lines):
     ('[b]aaaa [/b]bbbb cc', ['aaaa', 'bbbb cc']),
     ('[b]aaaa[/b]\nbbbb cc', ['aaaa', 'bbbb cc']),
     # too long for any line
-    ('aa b[b]bbbbbbbbb[/b]', ['aa b', 'bbbbbbbb', 'b']),
+    ('aa b[b]bbbbbbbbb[/b]', ['aa', 'bbbbbbbb', 'bb']),
+    # spaces that don't fit at the end of the line
+    ('aaaaaa   [b]b[/b] cc', ['aaaaaa', 'b cc']),
 ])
 def test_wrap_around_words_with_markup(text, lines):
     assert get_lines(layout(text, 8)) == lines
+
+
+@pytest.mark.parametrize('text', [
+    'aaaa [b]\u200b[/b]bbbb', 'aaaa [size=0]x[/size]bbbb'])
+def test_wrap_after_text_without_width(text):
+    # the font size 0 still has a width with some text providers
+    lines = [line.lstrip('\u200bx') for line in get_lines(layout(text, 6))]
+    assert lines == ['aaaa', 'bbbb']
+
+
+@pytest.mark.parametrize('text', [
+    ' aaaab[b]a[/b]', ' a[b]aaaaaa[/b]a b', ' [b]aaaaaa[/b]',
+    'a\n aaaab[b]a[/b]', '  aaaa[b]a[/b]', '[b]  [/b]aaaaa',
+    '   aaa[b]a[/b]', '   [b] a[/b]aaa b'])
+def test_wrap_lines_that_start_with_spaces(text):
+    plain_text = text.replace('[b]', '').replace('[/b]', '')
+    assert get_lines(layout(text, 6)) == get_lines(layout(plain_text, 6))
+
+
+def test_wrap_line_that_starts_with_a_space():
+    text = ' aaaab[color=ff0000]a[/color]'
+    assert get_lines(layout(text, 6)) == [' aaaab', 'a']
 
 
 @pytest.mark.parametrize('halign', ['left', 'justify'])
@@ -57,7 +81,7 @@ def test_markup_does_not_change_wrapping(halign):
             'o[s]v[/s]er [b]t[/b]he [color=ff0000]la[/color][b]zy[/b] dog!')
     plain_text = ''.join(part for part in layout(text, 80).markup
                          if not part.startswith('['))
-    for columns in range(6, 60):
+    for columns in range(1, 60):
         label = layout(text, columns, halign=halign)
         plain = layout(plain_text, columns, halign=halign)
         assert get_lines(label) == get_lines(plain)
