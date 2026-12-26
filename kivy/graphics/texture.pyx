@@ -1114,22 +1114,26 @@ cdef class Texture:
 
             mipmap = 0 if mipmap == '0' else 1
             key = (filename, mipmap, *options)
-            # The first frame of an image also loads the others. Frame 0 always
-            # loads, so that two images of one file don't share textures:
-            # freeing one image would delete those of the other.
-            if count == '0' or key not in self._sequenced_textures:
-                from kivy.core.image import ImageLoader
+            # Loading an image also loads its other frames, they are taken
+            # from here. A frame that another texture has taken isn't shared:
+            # freeing one image would delete the textures of the other.
+            loaded = self._sequenced_textures.setdefault(key, [])
+            for textures in loaded:
+                texture = textures[int(count)]
+                if not texture._nofree:
+                    break
+            else:
+                from kivy.core.image import ImageLoader, _parse_uri_params
+                params = _parse_uri_params(','.join(options))
                 kwargs = {}
-                for option in options:
-                    name, value = option.split('=')
-                    if name == 'provider':
-                        kwargs['image_provider'] = value
-                    elif name == 'size':
-                        kwargs['render_size'] = int(value)
+                if 'provider' in params:
+                    kwargs['image_provider'] = params['provider']
+                if 'size' in params:
+                    kwargs['render_size'] = params['size']
                 image = ImageLoader.load(
                     filename, nocache=True, mipmap=mipmap, **kwargs)
-                self._sequenced_textures[key] = image.textures
-            texture = self._sequenced_textures[key][int(count)]
+                loaded.append(image.textures)
+                texture = image.textures[int(count)]
 
         self._reload_propagate(texture)
 

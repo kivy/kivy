@@ -12,6 +12,7 @@ Tests the new provider selection capabilities added in Kivy 3.0.0:
 import os
 import zipfile
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -1012,23 +1013,43 @@ class TestTextureReload:
         reload_graphics()
         assert self._get_colors(textures) == self.COLORS
 
-    def test_two_images_of_one_zip(self, tmp_path, reload_graphics):
-        """Each image gets its own textures, as they are freed separately."""
+    def test_unknown_size(self, tmp_path, reload_graphics):
+        """The size is passed on as it was, also if it isn't a number."""
         from kivy.core.image import Image as CoreImage
 
-        test_image = Path(__file__).parent / "test_button.png"
-        zip_path = tmp_path / "sequence.zip"
-        with zipfile.ZipFile(zip_path, "w") as zf:
-            zf.write(test_image, "frame_0.png")
-            zf.write(test_image, "frame_1.png")
-        images = [
-            CoreImage(str(zip_path), nocache=True, anim_delay=-1)
-            for _ in range(2)
-        ]
-        textures = [t for img in images for t in img.image.textures]
+        path = self._save_frames(tmp_path / "image.gif")
+        img = CoreImage(
+            f"@image_provider:pil[size=big]({path})", anim_delay=-1
+        )
+        textures = img.image.textures
 
         reload_graphics()
-        assert len({texture.id for texture in textures}) == 4
+        assert self._get_colors(textures) == self.COLORS
+
+    def test_two_images_of_one_zip(
+        self, tmp_path, reload_graphics, monkeypatch
+    ):
+        """Each image gets its own textures, as they are freed separately."""
+        from kivy.core.image import Image as CoreImage, ImageLoader
+
+        test_image = Path(__file__).parent / "test_button.png"
+        zip_path = str(tmp_path / "sequence.zip")
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            for i in range(3):
+                zf.write(test_image, f"frame_{i}.png")
+        images = [
+            CoreImage(zip_path, nocache=True, anim_delay=-1) for _ in range(2)
+        ]
+        # The frames of a zip are created as they play. If both images play
+        # at the same time, they are created alternately.
+        textures = [img.image.textures[i] for i in range(3) for img in images]
+
+        load = Mock(wraps=ImageLoader.load)
+        monkeypatch.setattr(ImageLoader, "load", load)
+        reload_graphics()
+        assert len({texture.id for texture in textures}) == 6
+        # Once for each image, not for each frame.
+        assert [c.args[0] for c in load.mock_calls].count(zip_path) == 2
 
 
 class TestInlineFallback:
