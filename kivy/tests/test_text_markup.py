@@ -5,14 +5,14 @@ import pytest
 FONT = {'font_name': 'RobotoMono-Regular', 'font_size': 20}
 
 
-def layout(text, columns, **kwargs):
+def layout(text, columns, height=None, **kwargs):
     """Lay out the markup text in lines of the given number of characters."""
     from kivy.core.text.markup import MarkupLabel
 
     label = MarkupLabel(text=text, **FONT, **kwargs)
     label.options['max_lines'] = kwargs.get('max_lines', 0)
     label.resolve_font_name()
-    label.text_size = label.get_extents('m' * columns)[0], None
+    label.text_size = label.get_extents('m' * columns)[0], height
     label.render()
     return label
 
@@ -90,6 +90,18 @@ def test_markup_does_not_change_wrapping(halign):
 
 def test_wrap_words_with_markup_max_lines():
     label = layout('aaaa b[b]bbb[/b] cc', 8, max_lines=1)
+    assert get_lines(label) == ['aaaa']
+
+
+def test_clip_long_word_with_markup_max_lines():
+    label = layout('aaaa b[b]bbbbbbbbbbb[/b] cc', 8, max_lines=1)
+    assert get_lines(label) == ['aaaa']
+
+
+def test_clip_long_word_with_markup_height():
+    height = layout('aaaa', 8)._internal_size[1]
+    label = layout(
+        'aaaa b[b]bbbbbbbbbbb[/b] cc', 8, height=height, valign='top')
     assert get_lines(label) == ['aaaa']
 
 

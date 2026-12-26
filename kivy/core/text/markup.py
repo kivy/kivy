@@ -302,6 +302,8 @@ class MarkupLabel(MarkupLabelBase):
                         append_down=True,
                         complete=False
                     )
+                    if clipped:
+                        break
                 if item[-1] in ' \n':
                     in_word = False
                 elif not in_word and lines and lines[-1].words:
