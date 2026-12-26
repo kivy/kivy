@@ -63,7 +63,7 @@ from http.client import HTTPConnection
 from json import loads
 from threading import Event, Thread
 from time import sleep
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import unquote, urlparse, urlunparse
 
 import requests
 from kivy.clock import Clock
@@ -601,12 +601,13 @@ class UrlRequestUrllib(UrlRequestBase):
         userpass = None
 
         # append user + pass to hostname if specified
+        # urlparse() keeps the userinfo percent-encoded, so decode it first
         if parse.username and parse.password:
             userpass = {
                 "Authorization": "Basic {}".format(b64encode(
                     "{}:{}".format(
-                        parse.username,
-                        parse.password
+                        unquote(parse.username),
+                        unquote(parse.password)
                     ).encode('utf-8')
                 ).decode('utf-8'))
             }
