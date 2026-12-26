@@ -1,12 +1,11 @@
 # -*- mode: python -*-
 
 block_cipher = None
-from kivy_deps import sdl3
 from kivy.tools.packaging.pyinstaller_hooks import (
     runtime_hooks, hookspath, get_gstreamer_datas)
 import os
 
-deps = list(sdl3.dep_bins)
+deps = []
 try:
     import ffpyplayer
     deps.extend(ffpyplayer.dep_bins)

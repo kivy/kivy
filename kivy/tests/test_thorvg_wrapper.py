@@ -169,7 +169,9 @@ def test_picture_load_nonexistent_file():
 # module is loaded straight from its file so this also works in the CI
 # wrapper gate, where ``kivy`` is a stub package.
 _LOAD_SVG_FROM_STDIN = (
-    'import importlib.util, sys\n'
+    'import importlib.util, os, sys\n'
+    'if sys.argv[2]:\n'
+    '    os.add_dll_directory(sys.argv[2])\n'
     'spec = importlib.util.spec_from_file_location("_thorvg", sys.argv[1])\n'
     'mod = importlib.util.module_from_spec(spec)\n'
     'spec.loader.exec_module(mod)\n'
@@ -187,9 +189,15 @@ def test_picture_load_truncated_svg_does_not_crash(svg):
     # taking down the whole test run.
     import subprocess
     import sys
+    from pathlib import Path
     ext_path = sys.modules['kivy.lib.thorvg._thorvg'].__file__
+    # Kivy's Windows wheels keep the C++ runtime the extension needs in
+    # kivy.libs. Importing kivy registers that folder; the subprocess
+    # doesn't import it.
+    libs = Path(ext_path).parents[3] / 'kivy.libs'
+    libs_arg = str(libs) if sys.platform == 'win32' and libs.is_dir() else ''
     proc = subprocess.run(
-        [sys.executable, '-c', _LOAD_SVG_FROM_STDIN, ext_path],
+        [sys.executable, '-c', _LOAD_SVG_FROM_STDIN, ext_path, libs_arg],
         input=svg, capture_output=True, timeout=60)
     assert proc.returncode == 0, proc.stderr.decode(errors='replace')
 

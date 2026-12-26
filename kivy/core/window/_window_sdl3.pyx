@@ -89,7 +89,17 @@ cdef class _WindowSDL3Storage:
         return self.event_filter(name)
 
     def die(self):
-        raise RuntimeError(<bytes> SDL_GetError())
+        msg = (<bytes> SDL_GetError()).decode('utf-8', 'replace')
+        if self.gl_backend_name == 'angle_sdl3' and _angle_missing_from:
+            msg += (
+                '. KIVY_GL_BACKEND=angle_sdl3 needs ANGLE (libEGL.dll and '
+                'libGLESv2.dll), which Kivy\'s Windows wheels ship in {}, '
+                'but it is not there. Reinstall Kivy, or use '
+                'KIVY_GL_BACKEND=sdl3. A build from source copies ANGLE '
+                'from KIVY_DEPS_ROOT (see '
+                'tools/build_windows_dependencies.sh).'.format(
+                    _angle_missing_from))
+        raise RuntimeError(msg)
 
     cdef SDL_Window * _setup_sdl_window(self, width, height, multisamples, shaped):
         cdef SDL_Window *win
@@ -230,13 +240,15 @@ cdef class _WindowSDL3Storage:
             SDL_SetHint(SDL_HINT_VIDEO_WIN_D3DCOMPILER, "none")
             # On Windows, SDL serves an OpenGL ES context from the driver's
             # own ES profile over WGL when the driver has one (NVIDIA does),
-            # and only loads EGL (ANGLE, from kivy_deps.angle) otherwise.
+            # and only loads EGL (ANGLE) otherwise.
             # Ask for EGL so angle_sdl3 runs on ANGLE with every driver.
             # A SDL_OPENGL_ES_DRIVER environment variable is the user's
             # choice and is left alone (SDL_OPENGL_ES_DRIVER=0 keeps the
             # driver's ES profile).
             if 'SDL_OPENGL_ES_DRIVER' not in environ:
                 SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, b'1')
+            if platform == 'win':
+                _set_angle_library_hints()
 
     def setup_window(self, x, y, width, height, borderless, fullscreen, resizable, state, gl_backend):
         self.gl_backend_name = gl_backend
@@ -1252,3 +1264,48 @@ cdef SDL_Surface* flipVert(SDL_Surface* sfc):
         memcpy(&rpixels[pos], &pixels[(pxlength - pos) - pitch], pitch)
 
     return result
+
+
+_angle_gles_handle = None
+# The folder Kivy looked for ANGLE in, if it wasn't there; die() names it.
+_angle_missing_from = None
+
+
+def _set_angle_library_hints():
+    """Point SDL at the ANGLE that ships in Kivy's Windows wheel.
+
+    ANGLE is in ``kivy.kivy_binary_deps_dir`` (``kivy/binary_deps/angle``).
+    SDL loads ``libGLESv2.dll`` and then ``libEGL.dll`` with a plain
+    ``LoadLibrary``, which doesn't search the folders added with
+    ``os.add_dll_directory``.
+
+    ``libGLESv2.dll`` is loaded here by its absolute path. Windows then
+    resolves SDL's ``LoadLibrary("libGLESv2.dll")``, and ``libEGL``'s own
+    import of it, to that copy. SDL's ``SDL_HINT_OPENGL_LIBRARY`` can't be
+    used for it: SDL first loads WGL (from that same hint) and only switches
+    to EGL when it creates the context. ``libEGL.dll`` gets its absolute
+    path through ``SDL_HINT_EGL_LIBRARY``, which only the EGL path reads.
+
+    The ``SDL_OPENGL_LIBRARY`` and ``SDL_EGL_LIBRARY`` environment variables
+    override them.
+    """
+    global _angle_gles_handle, _angle_missing_from
+    from os.path import join, exists
+    from kivy import kivy_binary_deps_dir
+    angle_dir = join(kivy_binary_deps_dir, 'angle')
+    gles = join(angle_dir, 'libGLESv2.dll')
+    egl = join(angle_dir, 'libEGL.dll')
+    if not (exists(gles) and exists(egl)):
+        if not ('SDL_OPENGL_LIBRARY' in environ
+                and 'SDL_EGL_LIBRARY' in environ):
+            _angle_missing_from = angle_dir
+            Logger.warning(
+                'Window: ANGLE not found in {}; SDL will search the DLL '
+                'path for libEGL.dll and libGLESv2.dll'.format(angle_dir))
+        return
+    _angle_missing_from = None
+    if 'SDL_OPENGL_LIBRARY' not in environ and _angle_gles_handle is None:
+        _angle_gles_handle = ctypes.WinDLL(gles)
+    if 'SDL_EGL_LIBRARY' not in environ:
+        SDL_SetHint(SDL_HINT_EGL_LIBRARY, egl.encode('utf-8'))
+    Logger.info('Window: ANGLE from {}'.format(angle_dir))

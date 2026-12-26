@@ -1575,13 +1575,48 @@ missing or older than 2.0.
 
 Most apps need no changes. Apps that set ``KIVY_GL_BACKEND=glew`` can remove
 it, or set it to ``sdl3``. Remove the old packages with
-``python -m pip uninstall kivy_deps.glew kivy_deps.glew_dev``. In PyInstaller
-spec files, import only ``sdl3`` from ``kivy_deps`` and drop
-``glew.dep_bins`` from the ``Tree()`` list (see :ref:`packaging-win`).
+``python -m pip uninstall kivy_deps.glew kivy_deps.glew_dev``. PyInstaller
+spec files no longer import anything from ``kivy_deps`` (see
+:ref:`migration-windows-deps`).
 Cython extensions built against Kivy's headers on Windows no longer need the
 GLEW headers.
 
 See :mod:`kivy.graphics.cgl` for the GL backends.
+
+.. _migration-windows-deps:
+
+==========================
+Native libraries (Windows)
+==========================
+
+*Kivy's Windows wheels include SDL3 and ANGLE; kivy_deps is gone*
+
+On Windows, Kivy 2.x.x installed its native libraries as separate packages:
+``kivy_deps.sdl3`` (SDL3 and its satellite libraries) and
+``kivy_deps.angle`` (ANGLE), and needed ``kivy_deps.sdl3_dev`` to build from
+source. Kivy 3.x.x puts them in its own wheel, as it already did on macOS
+and Linux: SDL3, SDL3_image, SDL3_mixer and SDL3_ttf in ``kivy.libs``, next
+to the ``kivy`` package, and ANGLE in ``kivy\binary_deps\angle``.
+
+**Behavior Changes**
+
+- ``pip install kivy`` on Windows installs no ``kivy_deps.*`` packages, and
+  the ``angle`` selector (``kivy[angle]``) is gone.
+- If ``kivy_deps.sdl3`` or ``kivy_deps.angle`` is still installed, Kivy
+  doesn't import it, so its DLLs don't load, and logs a warning at startup.
+- Building Kivy from source on Windows needs ``KIVY_DEPS_ROOT``, a folder
+  built by ``tools/build_windows_dependencies.sh`` (see
+  :ref:`kivy-source-install-windows-deps`). Without it the build stops with
+  a message saying so.
+
+**Migration Impact**
+
+Remove the old packages with
+``python -m pip uninstall kivy_deps.sdl3 kivy_deps.sdl3_dev kivy_deps.angle``.
+In PyInstaller spec files, remove ``from kivy_deps import sdl3`` (and
+``angle``) and the ``*[Tree(p) for p in sdl3.dep_bins]`` entries:
+PyInstaller collects the libraries from Kivy's wheel through Kivy's hook
+(see :ref:`packaging-win`).
 
 
 =====
