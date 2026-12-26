@@ -677,13 +677,8 @@ class TextInput(FocusBehavior, Widget):
         offset = 0
         row = int(self.cursor_row)
         col = int(self.cursor_col)
-        lines = self._lines
-        if col and row < len(lines):
-            offset = self._get_text_width(
-                lines[row][:col],
-                self.tab_width,
-                self._label_cached
-            )
+        if col and row < len(self._lines):
+            offset = self._get_col_offset(row, col)
         return offset
 
     def get_cursor_from_index(self, index):
@@ -1432,7 +1427,7 @@ class TextInput(FocusBehavior, Widget):
 
             if cursor_x + scroll_x < (
                 xoff
-                + get_text_width(line_y[:i], tab_width, label_cached)
+                + self._get_col_offset(cursor_y, i)
                 + get_text_width(line_y[i], tab_width, label_cached) * 0.6
                 + padding_left
             ):
@@ -2110,6 +2105,11 @@ class TextInput(FocusBehavior, Widget):
     def _update_cutbuffer(self, *args):
         CutBuffer.set_cutbuffer(self.selection_text)
 
+    def _get_col_offset(self, row, col):
+        """Return the width of the text before the column in the row"""
+        return self._get_text_width(
+            self._lines[row][:col], self.tab_width, self._label_cached)
+
     def _get_text_width(self, text, tab_width, _label_cached):
         """Return the width of a text, according to the current line options"""
         kw = self._get_line_options()
@@ -2222,15 +2222,10 @@ class TextInput(FocusBehavior, Widget):
             cursor = None
         else:
             cursor = self.cursor_index()
-            _lines, self._lines_flags = self._split_smart(text)
-        _lines_labels = []
-        _line_rects = []
-        _create_label = self._create_line_label
-
-        for x in _lines:
-            lbl = _create_label(x)
-            _lines_labels.append(lbl)
-            _line_rects.append(Rectangle(size=lbl.size))
+            _lines, _lines_flags = self._split_smart(text)
+            self._lines_flags = _lines_flags
+        _lines_labels = self._create_lines_labels(_lines, _lines_flags)
+        _line_rects = [Rectangle(size=lbl.size) for lbl in _lines_labels]
 
         if mode == 'all':
             self._lines_labels = _lines_labels
@@ -2511,11 +2506,7 @@ class TextInput(FocusBehavior, Widget):
         # local references to avoid dot lookups later
         padding_left, padding_top, padding_right, padding_bottom = self.padding
         rects = self._lines_rects
-        label_cached = self._label_cached
-        lines = self._lines
-        tab_width = self.tab_width
         top = self.top
-        get_text_width = self._get_text_width
         get_cursor_from_index = self.get_cursor_from_index
         draw_selection = self._draw_selection
         canvas_add = self.canvas.add
@@ -2550,10 +2541,6 @@ class TextInput(FocusBehavior, Widget):
                 line_num,
                 (selection_start_col, selection_start_row),
                 (selection_end_col, selection_end_row),
-                lines,
-                get_text_width,
-                tab_width,
-                label_cached,
                 width_minus_padding,
                 padding_left,
                 padding_right,
@@ -2570,10 +2557,6 @@ class TextInput(FocusBehavior, Widget):
         line_num,
         selection_start,
         selection_end,
-        lines,
-        get_text_width,
-        tab_width,
-        label_cached,
         width_minus_padding,
         padding_left,
         padding_right,
@@ -2594,21 +2577,12 @@ class TextInput(FocusBehavior, Widget):
         end = x + w
 
         if line_num == selection_start_row:
-            line = lines[line_num]
             beg -= self.scroll_x
-            beg += get_text_width(
-                line[:selection_start_col],
-                tab_width,
-                label_cached
-            )
+            beg += self._get_col_offset(line_num, selection_start_col)
 
         if line_num == selection_end_row:
-            line = lines[line_num]
-            end = (x - self.scroll_x) + get_text_width(
-                line[:selection_end_col],
-                tab_width,
-                label_cached
-            )
+            end = (x - self.scroll_x) + self._get_col_offset(
+                line_num, selection_end_col)
 
         beg = boundary(beg, x, x + width_minus_padding)
         end = boundary(end, x, x + width_minus_padding)
@@ -2712,6 +2686,10 @@ class TextInput(FocusBehavior, Widget):
             }
             self._label_cached = Label(**kw)
         return self._line_options
+
+    def _create_lines_labels(self, lines, lines_flags):
+        # Create the labels of some consecutive lines
+        return [self._create_line_label(line) for line in lines]
 
     def _create_line_label(self, text, hint=False):
         # Create a label from a text, using line options
