@@ -557,10 +557,10 @@ class GestureSurface(FloatLayout):
         twin = self.temporal_window
         get_time = Clock.get_time
 
-        for idx, g in enumerate(gest):
+        for g in gest[:]:
             # Gesture is part of another gesture, just delete it
             if g.was_merged:
-                del gest[idx]
+                gest.remove(g)
                 continue
 
             # Not active == already handled, or has active strokes (it cannot
@@ -598,12 +598,12 @@ class GestureSurface(FloatLayout):
         m = UNDERSHOOT_MARGIN
         rg = self.canvas.remove_group
         gestures = self._gestures
-        for idx, g in enumerate(gestures):
+        for g in gestures[:]:
             if g._cleanup_time is None:
                 continue
             if g._cleanup_time <= Clock.get_time() + m:
                 rg(g.id)
-                del gestures[idx]
+                gestures.remove(g)
                 self.dispatch('on_gesture_cleanup', g)
 
     def on_gesture_start(self, *l):
