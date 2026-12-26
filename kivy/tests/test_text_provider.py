@@ -662,5 +662,21 @@ class TestResolveFontNameCache:
         assert "fonts/Roboto-Regular" in cache
 
 
+class TestMarkupSize:
+    """Invalid [size] values should not break the rest of the text."""
+
+    @pytest.mark.parametrize("size", ["abc", "", "14.5", "abcpx", "px"])
+    def test_invalid_size_keeps_current_size(self, size):
+        from kivy.core.text.markup import MarkupLabel
+
+        label = MarkupLabel(
+            text=f"a[size=30]b[size={size}]c[/size]d[/size]e", font_size=20)
+        label.render()
+        words = [(word.text, word.options["font_size"])
+                 for line in label._cached_lines for word in line.words]
+        assert words == [
+            ("a", 20), ("b", 30), ("c", 30), ("d", 30), ("e", 20)]
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
