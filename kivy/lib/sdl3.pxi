@@ -425,10 +425,11 @@ cdef extern from "SDL.h":
     ctypedef struct SDL_Window
     ctypedef struct SDL_MetalView
     ctypedef struct SDL_DisplayMode:
+        Uint32 displayID
         Uint32 format
         int w
         int h
-        int refresh_rate
+        float refresh_rate
         void *driverdata
 
     cdef enum SDL_IOStatus:
@@ -599,8 +600,10 @@ cdef extern from "SDL.h":
     cdef int SDL_GetNumDisplayModes(int displayIndex)
     cdef int SDL_GetDesktopDisplayMode(int displayIndex, SDL_DisplayMode * mode)
     cdef int SDL_GetCurrentDisplayMode(int displayIndex, SDL_DisplayMode * mode)
-    cdef SDL_DisplayMode * SDL_GetClosestDisplayMode(int displayIndex, const SDL_DisplayMode * mode, SDL_DisplayMode * closest)
-    cdef int SDL_SetWindowFullscreenMode(SDL_Window * window, SDL_DisplayMode * mode)
+    cdef bint SDL_GetClosestFullscreenDisplayMode(
+        Uint32 displayID, int w, int h, float refresh_rate,
+        bint include_high_density_modes, SDL_DisplayMode *closest)
+    cdef bint SDL_SetWindowFullscreenMode(SDL_Window *window, const SDL_DisplayMode *mode)
     cdef const SDL_DisplayMode* SDL_GetWindowFullscreenMode(SDL_Window * window)
     cdef int SDL_GetWindowDisplayIndex(SDL_Window * window)
     cdef Uint32 SDL_GetWindowPixelFormat(SDL_Window * window)

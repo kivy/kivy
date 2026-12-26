@@ -412,13 +412,10 @@ cdef class _WindowSDL3Storage:
         SDL_SetEventEnabled(SDL_EVENT_DROP_TEXT, True)
         SDL_SetEventEnabled(SDL_EVENT_DROP_BEGIN, True)
         SDL_SetEventEnabled(SDL_EVENT_DROP_COMPLETE, True)
-        cdef int w, h
-        SDL_GetWindowSize(self.win, &w, &h)
-
-        # At this point, the window is fully initialized, so we can show it.
+        # On Windows, a hidden fullscreen window can still report the
+        # requested windowed size until SDL shows it.
         SDL_ShowWindow(self.win)
-
-        return w, h
+        return self.window_size
 
     def _set_cursor_state(self, value):
         if value:
@@ -468,7 +465,8 @@ cdef class _WindowSDL3Storage:
         SDL_RaiseWindow(self.win)
 
     def _resize_fullscreen(self, w, h):
-        cdef SDL_DisplayMode* mode
+        cdef const SDL_DisplayMode *mode
+        cdef SDL_DisplayMode closest
 
         if USE_IOS or USE_ANDROID:
             # Changing the fullscreen size on iOS and Android is not supported
@@ -477,11 +475,15 @@ cdef class _WindowSDL3Storage:
             return
 
         mode = SDL_GetWindowFullscreenMode(self.win)
-        mode.w = w
-        mode.h = h
-        SDL_SetWindowFullscreenMode(self.win, mode)
+        if mode == NULL:
+            # Desktop fullscreen follows the display size and has no
+            # exclusive display mode to resize.
+            return
 
-        return mode.w, mode.h
+        if SDL_GetClosestFullscreenDisplayMode(
+                mode.displayID, w, h, mode.refresh_rate, True, &closest):
+            if SDL_SetWindowFullscreenMode(self.win, &closest):
+                return closest.w, closest.h
 
     def _resize_windowed(self, w, h):
         SDL_SetWindowSize(self.win, w, h)
