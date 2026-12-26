@@ -209,7 +209,10 @@ class MarkupLabel(MarkupLabelBase):
                     else:
                         size = int(item)
                 except ValueError:
-                    raise
+                    Logger.warning(
+                        f'Label: invalid markup size {item!r}, keeping the '
+                        'current size. Expected an integer, or a number with '
+                        'a unit such as "16sp"')
                     size = options['font_size']
                 spush('font_size')
                 options['font_size'] = size
