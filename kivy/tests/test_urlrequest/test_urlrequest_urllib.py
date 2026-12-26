@@ -444,6 +444,28 @@ def test_decode_disabled(kivy_clock, httpserver):
 
 
 @pytest.mark.timeout(30)
+@pytest.mark.parametrize('content_type', [
+    'application/octet-stream',
+    'Application/Octet-Stream; charset=utf-8',
+])
+def test_decode_disabled_binary(kivy_clock, httpserver, content_type):
+    """A binary response can also be valid UTF-8."""
+    body = b'\x00'
+    httpserver.expect_request('/blob', method='POST').respond_with_data(
+        body, content_type=content_type,
+    )
+    obj = UrlRequestQueue()
+    req = UrlRequest(
+        httpserver.url_for('/blob'), method='POST',
+        on_success=obj._on_success, decode=False,
+    )
+    wait_for_terminal_event(kivy_clock, obj.queue)
+    assert req.is_finished
+    assert obj.queue[-1][1] == 'success'
+    assert obj.queue[-1][2] == (body,)
+
+
+@pytest.mark.timeout(30)
 def test_file_path(kivy_clock, httpserver, tmp_path):
     """``file_path`` writes the response body to disk instead of memory."""
     body = b'\x00\x01\x02binary payload\xff' * 64

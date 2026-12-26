@@ -84,6 +84,19 @@ class TestCallbacks:
         self._check_queue_values(processed_queue[0], "success")
 
     @responses.activate
+    def test_decode_disabled_binary(self, kivy_clock):
+        queue = UrlRequestQueue([])
+        responses.get(
+            self.url, body=b'\x00', content_type="application/octet-stream"
+        )
+        req = UrlRequest(
+            self.url, on_success=queue._on_success, decode=False
+        )
+        self.wait_request_is_finished(kivy_clock, req)
+        self._check_queue_values(queue.queue[-1], "success")
+        assert queue.queue[-1][2] == (b'\x00',)
+
+    @responses.activate
     def test_on_success_with_finish(self, kivy_clock):
         _queue = UrlRequestQueue([])
         responses.get(
