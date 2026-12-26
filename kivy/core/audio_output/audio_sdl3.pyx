@@ -49,10 +49,10 @@ __all__ = ('SoundSDL3',)
 
 include "../../../kivy/lib/sdl3.pxi"
 
-from os import environ
 from libc.stdlib cimport calloc, free
 
-from kivy.core.audio_output import Sound, SoundLoader, SoundLoadError
+from kivy.core.audio_output import (
+    Sound, SoundLoader, SoundLoadError, _audio_category)
 from kivy.logger import Logger
 from kivy.clock import Clock
 
@@ -63,13 +63,6 @@ _mixer_error = None
 
 cdef str sdl_error():
     return (<bytes>SDL_GetError()).decode('utf-8', 'replace')
-
-_AUDIO_CATEGORIES = {
-    'ambient': b'AVAudioSessionCategoryAmbient',
-    'soloambient': b'AVAudioSessionCategorySoloAmbient',
-    'playback': b'AVAudioSessionCategoryPlayback',
-    'playandrecord': b'AVAudioSessionCategoryPlayAndRecord',
-}
 
 # SDL3_mixer decoder names (src/decoder_*.c) and the extensions each plays.
 # XMP and GME lists: the formats libxmp 4.7 and game-music-emu 0.6.4 read as
@@ -142,16 +135,9 @@ cdef bint mix_init_library():
 
 
 cdef set_audio_category_hint():
-    category = environ.get('KIVY_AUDIO_CATEGORY')
-    if not category:
-        return
-    value = _AUDIO_CATEGORIES.get(category.lower())
-    if value is None:
-        Logger.warning(
-            'AudioSDL3: Ignoring unknown KIVY_AUDIO_CATEGORY {!r}, expected '
-            'one of {}'.format(category, ', '.join(_AUDIO_CATEGORIES)))
-        return
-    SDL_SetHint(b'SDL_AUDIO_CATEGORY', <bytes>value)
+    name = _audio_category()
+    if name is not None:
+        SDL_SetHint(b'SDL_AUDIO_CATEGORY', <bytes>name.encode())
 
 
 cdef bint mix_open_device():
