@@ -122,7 +122,7 @@ class CodeInput(CodeNavigationBehavior, TextInput):
 
     def on_style(self, *args):
         self.formatter = BBCodeFormatter(style=self.style)
-        self._trigger_update_graphics()
+        self._trigger_refresh_text()
 
     def _create_lines_labels(self, lines, lines_flags):
         # A wrapped line is shown in several rows. Highlight them together, or
@@ -153,17 +153,25 @@ class CodeInput(CodeNavigationBehavior, TextInput):
         super(CodeInput, self)._set_line_text(line_num, text)
         self._refresh_wrapped_line(line_num)
 
-    def _refresh_wrapped_line(self, row):
-        # highlight all the rows of the line that the row is a part of
+    def _get_wrapped_line(self, row):
+        # get the first and last + 1 rows of the line that the row is a part of
         flags = self._lines_flags
         start, end = row, row + 1
         while start > 0 and not flags[start] & FL_IS_LINEBREAK:
             start -= 1
         while end < len(flags) and not flags[end] & FL_IS_LINEBREAK:
             end += 1
+        return start, end
+
+    def _refresh_wrapped_line(self, row):
+        # highlight all the rows of the line that the row is a part of
+        if row >= len(self._lines_flags):
+            # an on_text handler already changed the text again
+            return
+        start, end = self._get_wrapped_line(row)
         if end - start > 1:
             self._lines_labels[start:end] = self._create_lines_labels(
-                self._lines[start:end], flags[start:end])
+                self._lines[start:end], self._lines_flags[start:end])
 
     def _create_line_label(self, text, hint=False, bbcode=None):
         # Create a label from a text, using line options
@@ -200,7 +208,7 @@ class CodeInput(CodeNavigationBehavior, TextInput):
         kw = super(CodeInput, self)._get_line_options()
         kw['markup'] = True
         kw['valign'] = 'top'
-        kw['codeinput'] = repr(self.lexer)
+        kw['codeinput'] = repr((self.lexer, self.formatter.style))
         return kw
 
     def _get_text_width(self, text, tab_width, _label_cached):
@@ -213,6 +221,27 @@ class CodeInput(CodeNavigationBehavior, TextInput):
         lbl = self._create_line_label(text)
         width = lbl.width
         Cache_append('textinput.width', cid, width)
+        return width
+
+    def _get_col_offset(self, row, col):
+        # The highlighting can change the width of the text, so measure the
+        # part of the row with the highlighting it has in the whole line.
+        if not col:
+            return 0
+        if self.password:
+            return super(CodeInput, self)._get_col_offset(row, col)
+        start, end = self._get_wrapped_line(row)
+        rows = self._lines[start:end]
+        row -= start
+        text = rows[row][:col]
+        rows[row:row + 1] = [text, rows[row][col:]]
+
+        cid = u'{}\0{}\0{}'.format(rows, row, self._get_line_options())
+        width = Cache_get('textinput.width', cid)
+        if width is None:
+            bbcode = self._get_rows_bbcode(rows)[row]
+            width = self._create_line_label(text, bbcode=bbcode).width
+            Cache_append('textinput.width', cid, width)
         return width
 
     def _expand_tabs(self, text):

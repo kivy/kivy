@@ -40,10 +40,14 @@ def code_colors(kivy_init, monkeypatch):
 
 
 def create_code_input(**kwargs):
+    from kivy.clock import Clock
     from kivy.uix.codeinput import CodeInput
 
-    widget = CodeInput(size=(200, 200), size_hint=(None, None), **kwargs)
+    kwargs.setdefault('size', (200, 200))
+    widget = CodeInput(size_hint=(None, None), **kwargs)
     widget._refresh_text_from_property()
+    # run what was scheduled when it was created
+    Clock.tick()
     return widget
 
 
@@ -88,13 +92,89 @@ def test_colors_of_wrapped_lines_after_edits(code_colors):
     assert_colors_ignore_wrapping(widget, code_colors)
 
 
-def test_colors_change_with_style_name(code_colors):
+def test_text_handler_removes_the_edited_row(kivy_init):
+    widget = create_code_input(text='a = 1\nb = 2\nc = 3')
+    widget.cursor = (5, 2)
+
+    def keep_two_lines(widget, text):
+        if text.count('\n') > 1:
+            widget.text = text.split('\n', 1)[1]
+
+    widget.bind(text=keep_two_lines)
+    widget.insert_text('4')
+    assert widget._lines == ['b = 2', 'c = 34']
+
+
+def get_style(name):
+    from pygments.styles import get_style_by_name
+
+    return get_style_by_name(name)
+
+
+@pytest.mark.parametrize('name, value', [
+    ('style_name', 'monokai'), ('style', get_style('monokai'))])
+def test_colors_change_with_style(code_colors, name, value):
+    from kivy.clock import Clock
+
     widget = create_code_input(text='x = "text"')
     old_colors = code_colors(widget)
 
-    widget.style_name = 'monokai'
-    widget._refresh_text_from_property()
+    setattr(widget, name, value)
+    Clock.tick()
 
     new_colors = code_colors(widget)
     assert [char for char, _ in new_colors] == list(widget.text)
     assert new_colors != old_colors
+
+
+# bold characters have another width in this font
+PROPORTIONAL_FONT = {'font_name': 'Roboto', 'font_size': 30}
+
+
+def assert_offsets_match_rows(widget):
+    """The cursor, a selection and a touch at the end of a row are where the
+    text of the row ends.
+    """
+    for row, line in enumerate(widget._lines):
+        width = widget._lines_labels[row].width
+        widget.cursor = len(line), row
+        assert widget.cursor_offset() == width
+
+        end = widget.cursor_index()
+        widget.select_text(end - len(line), end)
+        widget._update_graphics()
+        rect = widget.canvas.get_group('selection')[-1]
+        assert rect.size[0] == width
+
+        x, y = widget.cursor_pos
+        assert widget.get_cursor_from_xy(
+            x, y - widget.line_height / 2) == (len(line), row)
+
+
+@pytest.mark.parametrize('text', [
+    '# import class while return for import class while return False None True',
+    'x = "import class while return for import class while return False None"',
+    'import class while return for import class while return False None True',
+])
+def test_offsets_in_wrapped_lines(kivy_init, text):
+    widget = create_code_input(text=text, size=(400, 300), **PROPORTIONAL_FONT)
+    assert len(widget._lines) > 1
+    assert_offsets_match_rows(widget)
+
+
+@pytest.mark.parametrize('name, value', [
+    ('style_name', 'monokai'), ('style', get_style('monokai'))])
+def test_offsets_change_with_style(kivy_init, name, value):
+    from kivy.clock import Clock
+
+    widget = create_code_input(
+        text='import class while return for None True False',
+        size=(1400, 300), **PROPORTIONAL_FONT)
+    assert_offsets_match_rows(widget)
+    old_width = widget._lines_labels[0].width
+
+    setattr(widget, name, value)
+    Clock.tick()
+
+    assert widget._lines_labels[0].width != old_width
+    assert_offsets_match_rows(widget)
