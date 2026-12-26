@@ -1294,6 +1294,30 @@ Spelling
 No code changes are needed. Apps that installed PyObjC only for spelling
 can remove it.
 
+=====
+Image
+=====
+
+*Playing animated webp files*
+
+**Behavior Changes**
+
+- Kivy 2.x.x couldn't play an animated ``webp`` file with its default
+  providers. In Kivy 3.x.x the ``pil`` provider plays it, if Pillow is
+  installed.
+- The ``sdl3`` and ``imageio`` (macOS and iOS) providers come first, but only
+  load the first frame. Kivy logs a warning when that happens.
+
+**Migration Impact**
+
+To play the animation, request the ``pil`` provider for the image:
+
+.. code-block:: kv
+
+    Image:
+        source: 'anim.webp'
+        image_provider: 'pil'
+
 ===
 SVG
 ===
