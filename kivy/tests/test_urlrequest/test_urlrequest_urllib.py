@@ -14,7 +14,7 @@ import threading
 from base64 import b64encode
 from datetime import datetime
 from time import sleep
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import quote, urlparse, urlunparse
 
 import pytest
 
@@ -240,6 +240,46 @@ def test_auth_auto(kivy_clock, httpserver):
     ensure_called_from_thread(obj.queue)
     check_progress_then_terminal(obj.queue)
     assert obj.queue[-1][2] == ({'authenticated': True, 'user': 'user'},)
+
+
+@pytest.mark.timeout(30)
+def test_auth_auto_percent_encoded(kivy_clock, httpserver):
+    """Percent-encoded userinfo is decoded before building the header.
+
+    Characters such as ``@``, ``:`` or ``/`` must be percent-encoded in
+    the userinfo part of a URL (RFC 3986), e.g. an e-mail address used as
+    the user name. The server must receive the decoded credentials.
+    """
+    user = 'me@example.com'
+    password = 'p@ss:w/rd%'
+    expected = _basic_auth_header(user, password)['Authorization']
+    httpserver.expect_request(
+        '/basic-auth-encoded', headers={'Authorization': expected}
+    ).respond_with_json({'authenticated': True, 'user': user})
+    httpserver.expect_request('/basic-auth-encoded') \
+        .respond_with_data('Unauthorized', status=401)
+    obj = UrlRequestQueue()
+    url = _embed_userinfo(
+        httpserver.url_for('/basic-auth-encoded'),
+        quote(user, safe=''), quote(password, safe='')
+    )
+
+    req = UrlRequest(
+        url,
+        on_success=obj._on_success,
+        on_progress=obj._on_progress,
+        on_error=obj._on_error,
+        on_failure=obj._on_failure,
+        on_redirect=obj._on_redirect,
+        debug=True,
+    )
+    wait_for_terminal_event(kivy_clock, obj.queue)
+    assert req.is_finished
+
+    ensure_called_from_thread(obj.queue)
+    check_progress_then_terminal(obj.queue)
+    assert obj.queue[-1][1] == 'success'
+    assert obj.queue[-1][2] == ({'authenticated': True, 'user': user},)
 
 
 @pytest.mark.timeout(30)
