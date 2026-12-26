@@ -40,7 +40,7 @@ jobs:
         python -m pip install --upgrade meson ninja
     - name: Cache the dependencies
       id: deps-cache
-      uses: actions/cache@v5
+      uses: actions/cache@v6
       with:
         path: kivy-dependencies/dist
         key: windows-deps-${{ matrix.arch }}-${{ hashFiles('tools/build_windows_dependencies.sh', 'tools/build_thorvg.sh', 'tools/thorvg-patches/*.patch') }}
