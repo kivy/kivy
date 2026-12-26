@@ -1,3 +1,5 @@
+import gc
+
 import pytest
 
 
@@ -96,4 +98,46 @@ def test_switch_to_another_tab_in_on_current_tab(panel):
     panel.switch_to(second)
 
     assert panel.current_tab is first
+    assert _shown(panel) == ["first"]
+
+
+def test_replace_content_of_tab_selected_by_id(panel):
+    """The ids of a kv rule are weak proxies."""
+    from kivy.uix.label import Label
+
+    second = panel.tab_list[0]
+    panel.switch_to(second.proxy_ref)
+    assert _shown(panel) == ["second"]
+
+    _replace_child(second, Label(text="new"))
+
+    assert _shown(panel) == ["new"]
+
+
+def test_switch_by_id_to_current_tab_with_new_content(panel):
+    from kivy.uix.label import Label
+
+    second = panel.tab_list[0]
+    panel.switch_to(second)
+    second.content = Label(text="new")
+
+    panel.switch_to(second.proxy_ref)
+
+    assert _shown(panel) == ["new"]
+
+
+def test_remove_tab_selected_by_id_in_on_current_tab(panel):
+    def close_second(_, tab):
+        if tab.text == "second":
+            panel.switch_to(panel.tab_list[-1])
+            panel.remove_widget(tab)
+            gc.collect()
+
+    panel.bind(current_tab=close_second)
+
+    # nothing but the panel keeps the second tab alive
+    panel.switch_to(panel.tab_list[0].proxy_ref)
+
+    assert [tab.text for tab in panel.tab_list] == ["first"]
+    assert panel.current_tab.text == "first"
     assert _shown(panel) == ["first"]

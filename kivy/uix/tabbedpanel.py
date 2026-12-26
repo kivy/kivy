@@ -534,10 +534,14 @@ class TabbedPanel(GridLayout):
         <https://github.com/kivy/kivy/issues/3493#issuecomment-121567969>`_
         for full example.
         '''
+        # header can be a weak proxy (a kv id): keep the tab alive while the
+        # on_current_tab handlers run, as they can remove it
+        tab = header.__self__
         self._current_tab.activated = False
         header.activated = True
         self._current_tab = header
-        if self._current_tab is not header:
+        # the current tab can be a weak proxy too, so don't compare by identity
+        if self._current_tab != tab:
             # an on_current_tab handler switched to another tab
             return
         # the handler can also change the content of the tab
