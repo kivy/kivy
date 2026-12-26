@@ -63,7 +63,6 @@ A file goes to the first provider, in this order, that claims its extension:
   macOS and iOS (m4a, aac, caf, aiff), ``android`` on Android (m4a, aac,
   opus, MIDI, ``content://`` URIs).
 - ``gstplayer``, where GStreamer is installed (Windows, Linux, Raspberry Pi).
-- ``ffpyplayer``, where it's installed.
 
 To change the order, set ``KIVY_AUDIO_OUTPUT`` (see :ref:`environment`) or
 pass ``audio_output_provider`` to :meth:`SoundLoader.load`.
@@ -85,7 +84,7 @@ Querying available providers
 To see which providers are available on your system::
 
     from kivy.core.audio_output import SoundLoader
-    print(SoundLoader.available_providers())  # e.g., ['sdl3', 'ffpyplayer']
+    print(SoundLoader.available_providers())  # e.g., ['sdl3', 'gstplayer']
 
 Using ``audio_output_provider`` parameter
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -97,8 +96,8 @@ Specify a provider when loading a sound::
     # Load with SDL3 provider
     sound = SoundLoader.load('music.mp3', audio_output_provider='sdl3')
 
-    # Load with ffpyplayer provider
-    sound = SoundLoader.load('music.mp3', audio_output_provider='ffpyplayer')
+    # Load with GStreamer provider
+    sound = SoundLoader.load('music.mp3', audio_output_provider='gstplayer')
 
 Strict mode
 ~~~~~~~~~~~
@@ -303,7 +302,7 @@ class SoundLoader:
 
         .. versionadded:: 3.0.0
 
-        :returns: List of provider name strings (e.g., ['sdl3', 'ffpyplayer'])
+        :returns: List of provider name strings (e.g., ['sdl3', 'gstplayer'])
         '''
         return list(SoundLoader._loaders_by_name.keys())
 
@@ -313,8 +312,8 @@ class SoundLoader:
 
         :param filename: Path to the audio file to load, a ``file://`` URL,
             or a URL whose scheme a provider opens (see :meth:`Sound.schemes`).
-        :param audio_output_provider: Optional provider name (e.g., 'sdl3',
-            'ffpyplayer'), tried first. If it's unknown, doesn't claim the
+        :param audio_output_provider: Optional provider name (e.g.,
+            'gstplayer'), tried first. If it's unknown, doesn't claim the
             file, or fails to load it, a warning is logged and the other
             providers are tried in the default order. Use
             :meth:`available_providers` to get a list of available providers.
@@ -842,7 +841,5 @@ try:
     audio_libs.append(make_provider_tuple('gstplayer', all_providers))
 except ImportError:
     pass
-
-audio_libs.append(make_provider_tuple('ffpyplayer', all_providers))
 
 libs_loaded = core_register_libs('audio_output', audio_libs)

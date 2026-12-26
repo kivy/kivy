@@ -38,8 +38,7 @@ SDL's dummy driver, and the ``test_timing_*`` tests are skipped: there
 they would time the runner, not the provider. ``mediafoundation`` can't
 open a file without a device, so its tests here skip; ``android`` and
 ``avplayer`` on devices run only as fakes (``test_audio_android.py``,
-``test_audio_avplayer.py``), and ``ffpyplayer`` isn't run
-(``_KNOWN_CRASHES``). For a change to a provider, run this file with
+``test_audio_avplayer.py``). For a change to a provider, run this file with
 ``KIVY_TEST_AUDIO_TIMING=1`` on a machine with an audio device.
 
 Files in ``audio_fixtures/``, each in every format of ``EXTENSIONS``:
@@ -85,12 +84,7 @@ _KNOWN_FAILURES = {
 
 # Cases that crash the test process, in the same format. They are reported
 # as xfail without running; remove the entry with the fix.
-_KNOWN_CRASHES = {
-    # unload() leaves each MediaPlayer running until garbage collection,
-    # and after a few dozen tests ffpyplayer segfaults in load() or
-    # get_pts(); with damaged.ogg, whose duration never arrives, every time.
-    ('ffpyplayer', '*', '*', '*'),
-}
+_KNOWN_CRASHES = {}
 
 # Damaged files a provider must report through on_error: its native play
 # fails, or playback ends having played nothing. Other damaged files may
