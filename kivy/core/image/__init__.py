@@ -514,8 +514,8 @@ class ImageLoaderBase(object):
 
     def _get_texture(self, count, imagedata_provider):
         fname = self.filename
-        base_uid = f'{fname}|{self._mipmap:d}|{count:d}'
-        uid = f'{base_uid}{self._cache_key_suffix}'
+        uid = (f'{fname}|{self._mipmap:d}|{count:d}'
+               f'{self._cache_key_suffix}')
         texture = Cache.get('kv.texture', uid)
 
         if texture is None:
@@ -524,7 +524,8 @@ class ImageLoaderBase(object):
                 return None
             source = (f"{'zip|' if fname.endswith('.zip') else ''}"
                       f"{self._nocache}|")
-            imagedata.source = f'{source}{base_uid}'
+            # Texture.reload() loads the image again with these values
+            imagedata.source = f'{source}{uid}'
             texture = Texture.create_from_data(
                 imagedata, mipmap=self._mipmap)
             if not self._nocache:

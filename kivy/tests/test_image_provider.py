@@ -934,6 +934,103 @@ class TestZipLazyLoading:
         assert img.image.textures._zip is None
 
 
+class TestTextureReload:
+    """Images must look the same after the graphics context is reloaded."""
+
+    COLORS = [(255, 0, 0), (0, 255, 0), (0, 0, 255)]
+
+    @pytest.fixture
+    def reload_graphics(self, kivy_window):
+        from kivy.graphics.context import get_context
+        from kivy.utils import platform
+
+        if platform == "macosx":
+            pytest.skip(
+                "get_context().reload() fails on macOS CI with "
+                "Shader: <fragment> failed to compile (gl:0)"
+            )
+        return get_context().reload
+
+    def _save_frames(self, path):
+        """Save an animated image with one frame per color."""
+        PILImage = pytest.importorskip("PIL.Image")
+
+        frames = [PILImage.new("RGB", (4, 4), c) for c in self.COLORS]
+        frames[0].save(
+            path, save_all=True, append_images=frames[1:], lossless=True
+        )
+        return str(path)
+
+    @staticmethod
+    def _get_colors(textures):
+        return [tuple(texture.pixels[:3]) for texture in textures]
+
+    @pytest.mark.parametrize("ext", ["gif", "GIF", "png", "tiff", "webp"])
+    def test_animated_image(self, tmp_path, reload_graphics, ext):
+        """All frames come back, whatever the file format is."""
+        from kivy.core.image import Image as CoreImage
+
+        path = self._save_frames(tmp_path / f"image.{ext}")
+        img = CoreImage(path, image_provider="pil", anim_delay=-1)
+        textures = img.image.textures
+        assert self._get_colors(textures) == self.COLORS
+
+        reload_graphics()
+        assert self._get_colors(textures) == self.COLORS
+
+    def test_later_frame_only(self, tmp_path, reload_graphics):
+        """A frame comes back when frame 0 is no longer in use."""
+        from kivy.core.image import Image as CoreImage
+
+        path = self._save_frames(tmp_path / "image.gif")
+        img = CoreImage(path, nocache=True, anim_delay=-1)
+        texture = img.image.textures[2]
+        del img
+
+        reload_graphics()
+        assert self._get_colors([texture]) == self.COLORS[2:]
+
+    def test_requested_provider(self, tmp_path, reload_graphics, monkeypatch):
+        """The requested provider is used again, not the first in the order."""
+        from kivy.core.image import Image as CoreImage, ImageLoader
+
+        path = self._save_frames(tmp_path / "image.gif")
+        pil_loader = ImageLoader.loaders_by_name["pil"]
+
+        class FirstFrameLoader(pil_loader):
+            _provider_name = "first_frame"
+
+            def load(self, filename):
+                return super().load(filename)[:1]
+
+        monkeypatch.setattr(
+            ImageLoader, "loaders", [FirstFrameLoader, *ImageLoader.loaders]
+        )
+        img = CoreImage(path, image_provider="pil", anim_delay=-1)
+        textures = img.image.textures
+
+        reload_graphics()
+        assert self._get_colors(textures) == self.COLORS
+
+    def test_two_images_of_one_zip(self, tmp_path, reload_graphics):
+        """Each image gets its own textures, as they are freed separately."""
+        from kivy.core.image import Image as CoreImage
+
+        test_image = Path(__file__).parent / "test_button.png"
+        zip_path = tmp_path / "sequence.zip"
+        with zipfile.ZipFile(zip_path, "w") as zf:
+            zf.write(test_image, "frame_0.png")
+            zf.write(test_image, "frame_1.png")
+        images = [
+            CoreImage(str(zip_path), nocache=True, anim_delay=-1)
+            for _ in range(2)
+        ]
+        textures = [t for img in images for t in img.image.textures]
+
+        reload_graphics()
+        assert len({texture.id for texture in textures}) == 4
+
+
 class TestInlineFallback:
     """Every loader tried on in-memory data must see the whole stream."""
 
