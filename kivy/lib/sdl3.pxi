@@ -554,6 +554,7 @@ cdef extern from "SDL.h":
     cdef int SDL_PollEvent(SDL_Event * event) nogil
     cdef void SDL_SetEventFilter(SDL_EventFilter filter, void* userdata)
     cdef SDL_IOStream * SDL_IOFromMem(void *mem, int size)
+    cdef void SDL_INIT_INTERFACE(SDL_IOStreamInterface *iface)
     cdef SDL_IOStream * SDL_OpenIO(const SDL_IOStreamInterface *iface, void *userdata)
     cdef void SDL_CloseIO(SDL_IOStream *area)
     cdef int SDL_GetRendererInfo(SDL_Renderer *renderer, SDL_RendererInfo *info)

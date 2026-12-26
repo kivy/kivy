@@ -4,7 +4,6 @@ from base64 import b64encode
 from urllib.parse import quote_from_bytes
 import os
 import tempfile
-from kivy import setupconfig
 
 
 class DataURITestCase(unittest.TestCase):
@@ -48,54 +47,19 @@ class ImageTestCase(unittest.TestCase):
         if not i1._image._data[0].data:
             self.fail('Image has no data even with keep_data = True')
 
-    @unittest.skip("Travis on Xenial don't have SDL_image >= 2.0.5")
     def test_save_into_bytesio(self):
-        Image = self.cls
-
-        if setupconfig.PLATFORM == "darwin":
-            # XXX on OSX CI Builder, img_sdl3 is not used
-            # therefore the test below wont work yet with imageio only.
-            return
-
-        # load kivy logo
-        img = Image.load("data/logo/kivy-icon-512.png")
-        self.assertIsNotNone(img)
+        img = self.cls(self.image, keep_data=True)
 
         # try to save without any format
-        with self.assertRaises(Exception) as context:
+        with self.assertRaises(Exception):
+            img.save(io.BytesIO())
+
+        for fmt, start in (("png", b"\x89PNG"), ("jpg", b"\xff\xd8\xff")):
             bio = io.BytesIO()
-            img.save(bio)
-
-        # save it in png
-        bio = io.BytesIO()
-        # if False, then there is no provider
-        self.assertTrue(img.save(bio, fmt="png"))
-        pngdata = bio.read()
-        self.assertTrue(len(pngdata) > 0)
-
-        # try to save in a filename
-        try:
-            _, filename = tempfile.mkstemp(suffix=".png")
-            self.assertTrue(img.save(filename, fmt="png"))
-        finally:
-            os.unlink(filename)
-
-        # XXX Test wrote but temporary commented
-        # XXX because of the issue #6123 on OSX
-        # XXX https://github.com/kivy/kivy/issues/6123
-        # with open(filename, "rb") as fd2:
-        #     pngdatafile = fd2.read()
-        # # check the png file data is the same as bytesio
-        # self.assertTrue(pngdata == pngdatafile)
-
-        # save it in jpeg
-        bio = io.BytesIO()
-        # if False, then there is no provider
-        self.assertTrue(img.save(bio, fmt="jpg"))
-        self.assertTrue(len(bio.read()) > 0)
-
-        with tempfile.NamedTemporaryFile(suffix=".jpg") as fd:
-            self.assertTrue(img.save(fd.name))
+            # if False, then there is no provider
+            self.assertTrue(img.save(bio, fmt=fmt))
+            # the BytesIO is ready to be read from its start
+            self.assertTrue(bio.read().startswith(start))
 
 
 class PILAnimatedGifTestCase(unittest.TestCase):

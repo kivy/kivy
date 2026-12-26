@@ -4,23 +4,18 @@ include '../../lib/sdl3.pxi'
 import io
 from kivy.logger import Logger
 from libc.string cimport memset
-from libc.stdlib cimport malloc
 from libcpp cimport bool
-
-
-cdef struct BytesIODataContainer:
-    void* data
 
 
 cdef size_t rwops_bytesio_like_write(void *userdata, const void *ptr, size_t size, SDL_IOStatus *status) noexcept:
     cdef char *c_string = <char *>ptr
-    bytesio = <object>(<BytesIODataContainer*>userdata).data
+    bytesio = <object>userdata
     bytesio.write(c_string[:size * 1])
     return size * 1
 
 
 cdef bool rwops_bytesio_like_close(void *userdata) noexcept:
-    bytesio = <object>(<BytesIODataContainer*>userdata).data
+    bytesio = <object>userdata
     bytesio.seek(0)
     return 1
 
@@ -28,16 +23,13 @@ cdef bool rwops_bytesio_like_close(void *userdata) noexcept:
 cdef SDL_IOStream *rwops_bridge_to_bytesio_like(bytesio):
     cdef SDL_IOStreamInterface io_interface
     cdef SDL_IOStream *rwops
-    cdef BytesIODataContainer *bytesiocontainer
 
     # works only for write.
-    bytesiocontainer.data = <void *>bytesio
-    io_interface.seek = NULL
-    io_interface.read = NULL
+    SDL_INIT_INTERFACE(&io_interface)
     io_interface.write = &rwops_bytesio_like_write
     io_interface.close = &rwops_bytesio_like_close
 
-    rwops = SDL_OpenIO(&io_interface, bytesiocontainer)
+    rwops = SDL_OpenIO(&io_interface, <void *>bytesio)
 
     return rwops
 
@@ -110,9 +102,9 @@ def save(filename, w, h, pixelfmt, pixels, flipped, imagefmt, quality=90):
     else:
         rwops = rwops_bridge_to_bytesio_like(filename)
         if imagefmt == "png":
-            IMG_SavePNG_IO(image, rwops, 1)
+            IMG_SavePNG_IO(image, rwops, 0)
         elif imagefmt == "jpg":
-            IMG_SaveJPG_IO(image, rwops, 1, quality)
+            IMG_SaveJPG_IO(image, rwops, 0, quality)
         SDL_CloseIO(rwops)
 
     if image:
