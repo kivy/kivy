@@ -100,6 +100,7 @@ SDLK_F12 = 1073741893
 SDLK_F13 = 1073741894
 SDLK_F14 = 1073741895
 SDLK_F15 = 1073741896
+SDLK_AC_BACK = 1073742106
 
 
 class SDL3MotionEvent(MotionEvent):
@@ -209,7 +210,7 @@ class WindowSDL(WindowBase):
             self.key_map[127] = 8
         elif platform == 'android':
             # map android back button to escape
-            self.key_map[1073742094] = 27
+            self.key_map[SDLK_AC_BACK] = 27
 
         self.bind(minimum_width=self._set_minimum_size,
                   minimum_height=self._set_minimum_size)
@@ -693,11 +694,7 @@ class WindowSDL(WindowBase):
                 except KeyError:
                     pass
 
-                if action == 'keydown':
-                    self._update_modifiers(mod, key)
-                else:
-                    # ignore the key, it has been released
-                    self._update_modifiers(mod)
+                self._update_modifiers(mod)
 
                 # if mod in self._meta_keys:
                 if (key not in self._modifiers and
@@ -841,41 +838,28 @@ class WindowSDL(WindowBase):
         """Update modifiers state from current SDL state"""
         self._update_modifiers(self._win.get_current_key_modifiers())
 
-    def _update_modifiers(self, mods=None, key=None):
-        if mods is None and key is None:
+    def _update_modifiers(self, mods=None):
+        if mods is None:
             return
+        # ``mods`` is SDL's KMOD_* bitmask. On a key down it already includes
+        # the pressed key, if that is a modifier. Never compare keycodes with
+        # KMOD_*: they are unrelated values that overlap.
         modifiers = set()
 
-        if mods is not None:
-            if mods & (KMOD_RSHIFT | KMOD_LSHIFT):
-                modifiers.add('shift')
-            if mods & (KMOD_RALT | KMOD_LALT | KMOD_MODE):
-                modifiers.add('alt')
-            if mods & (KMOD_RCTRL | KMOD_LCTRL):
-                modifiers.add('ctrl')
-            if mods & (KMOD_RGUI | KMOD_LGUI):
-                modifiers.add('meta')
-            if mods & KMOD_NUM:
-                modifiers.add('numlock')
-            if mods & KMOD_CAPS:
-                modifiers.add('capslock')
-
-        if key is not None:
-            if key in (KMOD_RSHIFT, KMOD_LSHIFT):
-                modifiers.add('shift')
-            if key in (KMOD_RALT, KMOD_LALT, KMOD_MODE):
-                modifiers.add('alt')
-            if key in (KMOD_RCTRL, KMOD_LCTRL):
-                modifiers.add('ctrl')
-            if key in (KMOD_RGUI, KMOD_LGUI):
-                modifiers.add('meta')
-            if key == KMOD_NUM:
-                modifiers.add('numlock')
-            if key == KMOD_CAPS:
-                modifiers.add('capslock')
+        if mods & (KMOD_RSHIFT | KMOD_LSHIFT):
+            modifiers.add('shift')
+        if mods & (KMOD_RALT | KMOD_LALT | KMOD_MODE):
+            modifiers.add('alt')
+        if mods & (KMOD_RCTRL | KMOD_LCTRL):
+            modifiers.add('ctrl')
+        if mods & (KMOD_RGUI | KMOD_LGUI):
+            modifiers.add('meta')
+        if mods & KMOD_NUM:
+            modifiers.add('numlock')
+        if mods & KMOD_CAPS:
+            modifiers.add('capslock')
 
         self._modifiers = list(modifiers)
-        return
 
     def request_keyboard(
             self, callback, target, input_type='text', keyboard_suggestions=True

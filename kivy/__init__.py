@@ -170,7 +170,8 @@ def kivy_usage():
             and instead passed to your program.
 
             Set KIVY_NO_ARGS=1 in your environment or before you import Kivy to
-            disable Kivy's argument parser.
+            disable Kivy's argument parser. It is also disabled inside an
+            IPython kernel (Jupyter, VS Code, ...).
 
         -h, --help
             Prints this help message.
@@ -253,6 +254,19 @@ kivy_data_dir = environ.get('KIVY_DATA_DIR',
 #: Kivy binary deps directory
 kivy_binary_deps_dir = environ.get('KIVY_BINARY_DEPS',
                                    join(kivy_base_dir, 'binary_deps'))
+# Windows: Kivy's wheels carry the extensions' DLLs (SDL3 and friends) in
+# kivy.libs, which delvewheel registers at the top of this file. A build that
+# wasn't repaired (in place, editable, or pip installing the sdist) uses them
+# from the KIVY_DEPS_ROOT it was built with, like the rpath on Linux/macOS.
+if sys.platform == 'win32' and not exists(
+        join(dirname(kivy_base_dir), 'kivy.libs')):
+    try:
+        from kivy.setupconfig import WINDOWS_DEPS_BIN as _deps_bin
+    except ImportError:
+        _deps_bin = ''
+    if _deps_bin and exists(_deps_bin):
+        import os as _os
+        _os.add_dll_directory(_deps_bin)
 #: Kivy glsl shader directory
 kivy_shader_dir = join(kivy_data_dir, 'glsl')
 #: Kivy icons config path (don't remove the last '')
@@ -282,7 +296,8 @@ for examples_dir in (
 #   GStreamer found another way (the official installer,
 #   KIVY_GSTREAMER_ROOT) also reads: its 1.18 plugins would load into it.
 # - glew, glew_dev. Kivy 3 has no glew backend.
-_OBSOLETE_DEPS = ('gstreamer', 'gstreamer_dev', 'glew', 'glew_dev')
+_OBSOLETE_DEPS = ('gstreamer', 'gstreamer_dev', 'glew', 'glew_dev',
+                  'sdl3', 'sdl3_dev', 'angle')
 
 # if there are deps, import them so they can do their magic.
 _packages = []
@@ -392,9 +407,16 @@ if not environ.get('KIVY_DOC_INCLUDE'):
     level = LOG_LEVELS.get(Config.get('kivy', 'log_level'))
     Logger.setLevel(level=level)
 
+    # Inside an IPython kernel (Jupyter, VS Code, Spyder, Colab, ...) the
+    # arguments are the kernel's, such as ``-f <connection file>``.
+    _kernel_args = any(
+        name in sys.argv[0]
+        for name in ('kernel_launcher', 'ipykernel', 'spyder_kernels'))
+
     # Can be overridden in command line
     if ('KIVY_UNITTEST' not in environ and
             'KIVY_PACKAGING' not in environ and
+            not _kernel_args and
             environ.get('KIVY_NO_ARGS', "false") not in ('true', '1', 'yes')):
         # save sys argv, otherwise, gstreamer use it and display help..
         sys_argv = sys.argv

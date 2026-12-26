@@ -15,6 +15,20 @@ from kivy.logger import LoggerHistory
 
 class WindowBaseTest(GraphicUnitTest):
 
+    def test_move_notifies_position_without_recreating_window(self):
+        win = self.Window
+        left, top = mock.Mock(), mock.Mock()
+        win.bind(left=left, top=top)
+        try:
+            with mock.patch.object(win, '_get_window_pos',
+                                   return_value=(120, 80)):
+                win.dispatch('on_move')
+            left.assert_called_once_with(win, 120)
+            top.assert_called_once_with(win, 80)
+            assert not win.trigger_create_window.is_triggered
+        finally:
+            win.unbind(left=left, top=top)
+
     def test_to_normalized_pos(self):
         win = self.Window
         old_system_size = win.system_size[:]

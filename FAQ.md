@@ -246,7 +246,7 @@ this. The underlying issue depends on many things:
     - Please read [this](https://superuser.com/questions/284342/what-are-path-and-other-environment-variables-and-how-can-i-set-or-use-them) and [this](https://www.digitalcitizen.life/simple-questions-what-are-environment-variables) for more details on ``PATH``.
     - The best tool to troubleshoot this is with [Dependency Walker](http://www.dependencywalker.com/) explained [here](https://www.thewindowsclub.com/dependency-walker-download>) and [here](https://kb.froglogic.com/display/KB/Analyzing+dependencies+with+Dependency+Walker).
     - But ensure that you're launching it from the identical environment that you start Python.
-  - Ensure you have all dependencies installed (like `kivy_deps.sdl3`).
+  - Ensure you have all dependencies installed. Since Kivy 3.0.0 the Windows wheels include SDL3 and ANGLE; an old `kivy_deps.sdl3` or `kivy_deps.angle` left installed is ignored, and can be uninstalled.
   - Maybe your drivers have some missing OpenGL symbols? Try to switch to another graphics backend with ``KIVY_GL_BACKEND``.
   - Maybe your [Pycharm configuration is incorrect](https://stackoverflow.com/questions/49466785/kivy-error-python-2-7-sdl2-import-error).
 
