@@ -460,6 +460,7 @@ class UrlRequestBase(Thread):
             elif result == 'killed':
                 if self._debug:
                     Logger.debug('UrlRequest: Cancelled by user')
+                self._is_finished = True
                 if self.on_cancel:
                     func = self.on_cancel()
                     if func:
@@ -478,7 +479,7 @@ class UrlRequestBase(Thread):
     @property
     def is_finished(self):
         '''Return True if the request has finished, whether it's a
-        success or a failure.
+        success, failure, error, or cancellation.
         '''
         return self._is_finished
 
@@ -518,8 +519,8 @@ class UrlRequestBase(Thread):
         return self._chunk_size
 
     def wait(self, delay=0.5):
-        '''Wait for the request to finish (until :attr:`resp_status` is not
-        None)
+        '''Wait for the request to receive a response or finish (until
+        :attr:`resp_status` is not None or :attr:`is_finished` is True).
 
         .. note::
             This method is intended to be used in the main thread, and the
@@ -527,8 +528,13 @@ class UrlRequestBase(Thread):
             from which you're calling.
 
         .. versionadded:: 1.1.0
+
+        .. versionchanged:: 3.0.0
+            Also returns when :attr:`is_finished` is True (for example after
+            an error, cancellation, or an HTTP failure without
+            :attr:`resp_status`).
         '''
-        while self.resp_status is None:
+        while self.resp_status is None and not self.is_finished:
             self._dispatch_result(delay)
             sleep(delay)
 
