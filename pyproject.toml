@@ -147,6 +147,11 @@ python_versions = "3.11 - 3.14"
 environment = { ANDROID_API_LEVEL = "21" }
 repair-wheel-command = "cp {wheel} {dest_dir}/"
 
+[tool.cibuildwheel.ios]
+# The bundled ANGLE and ThorVG frameworks need iOS 16.0. cibuildwheel's default
+# is 13.0. The wheel tag stays ios_13_0: it does not follow this setting.
+environment = { IPHONEOS_DEPLOYMENT_TARGET = "16.0" }
+
 [tool.coverage.run]
 parallel = true
 branch = true
