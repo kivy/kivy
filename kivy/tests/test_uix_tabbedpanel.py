@@ -141,3 +141,32 @@ def test_remove_tab_selected_by_id_in_on_current_tab(panel):
     assert [tab.text for tab in panel.tab_list] == ["first"]
     assert panel.current_tab.text == "first"
     assert _shown(panel) == ["first"]
+
+
+def test_remove_other_tab_selected_by_id_in_on_current_tab(panel):
+    from kivy.uix.tabbedpanel import TabbedPanelItem
+
+    panel.add_widget(TabbedPanelItem(text="third"))
+
+    def open_and_close_third(_, tab):
+        if tab.text == "second":
+            panel.switch_to(panel.tab_list[0].proxy_ref)
+            panel.remove_widget(panel.tab_list[0])
+            gc.collect()
+
+    panel.bind(current_tab=open_and_close_third)
+
+    panel.switch_to(panel.tab_list[1])
+
+    assert [tab.text for tab in panel.tab_list] == ["second", "first"]
+
+
+def test_switch_after_removing_tab_selected_by_id(panel):
+    panel.switch_to(panel.tab_list[0].proxy_ref)
+    panel.remove_widget(panel.tab_list[0])
+    gc.collect()
+
+    panel.switch_to(panel.tab_list[0])
+
+    assert panel.current_tab.text == "first"
+    assert _shown(panel) == ["first"]
