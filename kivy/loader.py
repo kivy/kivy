@@ -140,6 +140,7 @@ class LoaderBase(object):
         self._q_load = deque()
         self._q_done = deque()
         self._client = []
+        self._requests = []
         self._running = False
         self._start_wanted = False
         self._trigger_update = Clock.create_trigger(self._update)
@@ -406,9 +407,10 @@ class LoaderBase(object):
             # load data
             data = self._load_local(_out_filename, kwargs)
 
-            # FIXME create a clean API for that
-            for imdata in data._data:
-                imdata.source = filename
+            if data is not None:
+                # The temporary file is deleted below, so Texture.reload() has
+                # to download the image again. It splits its source at '|'.
+                data._reload_filename = filename.replace('|', '%7C')
         finally:
             if fd:
                 fd.close()
@@ -438,7 +440,11 @@ class LoaderBase(object):
             except IndexError:
                 return
 
+            self._requests.remove(key)
             if isinstance(data, _LoadError):
+                if key in self._requests:
+                    # another request for this source may still succeed
+                    continue
                 # drop the "already queued" marker so the source can be
                 # requested again
                 if Cache.get('kv.loader', key) is False:
@@ -517,6 +523,7 @@ class LoaderBase(object):
 
         if data is None:
             # if data is None, this is really the first time
+            self._requests.append(key)
             self._q_load.appendleft({
                 'filename': filename,
                 'key': key,

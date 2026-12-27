@@ -191,6 +191,24 @@ class AsyncImageTestCase(GraphicUnitTest):
         self.assertTrue(event.is_set(), 'on_error was not dispatched')
         self.assertEqual(len(errors), 1)
 
+    def test_remote_corrupt_image_dispatches_on_error(self):
+        from kivy.uix.image import AsyncImage
+
+        event = Event()
+        errors = []
+        image = AsyncImage()
+        image.bind(
+            on_error=lambda inst, err: (errors.append(err), event.set()),
+        )
+        # load a Python file as png
+        image.source = (
+            'http://localhost:8000/widgets/sequenced_images/main.py#.png'
+        )
+        self.wait_for_event_or_timeout(event)
+        self.assertTrue(event.is_set(), 'on_error was not dispatched')
+        self.assertEqual(len(errors), 1)
+        self.assertIn('Unable to load image', str(errors[0]))
+
     def test_failed_source_can_be_requested_again(self):
         from kivy.uix.image import AsyncImage
 

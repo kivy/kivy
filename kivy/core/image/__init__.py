@@ -493,6 +493,9 @@ class ImageLoaderBase(object):
     # This must be set by provider implementations. Use
     # Image.available_providers() to query available provider names.
 
+    _reload_filename = None
+    # Where Texture.reload() finds the image, if that isn't `filename`.
+
     def __init__(self, filename, **kwargs):
         self._mipmap = kwargs.get('mipmap', False)
         self.keep_data = kwargs.get('keep_data', False)
@@ -532,18 +535,18 @@ class ImageLoaderBase(object):
 
     def _get_texture(self, count, imagedata_provider):
         fname = self.filename
-        uid = (f'{fname}|{self._mipmap:d}|{count:d}'
-               f'{self._cache_key_suffix}')
+        options = f'{self._mipmap:d}|{count:d}{self._cache_key_suffix}'
+        uid = f'{fname}|{options}'
         texture = Cache.get('kv.texture', uid)
 
         if texture is None:
             imagedata = imagedata_provider()
             if imagedata is None:
                 return None
-            source = (f"{'zip|' if fname.endswith('.zip') else ''}"
-                      f"{self._nocache}|")
             # Texture.reload() loads the image again with these values
-            imagedata.source = f'{source}{uid}'
+            imagedata.source = (
+                f"{'zip|' if fname.endswith('.zip') else ''}{self._nocache}|"
+                f'{self._reload_filename or fname}|{options}')
             texture = Texture.create_from_data(
                 imagedata, mipmap=self._mipmap)
             if not self._nocache:
