@@ -89,3 +89,26 @@ async def test_dropdown_app(kivy_app):
             pos=(button.center_x + button.width / 4, button.center_y)):
         pass
     assert dropdown.attach_to is None
+
+
+def test_dropdown_opens_from_button():
+    """The documented way to open a dropdown."""
+    from kivy.base import EventLoop
+    from kivy.core.window import Window
+    from kivy.tests.common import UnitTestTouch
+    from kivy.uix.button import Button
+    from kivy.uix.dropdown import DropDown
+
+    dropdown = DropDown()
+    button = Button(size_hint=(None, None))
+    button.bind(on_release=dropdown.open)
+    Window.add_widget(button)
+    EventLoop.idle()
+
+    touch = UnitTestTouch(*button.center)
+    touch.touch_down()
+    touch.touch_up()
+
+    assert dropdown.attach_to is button
+    Window.remove_widget(dropdown)
+    Window.remove_widget(button)

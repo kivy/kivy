@@ -26,6 +26,24 @@ MANYLINUX__LIBPNG__VERSION="1.6.47"
 MANYLINUX__LIBPNG__URL="https://downloads.sourceforge.net/project/libpng/libpng16/$MANYLINUX__LIBPNG__VERSION/libpng-$MANYLINUX__LIBPNG__VERSION.tar.gz"
 MANYLINUX__LIBPNG__FOLDER="libpng-$MANYLINUX__LIBPNG__VERSION"
 
+# Run the SDL library's external/download.sh, retrying if a git clone fails.
+download_externals() {
+  local attempt
+  for attempt in 1 2 3; do
+    if sh ./external/download.sh; then
+      return 0
+    fi
+    echo "Download attempt $attempt of 3 failed" >&2
+    if [ "$attempt" -lt 3 ]; then
+      # git does not clone into the directories left by the failed attempt
+      sed -n 's|^[[:space:]]*path = external/|external/|p' .gitmodules |
+        while read -r path; do rm -rf "./$path"; done
+      sleep 20
+    fi
+  done
+  return 1
+}
+
 # Clean the dependencies folder
 rm -rf kivy-dependencies
 
@@ -36,11 +54,11 @@ mkdir kivy-dependencies
 echo "Downloading dependencies..."
 mkdir kivy-dependencies/download
 pushd kivy-dependencies/download
-curl -L $MANYLINUX__SDL3__URL -o "${MANYLINUX__SDL3__FOLDER}.tar.gz"
-curl -L $MANYLINUX__SDL3_IMAGE__URL -o "${MANYLINUX__SDL3_IMAGE__FOLDER}.tar.gz"
-curl -L $MANYLINUX__SDL3_MIXER__URL -o "${MANYLINUX__SDL3_MIXER__FOLDER}.tar.gz"
-curl -L $MANYLINUX__SDL3_TTF__URL -o "${MANYLINUX__SDL3_TTF__FOLDER}.tar.gz"
-curl -L $MANYLINUX__LIBPNG__URL -o "${MANYLINUX__LIBPNG__FOLDER}.tar.gz"
+curl -fL --retry 5 $MANYLINUX__SDL3__URL -o "${MANYLINUX__SDL3__FOLDER}.tar.gz"
+curl -fL --retry 5 $MANYLINUX__SDL3_IMAGE__URL -o "${MANYLINUX__SDL3_IMAGE__FOLDER}.tar.gz"
+curl -fL --retry 5 $MANYLINUX__SDL3_MIXER__URL -o "${MANYLINUX__SDL3_MIXER__FOLDER}.tar.gz"
+curl -fL --retry 5 $MANYLINUX__SDL3_TTF__URL -o "${MANYLINUX__SDL3_TTF__FOLDER}.tar.gz"
+curl -fL --retry 5 $MANYLINUX__LIBPNG__URL -o "${MANYLINUX__LIBPNG__FOLDER}.tar.gz"
 popd
 
 # Extract the dependencies into build folder
@@ -100,7 +118,7 @@ popd
 
 echo "-- Build SDL3_mixer"
 pushd $MANYLINUX__SDL3_MIXER__FOLDER
-  ./external/download.sh;
+  download_externals
 
   sdl_mixer_builds_args=(
     -DCMAKE_POSITION_INDEPENDENT_CODE="ON"
@@ -128,7 +146,7 @@ popd
 
 echo "-- Build SDL3_image"
 pushd $MANYLINUX__SDL3_IMAGE__FOLDER
-  ./external/download.sh;
+  download_externals
   cmake -B build -DBUILD_SHARED_LIBS=ON \
           -DCMAKE_BUILD_TYPE=Release \
           -DSDLIMAGE_VENDORED=ON \
@@ -140,7 +158,7 @@ popd
 
 echo "-- Build SDL3_ttf"
 pushd $MANYLINUX__SDL3_TTF__FOLDER
-  ./external/download.sh;
+  download_externals
   cmake -B build-cmake \
           -DBUILD_SHARED_LIBS=ON \
           -DSDLTTF_HARFBUZZ=ON \

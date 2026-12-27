@@ -31,29 +31,11 @@
 #define GL_FRAMEBUFFER_UNDEFINED_OES                0x8219
 #define GL_DEPTH24_STENCIL8_OES                     0x88F0
 
-#if __USE_OPENGL_MOCK
+#if __USE_OPENGL_MOCK || defined(_WIN32)
+    /* On Windows, Kivy loads every OpenGL function at run time (through
+       SDL), so it only needs the types and constants: the GLES 2 subset Kivy
+       uses, as for the mock build. */
     #include "common_subset.h"
-#elif defined(_WIN32)
-    #include <GL/glew.h>
-    #define GL_GLEXT_PROTOTYPES
-    #define GL_APICALL
-    #define GL_APIENTRY
-    #ifndef GL_EXT_blend_func_extended
-    #define GL_EXT_blend_func_extended
-    #endif
-    #define GL_EXT_disjoint_timer_query
-    #ifndef GL_EXT_geometry_shader
-    #define GL_EXT_geometry_shader
-    #endif
-    #ifndef GL_EXT_multisampled_render_to_texture
-    #define GL_EXT_multisampled_render_to_texture
-    #endif
-    #define GL_EXT_texture_border_clamp
-    #define GL_EXT_texture_buffer
-    #ifndef GL_EXT_texture_storage
-    #define GL_EXT_texture_storage
-    #endif
-
 #else
 
 #	if __USE_OPENGL_ES2

@@ -183,30 +183,6 @@ def test_config_read_rejects_multiple_filenames():
 
 
 # ---------------------------------------------------------------------------
-# Storage
-# ---------------------------------------------------------------------------
-
-def test_jsonstore_accepts_path(tmp_path):
-    from kivy.storage.jsonstore import JsonStore
-
-    store = JsonStore(tmp_path / 'store.json')
-    store.put('tshirt', size='M', color='blue')
-    assert store.exists('tshirt')
-    assert store.get('tshirt')['size'] == 'M'
-    # Reopen with a Path to confirm it persisted.
-    store2 = JsonStore(tmp_path / 'store.json')
-    assert store2.get('tshirt')['color'] == 'blue'
-
-
-def test_dictstore_accepts_path(tmp_path):
-    from kivy.storage.dictstore import DictStore
-
-    store = DictStore(tmp_path / 'store.dict')
-    store.put('k', v=1)
-    assert store.get('k')['v'] == 1
-
-
-# ---------------------------------------------------------------------------
 # Builder (kv loading) -- no GL context required for rule registration
 # ---------------------------------------------------------------------------
 

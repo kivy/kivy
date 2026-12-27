@@ -108,15 +108,23 @@ KIVY_SDL3_FRAMEWORKS_SEARCH_PATH
 
 KIVY_DEPS_ROOT
     If set, during build, Kivy will use this directory as the root one to
-    search for (only SDL ATM) dependencies. Please note that if `KIVY_SDL3_PATH` or
-    `KIVY_SDL3_FRAMEWORKS_SEARCH_PATH` are set, they will be used instead.
+    search for its native dependencies (SDL3 and its satellite libraries,
+    ThorVG, and ANGLE on Windows, macOS and iOS). Please note that if
+    `KIVY_SDL3_PATH` or `KIVY_SDL3_FRAMEWORKS_SEARCH_PATH` are set, they will
+    be used instead.
 
     .. versionadded:: 2.2.0
 
+    .. versionchanged:: 3.0.0
+        Required to build Kivy on Windows, from a folder built by
+        ``tools/build_windows_dependencies.sh``.
+
     .. warning::
 
-        This path is required for the compilation of Kivy. It is not
-        required for program execution.
+        This path is required for the compilation of Kivy. A Kivy built
+        from source, and not repaired into a wheel, also loads the
+        libraries from it when it runs (``dist/lib`` on Linux,
+        ``dist\bin`` on Windows), so keep it.
 
 KIVY_GSTREAMER_ROOT
     If set, the ``gstplayer`` video and audio providers load GStreamer from
@@ -247,10 +255,29 @@ KIVY_AUDIO_OUTPUT
 KIVY_IMAGE
     Implementation to use for reading image
 
-    Values: sdl3, pil, imageio, tex, dds
+    Values: sdl3, pil, imageio, dds, thorvg_svg, resvg_svg
+
+    ``resvg_svg`` needs ``pip install "kivy[resvg]"``. Place it before
+    ``thorvg_svg`` to give resvg priority for SVG files.
 
     .. versionchanged:: 2.0.0
     Removed GPL `gif` implementation
+
+    .. versionchanged:: 3.0.0
+        Added the ``thorvg_svg`` and ``resvg_svg`` SVG implementations.
+        Removed the ``tex`` implementation.
+
+KIVY_SVG
+    Implementation to use for loading SVG documents in
+    :class:`~kivy.uix.svg.SvgWidget` and :class:`~kivy.uix.svg.AsyncSvgWidget`
+
+    Values: thorvg, resvg
+
+    ``resvg`` needs ``pip install "kivy[resvg]"``. By default ThorVG is tried
+    first, and resvg only loads documents ThorVG cannot.
+    ``KIVY_SVG=resvg,thorvg`` gives resvg priority.
+
+    .. versionadded:: 3.0.0
 
 KIVY_CAMERA
     Implementation to use for reading camera

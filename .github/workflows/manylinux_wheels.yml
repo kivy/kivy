@@ -68,7 +68,7 @@ jobs:
       id: deps-cache
       with:
         path: kivy-dependencies
-        key: ${{ runner.os }}-${{ matrix.cibw_archs }}-deps-cache-${{ hashFiles('./tools/build_linux_dependencies.sh') }}
+        key: ${{ runner.os }}-${{ matrix.cibw_archs }}-deps-cache-${{ hashFiles('./tools/build_linux_dependencies.sh', './tools/build_thorvg.sh', './tools/thorvg-patches/**') }}
     - name: Build dependencies
       if: ${{ steps.deps-cache.outputs.cache-hit != 'true' }}
       run: |

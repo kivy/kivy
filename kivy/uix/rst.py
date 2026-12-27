@@ -61,6 +61,7 @@ document.
 __all__ = ('RstDocument', )
 
 import os
+from itertools import count, repeat
 from os.path import dirname, join, exists, abspath
 from kivy.clock import Clock
 from kivy.properties import ObjectProperty, NumericProperty, \
@@ -849,6 +850,46 @@ class _ToctreeVisitor(nodes.NodeVisitor):
             self.current['title'] = self.text
 
 
+def _to_alpha(number):
+    # 1 is a, 26 is z, 27 is aa
+    text = ''
+    while number > 0:
+        number, index = divmod(number - 1, 26)
+        text = chr(ord('a') + index) + text
+    return text
+
+
+def _to_roman(number):
+    text = ''
+    for value, numeral in (
+            (1000, 'm'), (900, 'cm'), (500, 'd'), (400, 'cd'),
+            (100, 'c'), (90, 'xc'), (50, 'l'), (40, 'xl'),
+            (10, 'x'), (9, 'ix'), (5, 'v'), (4, 'iv'), (1, 'i')):
+        repeats, number = divmod(number, value)
+        text += numeral * repeats
+    return text
+
+
+def _enumerated_bullets(node):
+    '''Yield the bullets of an enumerated list the way they are written in
+    the document, e.g. "3.", "4." or "(a)", "(b)".
+    '''
+    enumtype = node.get('enumtype', 'arabic')
+    prefix = node.get('prefix', '')
+    suffix = node.get('suffix', '.')
+
+    for number in count(node.get('start', 1)):
+        if enumtype.endswith('alpha'):
+            text = _to_alpha(number)
+        elif enumtype.endswith('roman'):
+            text = _to_roman(number)
+        else:
+            text = str(number)
+        if enumtype.startswith('upper'):
+            text = text.upper()
+        yield prefix + text + suffix
+
+
 class _Visitor(nodes.NodeVisitor):
 
     def __init__(self, root, *largs):
@@ -856,7 +897,8 @@ class _Visitor(nodes.NodeVisitor):
         self.title = None
         self.current_list = []
         self.current = None
-        self.idx_list = None
+        # bullets of the open lists, the innermost list is the last one
+        self.list_bullets = []
         self.text = ''
         self.text_have_anchor = False
         self.section = 0
@@ -1167,19 +1209,16 @@ class _Visitor(nodes.NodeVisitor):
             box = RstList()
             self.current.add_widget(box)
             self.push(box)
-            self.idx_list = 0
+            self.list_bullets.append(_enumerated_bullets(node))
 
         elif cls is nodes.bullet_list:
             box = RstList()
             self.current.add_widget(box)
             self.push(box)
-            self.idx_list = None
+            self.list_bullets.append(repeat('-'))
 
         elif cls is nodes.list_item:
-            bullet = '-'
-            if self.idx_list is not None:
-                self.idx_list += 1
-                bullet = '%d.' % self.idx_list
+            bullet = next(self.list_bullets[-1])
             bullet = self.colorize(bullet, 'bullet')
             item = RstListItem()
             self.current.add_widget(RstListBullet(
@@ -1360,10 +1399,11 @@ class _Visitor(nodes.NodeVisitor):
             self.pop()
 
         elif cls is nodes.enumerated_list:
-            self.idx_list = None
+            self.list_bullets.pop()
             self.pop()
 
         elif cls is nodes.bullet_list:
+            self.list_bullets.pop()
             self.pop()
 
         elif cls is nodes.list_item:

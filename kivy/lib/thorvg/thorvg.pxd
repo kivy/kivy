@@ -52,6 +52,12 @@ cdef extern from "thorvg_capi.h" nogil:
     Tvg_Result tvg_engine_version(uint32_t *major, uint32_t *minor,
                                   uint32_t *micro, const char **version)
 
+    # --- Fonts (engine-global; used by SVG <text> and Lottie text) ---
+    Tvg_Result tvg_font_load(const char *path)
+    Tvg_Result tvg_font_load_data(const char *name, const char *data,
+                                  uint32_t size, const char *mimetype,
+                                  cbool copy)
+
     # --- SwCanvas ---
     Tvg_Canvas tvg_swcanvas_create(Tvg_Engine_Option op)
     Tvg_Result tvg_swcanvas_set_target(

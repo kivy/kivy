@@ -80,13 +80,13 @@ PROVIDER_CONFIGS = {
         ('ffpyplayer', 'audio_ffpyplayer'),
     ],
     'image': [
-        ('tex', 'img_tex'),
         ('imageio', 'img_imageio'),
         ('dds', 'img_dds'),
         ('sdl3', 'img_sdl3'),
         ('pil', 'img_pil'),
         ('ffpy', 'img_ffpyplayer'),
         ('thorvg_svg', 'img_thorvg_svg'),
+        ('resvg_svg', 'img_resvg_svg'),
     ],
     'camera': [
         ('opencv', 'camera_opencv'),
@@ -116,6 +116,7 @@ PROVIDER_CONFIGS = {
     ],
     'svg': [
         ('thorvg', 'svg_thorvg'),
+        ('resvg', 'svg_resvg'),
     ],
 }
 

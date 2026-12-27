@@ -291,7 +291,7 @@ Available configuration tokens
         .. warning::
             For shaping to work reliably across platforms, set
             `Window.clearcolor` to `(0, 0, 0, 0)`.
-    `alpha_size: int (default: 0 on the Raspberry Pi and 8 on all other platforms)
+    `alpha_size`: int (default: 0 on the Raspberry Pi and 8 on all other platforms)
         Specifies the minimum number of bits for the alpha channel of the color buffer.
         Set this to 0, so SDL3 works without X11.
         Only applicable for the SDL3 window provider.
@@ -365,12 +365,39 @@ Available configuration tokens
         When an SVG file has no intrinsic width/height, it is rasterized at
         this size. When the native size is smaller than this value, the image
         is scaled up proportionally so that no dimension falls below
-        ``default_size``. This prevents blurry upscaling when an SVG icon is
-        displayed larger than its declared size.
+        ``default_size``, subject to ``max_size``. This prevents blurry
+        upscaling when an SVG icon is displayed larger than its declared
+        size.
 
         To override for a specific image, use the URI syntax::
 
             Image(source='@image_provider:thorvg_svg[size=256](icon.svg)')
+
+        .. versionadded:: 3.0.0
+
+    `max_size`: int, defaults to 4096
+        The maximum rasterization size (in pixels) along the longest axis when
+        loading SVG files via the SVG image providers (``img_thorvg_svg`` and
+        ``img_resvg_svg``).
+
+        After applying the minimum floor (``default_size`` or the URI
+        ``[size=N]`` parameter), images whose longest dimension exceeds
+        ``max_size`` are scaled down proportionally so that
+        ``max(width, height) <= max_size``. This prevents unbounded memory
+        allocations when loading SVGs with very large declared dimensions.
+
+        The default is within the texture size limit of most GPUs. Lower
+        ``max_size`` for devices with a smaller limit.
+
+        Set ``max_size`` to ``0`` to disable the cap and rasterize at the full
+        requested size.
+
+        The cap bounds the texture, not the display. An
+        :class:`~kivy.uix.image.Image` keeps its default ``fit_mode`` of
+        ``"scale-down"``, so an SVG that asked for more than the cap is shown
+        at the capped size rather than enlarged again.
+        :class:`~kivy.uix.svg.SvgWidget` rasterizes through its own path and
+        is not affected by this setting.
 
         .. versionadded:: 3.0.0
 
@@ -386,7 +413,8 @@ Available configuration tokens
 
 .. versionadded:: 3.0.0
     `alpha_size` have been added to the `graphics` section.
-    The `svg` section has been added with the ``default_size`` option.
+    The `svg` section has been added with the ``default_size`` and
+    ``max_size`` options.
 
 .. versionadded:: 2.2.0
     `always_on_top` have been added to the `graphics` section.
@@ -451,7 +479,7 @@ from kivy.utils import pi_version, platform, path_to_str
 _is_rpi = exists('/opt/vc/include/bcm_host.h')
 
 # Version number of current configuration format
-KIVY_CONFIG_VERSION = 29
+KIVY_CONFIG_VERSION = 30
 
 Config = None
 '''The default Kivy configuration object. This is a :class:`ConfigParser`
@@ -655,9 +683,13 @@ class ConfigParser(PythonConfigParser, object):
     def update_config(self, filename, overwrite=False):
         '''Upgrade the configuration based on a new default config file.
         Overwrite any existing values if overwrite is True.
+
+        .. versionchanged:: 3.0.0
+            The file is always read as UTF-8. Before, the encoding depended on
+            the system.
         '''
         pcp = PythonConfigParser()
-        pcp.read(filename)
+        pcp.read(filename, encoding="utf-8-sig")
         confset = self.setall if overwrite else self.setdefaults
         for section in pcp.sections():
             confset(section, dict(pcp.items(section)))
@@ -1002,6 +1034,9 @@ if not environ.get('KIVY_DOC_INCLUDE'):
                 "graphics", "alpha_size", "8" if pi_version is None else "0"
             )
             Config.setdefault('svg', 'default_size', '512')
+
+        elif version == 29:
+            Config.setdefault('svg', 'max_size', '4096')
 
         # WARNING: When adding a new version migration here,
         # don't forget to increment KIVY_CONFIG_VERSION !

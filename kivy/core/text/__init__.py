@@ -557,6 +557,7 @@ class LabelBase(object):
         elif fontname in fontscache:
             options['font_name_r'] = fontscache[fontname]
         else:
+            cache_key = fontname
             filename = resource_find(fontname)
             if not filename and not fontname.endswith('.ttf'):
                 fontname = '{}.ttf'.format(fontname)
@@ -567,7 +568,7 @@ class LabelBase(object):
                 filename = pep8_fn = os.path.join(kivy_data_dir, fontname)
                 if not os.path.exists(pep8_fn) or not os.path.isfile(pep8_fn):
                     raise IOError('Label: File %r not found' % fontname)
-            fontscache[fontname] = filename
+            fontscache[cache_key] = filename
             options['font_name_r'] = filename
 
     @staticmethod

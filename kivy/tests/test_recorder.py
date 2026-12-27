@@ -82,6 +82,28 @@ class RecorderReleaseTest(unittest.TestCase):
         gc.collect()
         self.assertIsNone(reference())
 
+
+class RecorderFileTest(unittest.TestCase):
+
+    def test_non_ascii_key_survives_record_and_play(self):
+        window = RecorderWindow()
+        with tempfile.TemporaryDirectory() as tmp:
+            recorder = Recorder(
+                window=window, filename=os.path.join(tmp, 'recorder.kvi'))
+            self.addCleanup(recorder.release)
+            recorder.record = True
+            for codepoint in 'ü名':
+                recorder.on_keyboard(
+                    'keydown', window, 1, codepoint=codepoint)
+            recorder.record = False
+
+            recorder.play = True
+            codepoints = [event[3]['codepoint']
+                          for event in recorder.play_data]
+            recorder.play = False
+        self.assertEqual(codepoints, ['ü', '名'])
+
+
 class ModuleStartStopTest(unittest.TestCase):
 
     def test_stop_unbinds_module_key_handler(self):

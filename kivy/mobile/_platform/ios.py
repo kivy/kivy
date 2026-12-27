@@ -317,11 +317,17 @@ def _on_keyboard_frame(height_pt: float, is_hide: bool) -> None:
     global _keyboard_height_pt
     _keyboard_height_pt = 0.0 if is_hide else height_pt
     height = get_keyboard_height()
-    for cb in list(_kb_subscribers):
+    for cb in tuple(_kb_subscribers):
+        # Isolate subscribers: one failing callback must not stop the
+        # others, but log it so it is not lost silently.
         try:
             cb(height)
         except Exception:
-            pass
+            from kivy.logger import Logger
+
+            Logger.exception(
+                "kivy.mobile: keyboard-height subscriber %r raised" % cb
+            )
 
 
 def _install_keyboard_observer() -> None:
@@ -378,7 +384,11 @@ def _install_keyboard_observer() -> None:
                     notif_name, rt.sel(b"isEqualToString:"), hide_name))
                 _on_keyboard_frame(height, is_hide)
             except Exception:
-                pass
+                from kivy.logger import Logger
+
+                Logger.exception(
+                    "kivy.mobile: failed to handle a keyboard notification"
+                )
 
         imp = ImpType(_kb_imp)
         _kb_imp_ref = imp

@@ -136,7 +136,7 @@ prepare_env_for_unittest() {
 }
 
 install_kivy() {
-  options=${1:-full,dev}
+  options=${1:-full,dev,resvg}
   python3 -m pip install -e "$(pwd)[$options]"
 }
 
@@ -168,6 +168,8 @@ test_kivy() {
   rm -rf kivy/tests/build || true
   # Tests with default environment variables.
   env KIVY_NO_ARGS=1 python3 -m pytest -rs --maxfail=10 --timeout=300 --cov=kivy --cov-branch --cov-report= "$(pwd)/kivy/tests"
+  # SVG widget tests with the optional resvg provider (kivy[resvg]).
+  env KIVY_NO_ARGS=1 KIVY_SVG=resvg python3 -m pytest -rs --maxfail=10 --timeout=300 --cov=kivy --cov-append --cov-report= --cov-branch "$(pwd)/kivy/tests/test_uix_svg.py"
   # Logging tests, with non-default log modes
   env KIVY_NO_ARGS=1 KIVY_LOG_MODE=PYTHON python3 -m pytest -m logmodepython --maxfail=10 --timeout=300 --cov=kivy --cov-append --cov-report= --cov-branch "$(pwd)/kivy/tests"
   env KIVY_NO_ARGS=1 KIVY_LOG_MODE=MIXED python3 -m pytest -m logmodemixed --maxfail=10 --timeout=300 --cov=kivy --cov-append --cov-report=term --cov-branch "$(pwd)/kivy/tests"
@@ -232,7 +234,7 @@ install_manylinux_build_deps() {
   # (it contains both build tools and libraries development packages)
   # See: https://wiki.libsdl.org/SDL3/README/linux
   yum install -y epel-release;
-  yum -y install autoconf automake cmake gcc gcc-c++ git make pkgconfig \
+  yum -y install autoconf automake cmake gcc gcc-c++ git make patch pkgconfig \
             ninja-build alsa-lib-devel pulseaudio-libs-devel \
             libX11-devel libXext-devel libXtst-devel libXrandr-devel libXcursor-devel \
             libXfixes-devel libXi-devel libXScrnSaver-devel dbus-devel ibus-devel fcitx-devel \
@@ -320,5 +322,17 @@ upload_file_to_server() {
   chmod 600 ~/.ssh/id_ed25519
 
   echo -e "Host $ip\n\tStrictHostKeyChecking no\n" >>~/.ssh/config
-  rsync -avh -e "ssh -p 2458" --include="*/" --include="$file_pat" --exclude="*" "$file_path/" "root@$ip:/web/downloads/ci/$server_path"
+
+  # The server sometimes resets the connection, so try more than once.
+  local attempt
+  for attempt in 1 2 3; do
+    if rsync -avh -e "ssh -p 2458" --include="*/" --include="$file_pat" --exclude="*" "$file_path/" "root@$ip:/web/downloads/ci/$server_path"; then
+      return 0
+    fi
+    echo "Upload attempt $attempt of 3 failed" >&2
+    if [ "$attempt" -lt 3 ]; then
+      sleep 20
+    fi
+  done
+  return 1
 }

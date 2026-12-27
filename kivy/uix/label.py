@@ -417,7 +417,9 @@ class Label(Widget):
         After this function call, the :attr:`texture` and :attr:`texture_size`
         will be updated in this order.
         '''
-        mrkup = self._label.__class__ is CoreMarkupLabel
+        # markup classes created for a text_provider do not inherit from
+        # CoreMarkupLabel, so look for the markup API instead of the class
+        mrkup = hasattr(self._label, 'refs')
         self.texture = None
 
         if (not self._label.text or

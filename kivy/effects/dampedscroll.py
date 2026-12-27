@@ -32,7 +32,7 @@ effect are different, and allow for more control over the effect.
 
 __all__ = ('DampedScrollEffect',)
 
-from math import sqrt
+from math import ceil, sqrt
 from kivy.effects.scroll import ScrollEffect
 from kivy.properties import NumericProperty
 
@@ -135,8 +135,7 @@ class DampedScrollEffect(ScrollEffect):
                 self.overscroll = 0
 
             # Standard friction
-            friction_force = self.velocity * self.friction * dt / self.std_dt
-            self.velocity = self.velocity - friction_force
+            self._apply_friction(dt)
 
             if not self.is_manual:
                 self.apply_distance(self.velocity * dt)
@@ -152,20 +151,31 @@ class DampedScrollEffect(ScrollEffect):
         # Calculate critical damping (this is the key to stability!)
         critical_damping = 2.0 * sqrt(self.spring_stiffness * self.spring_mass)
 
-        # Spring force (Hooke's law: F = -kx)
-        spring_force = -self.spring_stiffness * self.overscroll
+        # The forces are only valid for a short time, so a slow frame is split
+        # into steps of at most std_dt. In one long step the damping would
+        # throw the content back far past the boundary.
+        steps = max(1, ceil(dt / self.std_dt))
+        step = dt / steps
+        velocity = self.velocity
+        distance = 0
 
-        # Damping force (F = -cv)
-        damping_force = -critical_damping * self.velocity
+        for _ in range(steps):
+            # Spring force (Hooke's law: F = -kx)
+            spring_force = -self.spring_stiffness * (self.overscroll + distance)
 
-        # Total acceleration (F = ma, so a = F/m)
-        acceleration = (spring_force + damping_force) / self.spring_mass
+            # Damping force (F = -cv)
+            damping_force = -critical_damping * velocity
 
-        # Update velocity
-        self.velocity += acceleration * dt
+            # Total acceleration (F = ma, so a = F/m)
+            acceleration = (spring_force + damping_force) / self.spring_mass
 
-        # Update position
-        distance = self.velocity * dt
+            # Update velocity
+            velocity += acceleration * step
+
+            # Update position
+            distance += velocity * step
+
+        self.velocity = velocity
 
         # Apply distance
         self.apply_distance(distance)

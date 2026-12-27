@@ -3,7 +3,8 @@ GStreamer audio provider tests
 ==============================
 
 They skip without GStreamer, and without an audio output device to play a
-generated WAV file on.
+generated WAV file on, unless ``KIVY_TEST_AUDIO_REQUIRE`` names
+``gstplayer``; see ``kivy/tests/audio_common.py``.
 '''
 
 import gc
@@ -18,6 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from kivy.tests.audio_common import skip_or_fail, timeout
+
 RATE = 44100
 
 
@@ -26,7 +29,7 @@ def provider():
     try:
         from kivy.core.audio_output import audio_gstplayer
     except ImportError as e:
-        pytest.skip('GStreamer is not available: %s' % e)
+        skip_or_fail('gstplayer', 'GStreamer is not available: %s' % e)
     return audio_gstplayer.SoundGstplayer
 
 
@@ -54,7 +57,7 @@ def load(provider, tone, kivy_clock):
         try:
             sound = provider(source=tone)
         except SoundLoadError as e:
-            pytest.skip('GStreamer cannot play here: %s' % e)
+            skip_or_fail('gstplayer', 'GStreamer cannot play here: %s' % e)
         sound.volume = 0.1
         sounds.append(sound)
         return sound
@@ -70,6 +73,9 @@ def _players():
 
 
 def _pump(clock, seconds, until=None):
+    # Waiting for a condition: longer under CI. A fixed wait stays fixed.
+    if until is not None:
+        seconds = timeout(seconds)
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         clock.tick()

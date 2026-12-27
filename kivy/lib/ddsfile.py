@@ -143,13 +143,26 @@ def check_flags(val, fl):
     return (val & fl) == fl
 
 def dxt_size(w, h, dxt):
-    w = max(1, w // 4)
-    h = max(1, h // 4)
+    # DXT stores blocks of 4x4 pixels, and a partly filled block is stored whole
+    w = max(1, (w + 3) // 4)
+    h = max(1, (h + 3) // 4)
     if dxt == DDS_DXT1:
         return w * h * 8
     elif dxt in (DDS_DXT2, DDS_DXT3, DDS_DXT4, DDS_DXT5):
         return w * h * 16
     return -1
+
+# (bits per pixel, red mask, green mask, blue mask): color format
+RGB_FORMATS = {
+    (24, 0x0000ff, 0x00ff00, 0xff0000): 'rgb',
+    (24, 0xff0000, 0x00ff00, 0x0000ff): 'bgr',
+    (32, 0x0000ff, 0x00ff00, 0xff0000): 'rgba',
+    (32, 0xff0000, 0x00ff00, 0x0000ff): 'bgra',
+}
+
+def strip_row_padding(data, pitch, rowsize):
+    return b''.join(data[i:i + rowsize]
+                    for i in range(0, len(data), pitch))
 
 class QueryDict(dict):
     def __getattr__(self, attr):
@@ -181,6 +194,7 @@ class DDSFile(object):
         super(DDSFile, self).__init__()
         self._dxt = 0
         self._fmt = None
+        self._rgb_fmt = None
         self.meta = meta = QueryDict()
         self.count = 0
         self.images = []
@@ -235,7 +249,8 @@ class DDSFile(object):
         hasalpha = check_flags(meta.pf_flags, DDPF_ALPHAPIXELS)
         hasluminance = check_flags(meta.pf_flags, DDPF_LUMINANCE)
         bpp = None
-        dxt = block = pitch = 0
+        dxt = block = 0
+        rgb_fmt = None
         if hasrgb or hasalpha or hasluminance:
             bpp = meta.pf_rgbBitCount
 
@@ -244,6 +259,10 @@ class DDSFile(object):
 
         if hasrgb:
             dxt = 0
+            rgb_fmt = RGB_FORMATS.get((bpp, meta.pf_rBitMask,
+                                       meta.pf_gBitMask, meta.pf_bBitMask))
+            if rgb_fmt is None:
+                raise DDSException('Unsupported RGB layout (%d bits)' % bpp)
         elif hasalpha and not hasluminance:
             dxt = 1
         elif hasluminance and not hasalpha:
@@ -259,13 +278,13 @@ class DDSFile(object):
 
         if bpp:
             block = align_value(bpp, 8) // 8
-            pitch = align_value(block * meta.width, 4)
 
-        if check_flags(meta.flags, DDSD_LINEARSIZE):
-            if dxt in (0, 1, 2, 3):
-                size = pitch * meta.height
-            else:
-                size = dxt_size(meta.width, meta.height, dxt)
+        # rows are normally packed, but some writers pad them to 4 bytes and
+        # say so in the pitch
+        rowsize = block * meta.width
+        padded = (check_flags(meta.flags, DDSD_PITCH) and
+                  meta.pitchOrLinearSize != rowsize and
+                  meta.pitchOrLinearSize == align_value(rowsize, 4))
 
         w = meta.width
         h = meta.height
@@ -273,12 +292,16 @@ class DDSFile(object):
         images_size = self.images_size
         for i in range(self.count):
             if dxt in (0, 1, 2, 3):
-                size = align_value(block * w, 4) * h
+                rowsize = block * w
+                pitch = align_value(rowsize, 4) if padded else rowsize
+                size = pitch * h
             else:
                 size = dxt_size(w, h, dxt)
             image, data = data[:size], data[size:]
             if len(image) < size:
                 raise DDSException('Truncated image for mipmap %d' % i)
+            if padded and pitch != rowsize:
+                image = strip_row_padding(image, pitch, rowsize)
             images_size.append((w, h))
             images.append(image)
             if w == 1 and h == 1:
@@ -291,7 +314,12 @@ class DDSFile(object):
         if len(images) < self.count:
             raise DDSException('Not enough images')
 
+        if padded:
+            # the padding is gone, keep the header in step for save()
+            meta.pitchOrLinearSize = block * meta.width
+
         self._dxt = dxt
+        self._rgb_fmt = rgb_fmt
 
     def save(self, filename):
         if len(self.images) == 0:
@@ -310,7 +338,7 @@ class DDSFile(object):
             header.append(value)
 
         with open(filename, 'wb') as fd:
-            fd.write('DDS ')
+            fd.write(b'DDS ')
             fd.write(pack('I' * 31, *header))
             for image in self.images:
                 fd.write(image)
@@ -401,6 +429,20 @@ class DDSFile(object):
     def _set_dxt(self, dxt):
         self._dxt = str_to_dxt(dxt)
     dxt = property(_get_dxt, _set_dxt)
+
+    @property
+    def colorfmt(self):
+        '''Color format of the loaded images, with the channels in the order
+        they are stored: 'rgb', 'bgr', 'rgba' or 'bgra' for RGB files, or the
+        same value as :attr:`dxt` for the others.
+        '''
+        return self._rgb_fmt or self.dxt
+
+    @property
+    def has_alpha(self):
+        '''False if the 4th byte of each pixel in a 32 bits RGB file is unused.
+        '''
+        return check_flags(self.meta.pf_flags, DDPF_ALPHAPIXELS)
 
 if __name__ == '__main__':
     import sys

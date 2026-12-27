@@ -33,6 +33,13 @@ class UtilsTest(unittest.TestCase):
         e = format_bytes_to_human(1024 ** 6)
         self.assertEqual(e, '1024.00 PB')
 
+    def test_format_bytes_to_human_rounds_up_to_next_unit(self):
+        self.assertEqual(format_bytes_to_human(1024 ** 2 - 1), '1.00 MB')
+        self.assertEqual(format_bytes_to_human(1024 ** 3 - 1), '1.00 GB')
+        self.assertEqual(
+            format_bytes_to_human(1024 ** 2 - 1, precision=0), '1 MB')
+        self.assertEqual(format_bytes_to_human(1024 ** 2 - 6), '1023.99 KB')
+
     def test_boundary(self):
         x = boundary(-1000, 0, 100)
         self.assertEqual(x, 0)

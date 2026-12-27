@@ -78,6 +78,11 @@ You can also use in-place operators::
     >>> v /= 2.
     [7.5, 7.5]
 
+.. versionchanged:: 3.0.0
+    ``/=`` now modifies the vector in place, like the other in-place operators.
+    If the vector is stored in an :class:`~kivy.properties.ObjectProperty`, use
+    ``self.vel = self.vel / 2`` to dispatch a property change.
+
 '''
 
 __all__ = ('Vector', )
@@ -188,6 +193,13 @@ class Vector(list):
             return Vector(list(map(lambda x, y: x / y, self, val)))
         except Exception:
             return Vector([x / val for x in self])
+
+    def __itruediv__(self, val):
+        result = self / val
+        if len(result) != len(self):
+            raise ValueError('Vector and operand must have the same length')
+        self[:] = result
+        return self
 
     def __div__(self, val):
         try:

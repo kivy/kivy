@@ -1,4 +1,6 @@
 """This module houses test for the kivy config module."""
+import pytest
+
 from kivy.config import ConfigParser
 from os.path import join, dirname
 
@@ -33,3 +35,14 @@ def test_configparser_setdefaults():
     config.setdefaults('section', {'test': '1'})
 
     assert config.get('section', 'test') == '1'
+
+
+@pytest.mark.parametrize('encoding', ['utf-8', 'utf-8-sig'])
+def test_configparser_update_config_non_ascii(tmp_path, encoding):
+    """Test that update_config reads the file as UTF-8."""
+    path = tmp_path / 'defaults.ini'
+    path.write_text('[section]\ncity = Zürich 名古屋\n', encoding=encoding)
+
+    config = ConfigParser()
+    config.update_config(str(path))
+    assert config.get('section', 'city') == 'Zürich 名古屋'

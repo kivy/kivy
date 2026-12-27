@@ -328,6 +328,12 @@ class VideoPlayer(GridLayout):
     '''Position of the video between 0 and :attr:`duration`. The position
     defaults to -1 and is set to the real position when the video is loaded.
 
+    Set it to move to a time in seconds. This has no effect before the video
+    is loaded, or on a live stream that has no duration.
+
+    .. versionchanged:: 3.0.0
+        Setting the position moves the video.
+
     :attr:`position` is a :class:`~kivy.properties.NumericProperty` and
     defaults to -1.
     '''
@@ -434,6 +440,10 @@ class VideoPlayer(GridLayout):
 
     :attr:`annotations` is a :class:`~kivy.properties.StringProperty`
     and defaults to ''.
+
+    .. versionchanged:: 3.0.0
+        The file is always read as UTF-8. Before, the encoding depended on the
+        system.
     '''
 
     fullscreen = BooleanProperty(False)
@@ -545,7 +555,8 @@ class VideoPlayer(GridLayout):
             return
         self._annotations_labels = []
         if annotations:
-            with open(annotations, 'r') as fd:
+            # utf-8-sig also accepts a byte order mark, which some editors add
+            with open(annotations, 'r', encoding='utf-8-sig') as fd:
                 self._annotations = load(fd)
             if self._annotations:
                 for ann in self._annotations:
@@ -582,6 +593,9 @@ class VideoPlayer(GridLayout):
         self._video.volume = value
 
     def on_position(self, instance, value):
+        # No effect when the value came from the video itself.
+        if self._video is not None:
+            self._video.position = value
         labels = self._annotations_labels
         if not labels:
             return

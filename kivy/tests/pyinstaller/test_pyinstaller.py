@@ -33,7 +33,8 @@ class PyinstallerBase(object):
         if 'PYTHONPATH' not in env:
             env['PYTHONPATH'] = cls.pinstall_path
         else:
-            env['PYTHONPATH'] = cls.pinstall_path + os.sep + env['PYTHONPATH']
+            env['PYTHONPATH'] = os.pathsep.join(
+                (cls.pinstall_path, env['PYTHONPATH']))
         return env
 
     @classmethod
@@ -101,8 +102,12 @@ class TestVideoWidget(PyinstallerBase):
     @staticmethod
     def add_video_env(env):
         import kivy
-        env['__KIVY_VIDEO_TEST_FNAME'] = os.path.abspath(os.path.join(
+        fname = os.path.abspath(os.path.join(
             kivy.kivy_examples_dir, "widgets", "cityCC0.mp4"))
+        # Without the clip the app only fails after 20 s, on its duration.
+        if not os.path.isfile(fname):
+            raise FileNotFoundError(f'Test video not found: {fname}')
+        env['__KIVY_VIDEO_TEST_FNAME'] = fname
         # The default Windows provider (Media Foundation) relies on the
         # OS decoders, which Windows Server CI runners don't have, so use
         # gstplayer as before Kivy 3.0.

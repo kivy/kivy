@@ -149,6 +149,23 @@ cdef class EventDispatcher(ObjectWithUid):
     '''Generic event dispatcher interface.
 
     See the module docstring for usage.
+
+    .. attribute:: __events__
+
+        Sequence of event names this class adds. Each item is a string
+        starting with ``on_``. The class must define a method of the same
+        name, which is the default handler.
+
+        When the first instance of a class is created,
+        :class:`EventDispatcher` collects ``__events__`` from that class and
+        its bases, skips duplicate names, and registers the events on the
+        instance. Every later instance of the class is registered for those
+        same events. A subclass lists only the events it introduces.
+
+        Set ``__events__`` before creating the first instance. The collected
+        names are cached for the class from then on.
+
+        .. versionadded:: 1.7.0
     '''
 
     def __cinit__(self, *largs, **kwargs):

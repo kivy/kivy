@@ -203,7 +203,8 @@ class Atlas(EventDispatcher):
         filename = filename.replace('/', os.sep)
 
         Logger.debug('Atlas: Load <%s>' % filename)
-        with open(filename, 'r') as fd:
+        # utf-8-sig also accepts a byte order mark, which some editors add
+        with open(filename, 'r', encoding='utf-8-sig') as fd:
             meta = json.load(fd)
 
         Logger.debug('Atlas: Need to load %d images' % len(meta))

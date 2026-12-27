@@ -79,6 +79,32 @@ property to `True`::
 
 For flow control of animations such as stopping and cancelling, use the methods
 already in place in the animation module.
+
+Removing a property from a running animation
+--------------------------------------------
+
+:meth:`Animation.stop_property` and :meth:`Animation.cancel_property`, as well
+as :meth:`Animation.stop_all` and :meth:`Animation.cancel_all` with property
+names, take a property out of the current run of an animation for one widget.
+The property is not animated again in that run, including in the later steps and
+repeats of a sequence. Everything else carries on::
+
+    anim = Animation(x=100) + Animation(y=100)
+    anim.start(widget)
+
+    # and later, during the first step: x stays where it is, y is animated next
+    anim.cancel_property(widget, 'x')
+
+A step of a sequence that is left with nothing to animate ends at once, and a
+side of a parallel animation left with nothing to animate counts as finished.
+If no properties are left to animate, the whole animation ends. Only then do
+the two methods differ: `stop_property` triggers the `on_complete` event,
+`cancel_property` does not.
+
+.. versionchanged:: 3.0.0
+    A removed property stays removed for the rest of the run, and
+    `cancel_property` no longer ends a sequence that has other properties left
+    to animate. Use :meth:`Animation.cancel` to end the whole animation.
 '''
 
 __all__ = ('Animation', 'AnimationTransition')
@@ -138,6 +164,9 @@ class Animation(EventDispatcher):
             self._transition = getattr(AnimationTransition, self._transition)
         self._animated_properties = kw
         self._widgets = {}
+        # {widget uid: properties}, set by a compound animation right before
+        # it starts this animation, see CompoundAnimation._start_child
+        self._removed_by_parent = {}
 
     @property
     def duration(self):
@@ -169,14 +198,24 @@ class Animation(EventDispatcher):
 
             # and later
             Animation.stop_all(widget, 'x')
+
+        .. versionchanged:: 3.0.0
+            If ``largs`` is given, the properties are not animated again in
+            the later steps of a sequence. See :meth:`stop_property`.
         '''
-        if len(largs):
-            for animation in list(Animation._instances):
-                for x in largs:
+        # an on_complete handler may start animations again, leave those alone
+        uid = widget.uid
+        running = [(animation, animation._widgets[uid])
+                   for animation in Animation._instances_parents_first()
+                   if uid in animation._widgets]
+        for animation, entry in running:
+            if not largs:
+                if animation._widgets.get(uid) is entry:
+                    animation.stop(widget)
+                continue
+            for x in largs:
+                if animation._widgets.get(uid) is entry:
                     animation.stop_property(widget, x)
-        else:
-            for animation in set(Animation._instances):
-                animation.stop(widget)
 
     @staticmethod
     def cancel_all(widget, *largs):
@@ -197,14 +236,23 @@ class Animation(EventDispatcher):
             If the parameter ``widget`` is None, all animated widgets will be
             the target and cancelled. If ``largs`` is also given, animation of
             these properties will be canceled for all animated widgets.
+
+        .. versionchanged:: 3.0.0
+            If ``largs`` is given, the properties are not animated again in
+            the later steps of a sequence, and a sequence with other
+            properties left to animate continues. See :meth:`cancel_property`.
         '''
         if widget is None:
             if largs:
-                for animation in Animation._instances.copy():
-                    for info in tuple(animation._widgets.values()):
-                        widget = info['widget']
-                        for x in largs:
-                            animation.cancel_property(widget, x)
+                # a compound animation doesn't store its widgets, but the
+                # animation it is currently running does
+                widgets = {
+                    uid: info['widget']
+                    for animation in Animation._instances
+                    if not isinstance(animation, CompoundAnimation)
+                    for uid, info in animation._widgets.items()}
+                for widget in widgets.values():
+                    Animation.cancel_all(widget, *largs)
             else:
                 for animation in Animation._instances:
                     animation._widgets.clear()
@@ -212,7 +260,7 @@ class Animation(EventDispatcher):
                 Animation._instances.clear()
             return
         if len(largs):
-            for animation in list(Animation._instances):
+            for animation in Animation._instances_parents_first():
                 for x in largs:
                     animation.cancel_property(widget, x)
         else:
@@ -222,8 +270,9 @@ class Animation(EventDispatcher):
     def start(self, widget):
         '''Start the animation on a widget.
         '''
+        removed = self._removed_by_parent.pop(widget.uid, None)
         self.stop(widget)
-        self._initialize(widget)
+        self._initialize(widget, removed)
         self._register()
         self.dispatch('on_start', widget)
 
@@ -231,9 +280,10 @@ class Animation(EventDispatcher):
         '''Stop the animation previously applied to a widget, triggering the
         `on_complete` event.'''
         props = self._widgets.pop(widget.uid, None)
+        # clean up first, an on_complete handler may start us again
+        self.cancel(widget)
         if props:
             self.dispatch('on_complete', widget)
-        self.cancel(widget)
 
     def cancel(self, widget):
         '''Cancel the animation previously applied to a widget. Same
@@ -251,15 +301,13 @@ class Animation(EventDispatcher):
         '''Even if an animation is running, remove a property. It will not be
         animated further. If it was the only/last property being animated,
         the animation will be stopped (see :attr:`stop`).
-        '''
-        props = self._widgets.get(widget.uid, None)
-        if not props:
-            return
-        props['properties'].pop(prop, None)
 
-        # no more properties to animation ? kill the animation.
-        if not props['properties']:
-            self.stop(widget)
+        .. versionchanged:: 3.0.0
+            The property is not animated again in the later steps and repeats
+            of a sequence. Removing a property that is not being animated has
+            no effect, previously it stopped an animation without properties.
+        '''
+        self._remove_property(widget, prop, cancel=False)
 
     def cancel_property(self, widget, prop):
         '''Even if an animation is running, remove a property. It will not be
@@ -267,15 +315,15 @@ class Animation(EventDispatcher):
         the animation will be canceled (see :attr:`cancel`)
 
         .. versionadded:: 1.4.0
-        '''
-        props = self._widgets.get(widget.uid, None)
-        if not props:
-            return
-        props['properties'].pop(prop, None)
 
-        # no more properties to animation ? kill the animation.
-        if not props['properties']:
-            self.cancel(widget)
+        .. versionchanged:: 3.0.0
+            The property is not animated again in the later steps and repeats
+            of a sequence, and a sequence with other properties left to
+            animate continues, previously it was canceled. Removing a property
+            that is not being animated has no effect, previously it canceled
+            an animation without properties.
+        '''
+        self._remove_property(widget, prop, cancel=True)
 
     def have_properties_to_animate(self, widget):
         '''Return True if a widget still has properties to animate.
@@ -295,7 +343,49 @@ class Animation(EventDispatcher):
     def _unregister(self):
         Animation._instances.discard(self)
 
-    def _initialize(self, widget):
+    @staticmethod
+    def _instances_parents_first():
+        # A compound animation has to handle the removal of a property before
+        # the animations it is running do, it decides how to carry on.
+        return sorted(
+            Animation._instances, key=lambda a: a._nesting(), reverse=True)
+
+    def _nesting(self):
+        # levels of animations below this one
+        return 0
+
+    def _properties_left(self, widget):
+        # the properties that are still to be animated in the current run
+        run = self._widgets.get(widget.uid)
+        return set(run['properties']) if run else set()
+
+    def _is_emptied_by(self, removed):
+        # True if there are properties to animate, but all of them are removed.
+        # This is never the case for a delay, which has no properties.
+        props = set(self.animated_properties)
+        return bool(props) and props <= removed
+
+    def _remove_property(self, widget, prop, cancel):
+        # Return True if the animation was canceled, which nobody is told
+        # about, unlike when it is stopped.
+        left = self._properties_left(widget)
+        if prop not in left:
+            return False
+        if len(left) > 1:
+            self._drop_property(widget, prop, cancel)
+            return False
+        # no more properties to animate, end the animation
+        if cancel:
+            self.cancel(widget)
+        else:
+            self.stop(widget)
+        return cancel
+
+    def _drop_property(self, widget, prop, cancel):
+        # remove a property from a run that continues without it
+        del self._widgets[widget.uid]['properties'][prop]
+
+    def _initialize(self, widget, removed=None):
         d = self._widgets[widget.uid] = {
             'widget': widget,
             'properties': {},
@@ -308,6 +398,8 @@ class Animation(EventDispatcher):
         # get current values
         p = d['properties']
         for key, value in self._animated_properties.items():
+            if removed and key in removed:
+                continue
             original_value = getattr(widget, key)
             if isinstance(original_value, (tuple, list)):
                 original_value = original_value[:]
@@ -371,8 +463,8 @@ class Animation(EventDispatcher):
 
             self.dispatch('on_progress', widget, progress)
 
-            # time to stop ?
-            if progress >= 1.:
+            # time to stop ? on_progress may have stopped or restarted us
+            if progress >= 1. and widgets.get(uid) is anim:
                 self.stop(widget)
 
     def _calculate(self, a, b, t):
@@ -417,37 +509,32 @@ class Animation(EventDispatcher):
 
 class CompoundAnimation(Animation):
 
-    def stop_property(self, widget, prop):
-        self.anim1.stop_property(widget, prop)
-        self.anim2.stop_property(widget, prop)
-        if (not self.anim1.have_properties_to_animate(widget) and
-                not self.anim2.have_properties_to_animate(widget)):
-            self.stop(widget)
+    # In a compound animation, _widgets stores the state of the run of each
+    # widget. 'removed' has the properties removed from that run. They can't
+    # be deleted from the animation, it can be started again or be running on
+    # another widget.
 
     def cancel(self, widget):
         self.anim1.cancel(widget)
         self.anim2.cancel(widget)
         super().cancel(widget)
 
-    def cancel_property(self, widget, prop):
-        '''Even if an animation is running, remove a property. It will not be
-        animated further. If it was the only/last property being animated,
-        the animation will be canceled (see :attr:`cancel`)
-
-        This method overrides `:class:kivy.animation.Animation`'s
-        version, to cancel it on all animations of the Sequence.
-
-        .. versionadded:: 1.10.0
-        '''
-        self.anim1.cancel_property(widget, prop)
-        self.anim2.cancel_property(widget, prop)
-        if (not self.anim1.have_properties_to_animate(widget) and
-                not self.anim2.have_properties_to_animate(widget)):
-            self.cancel(widget)
-
     def have_properties_to_animate(self, widget):
-        return (self.anim1.have_properties_to_animate(widget) or
-                self.anim2.have_properties_to_animate(widget))
+        return bool(self._properties_left(widget))
+
+    def _nesting(self):
+        return 1 + max(self.anim1._nesting(), self.anim2._nesting())
+
+    def _new_run(self, widget, removed, **state):
+        self._widgets[widget.uid] = {
+            'removed': set(removed or ()),
+            **state}
+
+    def _start_child(self, child, widget):
+        # start() of the child takes the removed properties from there
+        child._removed_by_parent[widget.uid] = set(
+            self._widgets[widget.uid]['removed'])
+        child.start(widget)
 
     @property
     def animated_properties(self):
@@ -487,21 +574,98 @@ class Sequence(CompoundAnimation):
         props = self._widgets.pop(widget.uid, None)
         self.anim1.stop(widget)
         self.anim2.stop(widget)
+        super().cancel(widget)
         if props:
             self.dispatch('on_complete', widget)
-        super().cancel(widget)
 
     def start(self, widget):
+        removed = self._removed_by_parent.pop(widget.uid, None)
         self.stop(widget)
-        self._widgets[widget.uid] = True
+        # an on_complete handler may have started us again
+        self.cancel(widget)
+        # step is 1 or 2, or 0 until the first one starts
+        self._new_run(widget, removed, step=0)
         self._register()
         self.dispatch('on_start', widget)
-        self.anim1.start(widget)
+        self._next_step(widget)
+
+    def _next_step(self, widget):
+        # start the next step that has something to do, or finish
+        run = self._widgets.get(widget.uid)
+        if run is None:
+            return
+        while True:
+            if run['step'] == 2 and not self.repeat:
+                self.cancel(widget)
+                self.dispatch('on_complete', widget)
+                return
+            run['step'] = 2 if run['step'] == 1 else 1
+            step = self.anim1 if run['step'] == 1 else self.anim2
+            if not self._is_step_emptied_by(step, run['removed']):
+                self._start_child(step, widget)
+                return
+
+    @staticmethod
+    def _has_plain_steps(anim):
+        # a + b + c is a sequence in a sequence. Unless the inner one repeats,
+        # its steps are treated like the steps of the outer one, so that the
+        # result doesn't depend on how the steps are grouped.
+        return isinstance(anim, Sequence) and not anim.repeat
+
+    def _is_step_emptied_by(self, step, removed):
+        if self._has_plain_steps(step):
+            return (step._is_step_emptied_by(step.anim1, removed) and
+                    step._is_step_emptied_by(step.anim2, removed))
+        return step._is_emptied_by(removed)
+
+    def _current_step(self, widget):
+        return (None, self.anim1, self.anim2)[
+            self._widgets[widget.uid]['step']]
+
+    def _properties_left(self, widget):
+        run = self._widgets.get(widget.uid)
+        if not run:
+            return set()
+        upcoming = set()
+        if run['step'] == 0 or self.repeat:
+            upcoming.update(self.anim1.animated_properties)
+        if run['step'] < 2 or self.repeat:
+            upcoming.update(self.anim2.animated_properties)
+        left = upcoming - run['removed']
+        step = self._current_step(widget)
+        if step is not None:
+            left |= step._properties_left(widget)
+        return left
+
+    def _is_finished_without(self, widget, prop):
+        # True if removing the property ends the current step, and there is
+        # nothing to do after it, not even a delay
+        run = self._widgets[widget.uid]
+        step = self._current_step(widget)
+        if step is None or step._properties_left(widget) != {prop}:
+            return False
+        if (self._has_plain_steps(step) and
+                not step._is_finished_without(widget, prop)):
+            return False
+        return run['step'] == 2 or self._is_step_emptied_by(
+            self.anim2, run['removed'] | {prop})
+
+    def _drop_property(self, widget, prop, cancel):
+        self._widgets[widget.uid]['removed'].add(prop)
+        step = self._current_step(widget)
+        if step is None or prop not in step._properties_left(widget):
+            return
+        if (self._has_plain_steps(step) and
+                not step._is_finished_without(widget, prop)):
+            step._drop_property(widget, prop, cancel)
+        elif step._remove_property(widget, prop, cancel):
+            self._next_step(widget)
 
     def on_anim1_complete(self, instance, widget):
         if widget.uid not in self._widgets:
             return
-        self.anim2.start(widget)
+        self._widgets[widget.uid]['step'] = 1
+        self._next_step(widget)
 
     def on_anim1_progress(self, instance, widget, progress):
         self.dispatch('on_progress', widget, progress / 2.)
@@ -513,11 +677,8 @@ class Sequence(CompoundAnimation):
         '''
         if widget.uid not in self._widgets:
             return
-        if self.repeat:
-            self.anim1.start(widget)
-        else:
-            self.dispatch('on_complete', widget)
-            self.cancel(widget)
+        self._widgets[widget.uid]['step'] = 2
+        self._next_step(widget)
 
     def on_anim2_progress(self, instance, widget, progress):
         self.dispatch('on_progress', widget, .5 + progress / 2.)
@@ -538,21 +699,59 @@ class Parallel(CompoundAnimation):
         return max(self.anim1.duration, self.anim2.duration)
 
     def stop(self, widget):
+        props = self._widgets.pop(widget.uid, None)
         self.anim1.stop(widget)
         self.anim2.stop(widget)
-        if self._widgets.pop(widget.uid, None):
-            self.dispatch('on_complete', widget)
         super().cancel(widget)
+        if props:
+            self.dispatch('on_complete', widget)
 
     def start(self, widget):
+        removed = self._removed_by_parent.pop(widget.uid, None)
         self.stop(widget)
-        self.anim1.start(widget)
-        self.anim2.start(widget)
-        self._widgets[widget.uid] = {'complete': 0}
+        # an on_complete handler may have started us again
+        self.cancel(widget)
+        # waiting has the sides that are not started yet
+        self._new_run(
+            widget, removed, complete=0, waiting=[self.anim1, self.anim2])
         self._register()
+        run = self._widgets[widget.uid]
+        while run['waiting']:
+            side = run['waiting'].pop(0)
+            if side._is_emptied_by(run['removed']):
+                self.on_anim_complete(side, widget)
+            else:
+                self._start_child(side, widget)
+            if self._widgets.get(widget.uid) is not run:
+                # ended by a callback
+                return
         self.dispatch('on_start', widget)
 
+    def _properties_left(self, widget):
+        run = self._widgets.get(widget.uid)
+        if not run:
+            return set()
+        left = set()
+        for side in run['waiting']:
+            left.update(side.animated_properties)
+        left -= run['removed']
+        return left.union(
+            self.anim1._properties_left(widget),
+            self.anim2._properties_left(widget))
+
+    def _drop_property(self, widget, prop, cancel):
+        run = self._widgets[widget.uid]
+        run['removed'].add(prop)
+        for side in (self.anim1, self.anim2):
+            if side._remove_property(widget, prop, cancel):
+                self.on_anim_complete(side, widget)
+            if self._widgets.get(widget.uid) is not run:
+                # ended by a callback
+                return
+
     def on_anim_complete(self, instance, widget):
+        if widget.uid not in self._widgets:
+            return
         self._widgets[widget.uid]['complete'] += 1
         if self._widgets[widget.uid]['complete'] == 2:
             self.stop(widget)

@@ -36,6 +36,7 @@
 #include <GL/gl.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -1061,12 +1062,23 @@ struct MFVideoPlayerImpl {
 
     void play()   { wantPlay = true; if (engine) engine->Play(); }
     void pause()  { wantPlay = false; if (engine) engine->Pause(); }
-    void stop()   { wantPlay = false; if (engine) { engine->Pause(); engine->SetCurrentTime(0.0); } }
+    void stop()   { wantPlay = false; if (engine) { engine->Pause(); seek(0.0, false); } }
     void seek(double seconds, bool /*precise -- see header note*/) {
-        if (engine) engine->SetCurrentTime(seconds);
+        if (!engine) return;
+        // Away from the end now. Left set, `ended` would report the end of
+        // the stream again on every poll, and the video could never loop or
+        // be replayed. Cleared first, so that an ENDED event from after the
+        // seek isn't lost.
+        if (notify) notify->ended = false;
+        engine->SetCurrentTime(seconds);
     }
     double position() { return engine ? engine->GetCurrentTime() : 0.0; }
-    double duration() { return engine ? engine->GetDuration() : 0.0; }
+    // GetDuration() is infinite for a live stream, and NaN until the duration
+    // is known. Kivy uses 0 for both.
+    double duration() {
+        double seconds = engine ? engine->GetDuration() : 0.0;
+        return std::isfinite(seconds) ? seconds : 0.0;
+    }
     void setVolume(double v) { volume = v; if (engine) engine->SetVolume(v); }
     bool isEOS() { return notify && notify->ended.load(); }
     bool isBuffering() { return notify && notify->buffering.load(); }

@@ -1,12 +1,16 @@
 from os import name
 import os.path
+import sys
 from math import isclose
 from textwrap import dedent
+from types import ModuleType
 
 from kivy.app import App
+from kivy.base import stopTouchApp
 from kivy.clock import Clock
 from kivy import lang
 from kivy.tests import GraphicUnitTest, async_run, UnitKivyApp
+from kivy.uix.widget import Widget
 
 
 class AppTest(GraphicUnitTest):
@@ -24,6 +28,55 @@ class AppTest(GraphicUnitTest):
         a = TestKvApp()
         Clock.schedule_once(a.stop, .1)
         a.run()
+
+    def _run_and_record_on_stop(self, callback, runs=1):
+        # Run an app that calls `callback(app)`, and return whether the root
+        # widget was still in the window for each `on_stop`.
+        calls = []
+        callbacks = []
+
+        class StopApp(App):
+            def build(self):
+                return Widget()
+
+            def on_start(self):
+                # GraphicUnitTest stops the event loop after the first drawn
+                # frame, so this must run before anything is drawn
+                Clock.schedule_once(self.run_callback, 0)
+
+            def run_callback(self, dt):
+                callbacks.append(dt)
+                callback(self)
+
+            def on_stop(self):
+                calls.append(self.root.parent is not None)
+
+        app = StopApp()
+        for _ in range(runs):
+            try:
+                app.run()
+            except SystemExit:
+                pass
+        assert len(callbacks) == runs
+        return calls
+
+    def test_stop_dispatches_on_stop_once(self):
+        assert self._run_and_record_on_stop(lambda app: app.stop()) == [True]
+
+    def test_stop_event_loop_dispatches_on_stop_once(self):
+        calls = self._run_and_record_on_stop(lambda app: stopTouchApp())
+        assert calls == [True]
+
+    def test_stop_then_exit_dispatches_on_stop(self):
+        def stop_and_exit(app):
+            app.stop()
+            sys.exit()
+
+        assert self._run_and_record_on_stop(stop_and_exit) == [True]
+
+    def test_on_stop_dispatched_for_each_run(self):
+        calls = self._run_and_record_on_stop(lambda app: app.stop(), runs=2)
+        assert calls == [True, True]
 
     def test_user_data_dir(self):
         a = App()
@@ -45,6 +98,20 @@ class AppTest(GraphicUnitTest):
 
         a = NameTest()
         assert a.name == 'nametest'
+
+
+def test_app_defined_in_interactive_console(monkeypatch, tmp_path):
+    # in e.g. Jupyter, the __main__ module has no file
+    monkeypatch.setitem(sys.modules, '__main__', ModuleType('__main__'))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / 'interactive.kv').write_text('#:kivy 1.0\n')
+
+    class InteractiveApp(App):
+        __module__ = '__main__'
+
+    a = InteractiveApp()
+    assert a.directory == '.'
+    assert a.load_kv()
 
 
 def basic_app():

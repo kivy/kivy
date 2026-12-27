@@ -40,6 +40,7 @@ cdef extern from "video_avfoundation_implem.mm":
         bint hasNewFrame()
         VideoFrame *retrieveFrame()
 
+        bint isReady()
         bint isEOS()
         bint isBuffering()
         bint hasError()
@@ -53,7 +54,6 @@ cdef extern from "video_avfoundation_implem.mm":
 
 
 from cython cimport view as cyview
-from kivy.clock import Clock
 from kivy.core.video import VideoBase
 from kivy.graphics.texture import Texture
 from kivy.logger import Logger
@@ -224,7 +224,6 @@ class VideoAVFoundation(VideoBase):
 
     def __init__(self, **kwargs):
         self._storage = _AVVideoStorage()
-        self._update_ev = None
         self._duration = 0.0
         self._position = 0.0
         self._error_reported = False
@@ -304,10 +303,8 @@ class VideoAVFoundation(VideoBase):
         self._error_reported = False
         storage.player.setVolume(<double>self._volume)
 
-        # Drive frame polling from the Kivy Clock.
-        if self._update_ev is None:
-            self._update_ev = Clock.schedule_interval(
-                self._update, 1.0 / max(1, self._fps))
+        # load() doesn't block: VideoBase calls _update() from the Clock,
+        # which finds out when the video is ready and picks up its frames.
 
     def unload(self):
         # ``_release_player()`` runs ``VideoPlayer.unload()`` which in
@@ -316,9 +313,6 @@ class VideoAVFoundation(VideoBase):
         # that id were tagged ``_nofree=1`` in ``_frame_to_texture``
         # so their eventual ``__dealloc__`` is a no-op on the GL side.
         self._release_player()
-        if self._update_ev is not None:
-            self._update_ev.cancel()
-            self._update_ev = None
         self._state = ''
         if self._buffering:
             self._buffering = False
@@ -421,6 +415,11 @@ class VideoAVFoundation(VideoBase):
             # Latch: we only want to dispatch once.
             if self._state != '':
                 self._do_eos()
+            return
+
+        # The first frame can arrive just before the item is ready to play.
+        # on_load waits for that, so that the duration is known by then.
+        if self._texture is None and not storage.player.isReady():
             return
 
         if not storage.player.hasNewFrame():

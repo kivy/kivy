@@ -286,9 +286,14 @@ class Video(Image):
 
     loaded = BooleanProperty(False)
     '''Boolean, indicates whether the video is loaded and ready for playback
-    or not.
+    or not. When it becomes True, :attr:`duration`, :attr:`position` and
+    :attr:`~kivy.uix.image.Image.texture` are already set.
 
     .. versionadded:: 1.6.0
+
+    .. versionchanged:: 3.0.0
+        Set after :attr:`duration`, :attr:`position` and the texture, not
+        before.
 
     :attr:`loaded` is a :class:`~kivy.properties.BooleanProperty` and defaults
     to False.
@@ -297,6 +302,16 @@ class Video(Image):
     position = NumericProperty(-1)
     '''Position of the video between 0 and :attr:`duration`. The position
     defaults to -1 and is set to a real position when the video is loaded.
+
+    Set it to move to a time in seconds::
+
+        video.position = 12.5
+
+    Like :meth:`seek`, this has no effect before the video is loaded, or on a
+    live stream that has no duration.
+
+    .. versionchanged:: 3.0.0
+        Setting the position moves the video.
 
     :attr:`position` is a :class:`~kivy.properties.NumericProperty` and
     defaults to -1.
@@ -411,13 +426,26 @@ class Video(Image):
 
     _video_load_event = None
 
+    # The last position that came from the core video. _seek_to_position
+    # compares with it to tell playback progress from a position set by the
+    # app.
+    _core_position = -1
+
     def __init__(self, **kwargs):
         self._video = None
+        # A string is the action to take at the end of the stream, which is
+        # for the core video. The eos property is a boolean: with 'loop' in
+        # it, on_state would restart the video instead of resuming it.
+        eos_action = None
+        if isinstance(kwargs.get('eos'), str):
+            eos_action = kwargs.pop('eos')
         super(Video, self).__init__(**kwargs)
         self.fbind('source', self._trigger_video_load)
+        # Bound, so that a subclass with its own on_position can still seek.
+        self.fbind('position', self._seek_to_position)
 
-        if "eos" in kwargs:
-            self.options["eos"] = kwargs["eos"]
+        if eos_action is not None:
+            self.options = dict(self.options or {}, eos=eos_action)
         if self.source:
             self._trigger_video_load()
 
@@ -425,7 +453,8 @@ class Video(Image):
         if self.preview:
             self.set_texture_from_resource(self.preview)
         else:
-            self.set_texture_from_resource(self.source)
+            # The source is a video, not something Image can load.
+            self._clear_core_image()
 
     def seek(self, percent, precise=True):
         '''Change the position to a percentage (strictly, a proportion)
@@ -498,7 +527,7 @@ class Video(Image):
             if self.state == 'play':
                 self._video.play()
             self.duration = 1.
-            self.position = 0.
+            self._set_core_position(0.)
 
     def on_state(self, instance, value):
         if not self._video:
@@ -515,12 +544,20 @@ class Video(Image):
             self._video.stop()
             self._video.position = 0
 
+    def _set_core_position(self, position):
+        self._core_position = position
+        self.position = position
+
+    def _seek_to_position(self, instance, value):
+        if self._video and value != self._core_position:
+            self._video.position = value
+
     def _on_video_frame(self, *largs):
         video = self._video
         if not video:
             return
         self.duration = video.duration
-        self.position = video.position
+        self._set_core_position(video.position)
         self.texture = video.texture
         self.canvas.ask_update()
 
@@ -530,8 +567,11 @@ class Video(Image):
             self.eos = True
 
     def _on_load(self, *largs):
-        self.loaded = True
+        video = self._video
         self._on_video_frame(largs)
+        # A callback on duration, position or texture may have unloaded it.
+        if video and self._video is video:
+            self.loaded = True
 
     def _on_buffering(self, instance, value):
         self.buffering = bool(value)

@@ -50,6 +50,13 @@ KV::
     w = LottieWidget(source='branded.json')
     w.bind(on_load=lambda *a: w.set_color('brand_color', (0.2, 0.6, 1.0)))
 
+.. rubric:: Fonts
+
+Text layers draw in fonts embedded in the animation file. A layer that names
+a font the file does not embed draws in a font registered with
+:func:`kivy.core.svg.register_font`, matched by the font's PostScript name
+(for example ``Roboto-Bold``), or else in Kivy's bundled DejaVu Sans.
+
 .. versionadded:: 3.0.0
 '''
 

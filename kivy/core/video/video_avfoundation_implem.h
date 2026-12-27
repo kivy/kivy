@@ -90,6 +90,11 @@ public:
     bool hasNewFrame();
     VideoFrame *retrieveFrame();
 
+    // True once AVPlayerItem.status is AVPlayerItemStatusReadyToPlay. Its
+    // duration is unknown before that, even though the first frame can
+    // already be there.
+    bool isReady();
+
     bool isEOS();
 
     // True while playback is delayed/stalled while trying to satisfy

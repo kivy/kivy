@@ -57,6 +57,11 @@ server, and internet radio (Icecast or Shoutcast, MP3 or AAC).
   server that never answers, so Kivy dispatches ``on_error`` after 30 s of
   playing without progress. A live stream that the server closes
   dispatches ``on_error``, not ``on_eos``.
+- A server that accepts the connection but never answers keeps it open
+  after :meth:`~kivy.core.audio_output.Sound.unload`, until the server
+  answers or closes it, or until no sound or video in the app uses Media
+  Foundation. Windows allows 2 connections per host, so after two such
+  URLs, every later URL to the same host waits for one of them to close.
 - :meth:`~kivy.core.audio_output.Sound.play` after ``on_error`` opens the
   URL again if the stream had played; after a URL that couldn't be
   opened, it does nothing, and

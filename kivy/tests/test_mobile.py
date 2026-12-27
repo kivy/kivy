@@ -449,9 +449,15 @@ class TestIosPlatform:
         assert seen == [1041.0, 0.0]
 
     def test_keyboard_subscribers_isolated(self, monkeypatch):
-        # A subscriber raising must not stop later subscribers.
+        # A subscriber raising must not stop later subscribers, and must be
+        # logged with its traceback.
+        from kivy.logger import Logger
         ios = _load("ios")
         monkeypatch.setattr(ios, "_layout_scale", lambda: 3.0)
+        logged = []
+        monkeypatch.setattr(
+            Logger, "exception",
+            lambda msg: logged.append((msg, sys.exc_info()[1])))
         seen = []
 
         def boom(_h):
@@ -461,6 +467,9 @@ class TestIosPlatform:
         ios.subscribe_keyboard_height(seen.append)
         ios._on_keyboard_frame(347.0, is_hide=False)
         assert seen == [1041.0]
+        (message, error), = logged
+        assert "boom" in message
+        assert str(error) == "subscriber error"
 
     # Rects in points; the window is an iPhone 18 Pro Max's unless noted.
     @pytest.mark.parametrize("keyboard, window, expected", [
@@ -702,6 +711,128 @@ class TestAndroidPlatform:
 
             android._poll_keyboard(0)
             assert seen == [800.0]
+
+    def test_polling_switches_between_idle_and_active_rates(self, monkeypatch):
+        scheduled = []
+        cancelled = []
+
+        class _FakeEvent:
+            def cancel(self):
+                cancelled.append(True)
+
+        def _fake_schedule_interval(cb, interval):
+            scheduled.append(interval)
+            return _FakeEvent()
+
+        monkeypatch.setattr(
+            "kivy.clock.Clock.schedule_interval", _fake_schedule_interval
+        )
+        insets = _default_insets()
+        with _fake_jnius(insets) as android:
+            seen = []
+            android.subscribe_keyboard_height(seen.append)
+            assert scheduled == [1.0]
+
+            # Active keyboard request switches to 10 Hz.
+            android.set_keyboard_polling_active(True)
+            assert scheduled == [1.0, 0.1]
+            assert len(cancelled) == 1
+
+            # Keyboard opens -> deactivating keeps 10 Hz until 0.0.
+            android._poll_keyboard(0)
+            assert seen == [800.0]
+            android.set_keyboard_polling_active(False)
+            assert android._kb_poll_interval == 0.1
+            assert len(cancelled) == 1
+
+            # Keyboard hides -> drops back to 1 Hz idle poll.
+            insets._mapping["ime"] = _FakeInsets(bottom=0)
+            android._poll_keyboard(0)
+            assert seen == [800.0, 0.0]
+            assert scheduled == [1.0, 0.1, 1.0]
+            assert len(cancelled) == 2
+
+    def test_cross_thread_delivery_and_inflight_release(self, monkeypatch):
+        import threading
+
+        scheduled = []
+        scheduled_once = []
+        cancelled = []
+
+        class _FakeEvent:
+            def cancel(self):
+                cancelled.append(True)
+
+        monkeypatch.setattr(
+            "kivy.clock.Clock.schedule_interval",
+            lambda cb, interval: scheduled.append(interval) or _FakeEvent(),
+        )
+        monkeypatch.setattr(
+            "kivy.clock.Clock.schedule_once",
+            lambda cb, timeout=0: scheduled_once.append(cb),
+        )
+        insets = _default_insets()
+        with _fake_jnius(insets) as android:
+            seen = []
+            android.subscribe_keyboard_height(seen.append)
+            android.set_keyboard_polling_active(True)
+            assert scheduled == [1.0, 0.1]
+
+            # Run the posted Runnable on a worker thread (simulating UI thread).
+            orig_run = android._activity().runOnUiThread
+
+            def bg_run(runnable):
+                t = threading.Thread(target=orig_run, args=(runnable,))
+                t.start()
+                t.join()
+
+            monkeypatch.setattr(android._activity(), "runOnUiThread", bg_run)
+
+            # Start read while keyboard is opening, then deactivate before delivery.
+            android._poll_keyboard(0)
+            assert android._kb_poll_in_flight is True
+            android.set_keyboard_polling_active(False)
+            assert android._kb_poll_interval == 0.1
+
+            # Deliver the in-flight 800.0 via Clock.schedule_once callback.
+            assert len(scheduled_once) == 1
+            scheduled_once.pop(0)(0)
+            assert seen == [800.0]
+            assert android._kb_poll_in_flight is False
+            assert android._kb_poll_interval == 0.1
+
+            # Keyboard closes -> next poll delivers 0.0 and slows to 1 Hz.
+            insets._mapping["ime"] = _FakeInsets(bottom=0)
+            android._poll_keyboard(0)
+            assert len(scheduled_once) == 1
+            scheduled_once.pop(0)(0)
+            assert seen == [800.0, 0.0]
+            assert android._kb_poll_interval == 1.0
+            assert scheduled == [1.0, 0.1, 1.0]
+
+    def test_poll_skips_when_in_flight_and_reuses_runnable(self):
+        insets = _default_insets()
+        with _fake_jnius(insets) as android:
+            android._kb_poll_scheduled = True
+            seen = []
+            android.subscribe_keyboard_height(seen.append)
+
+            android._poll_keyboard(0)
+            first_runnable = android._kb_poll_runnable
+            assert first_runnable is not None
+            assert seen == [800.0]
+
+            # While a UI-thread hop is still in flight, overlapping ticks are skipped.
+            android._kb_poll_in_flight = True
+            insets._mapping["ime"] = _FakeInsets(bottom=500)
+            android._poll_keyboard(0)
+            assert seen == [800.0]
+
+            # Once cleared, next tick reuses the same _Runnable instance.
+            android._kb_poll_in_flight = False
+            android._poll_keyboard(0)
+            assert android._kb_poll_runnable is first_runnable
+            assert seen == [800.0, 500.0]
 
 
 class TestAndroidBootstrapContract:

@@ -100,7 +100,7 @@ from kivy.factory import Factory
 from kivy.clock import Clock
 from kivy.lang import Builder
 from kivy.logger import Logger
-from kivy.utils import platform as core_platform
+from kivy.utils import format_bytes_to_human, platform as core_platform
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.relativelayout import RelativeLayout
 from kivy.uix.screenmanager import ScreenManager, Screen
@@ -292,6 +292,24 @@ class FileChooserListLayout(FileChooserLayout):
 
     def scroll_to_top(self, *args):
         self.ids.scrollview.scroll_y = 1.0
+
+    def on_controller(self, instance, controller):
+        if controller is not None:
+            controller.bind(selection=self._update_selected_entries)
+
+    def _update_selected_entries(self, controller, *args):
+        # The value passed to the callback is outdated, if on_selection of a
+        # subclass has changed the selection.
+        selection = controller.selection
+        treeview = self.ids.treeview
+        for entry in treeview.iterate_all_nodes():
+            if entry is treeview.root:
+                continue
+            # The path of the ../ entry can be relative, while the controller
+            # selects its absolute path.
+            entry.is_selected = (
+                entry.path in selection
+                or abspath(join(controller.path, entry.path)) in selection)
 
 
 class FileChooserIconLayout(FileChooserLayout):
@@ -708,6 +726,11 @@ class FileChooserController(RelativeLayout):
     def get_nice_size(self, fn):
         '''Pass the filepath. Returns the size in the best human readable
         format or '' if it is a directory (Don't recursively calculate size).
+
+        .. versionchanged:: 3.0.0
+            Uses :func:`~kivy.utils.format_bytes_to_human`, so a size that
+            rounds up to 1024 of a unit shows the next unit (``1 MB`` rather
+            than ``1024 KB``), and sizes of 1024 TB and above show PB.
         '''
         if self.file_system.is_dir(fn):
             return ''
@@ -716,10 +739,7 @@ class FileChooserController(RelativeLayout):
         except OSError:
             return '--'
 
-        for unit in filesize_units:
-            if size < 1024.0:
-                return '%1.0f %s' % (size, unit)
-            size /= 1024.0
+        return format_bytes_to_human(size, precision=0)
 
     def _update_files(self, *args, **kwargs):
         # trigger to start gathering the files in the new directory

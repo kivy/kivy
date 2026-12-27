@@ -66,7 +66,6 @@ cdef extern from "video_mediafoundation_implem.h":
 
 
 from cython cimport view as cyview
-from kivy.clock import Clock
 from kivy.core.video import VideoBase
 from kivy.graphics.texture import Texture
 from kivy.logger import Logger
@@ -174,8 +173,7 @@ class VideoMediaFoundation(VideoBase):
     :class:`~kivy.graphics.texture.Texture` with ``nofree=True``.
 
     The bridge follows the kind of GL context that is actually current,
-    not the ``KIVY_GL_BACKEND`` name. ``glew`` and ``sdl3`` always run
-    on WGL. ``angle_sdl3`` runs on ANGLE's EGL, unless the
+    not the ``KIVY_GL_BACKEND`` name. ``sdl3`` always runs on WGL. ``angle_sdl3`` runs on ANGLE's EGL, unless the
     ``SDL_OPENGL_ES_DRIVER=0`` environment variable asks SDL for the
     driver's own OpenGL ES profile over WGL (NVIDIA has one). Both
     kinds of context get zero-copy. If that one-time registration fails -- a GPU/driver
@@ -220,7 +218,6 @@ class VideoMediaFoundation(VideoBase):
 
     def __init__(self, **kwargs):
         self._storage = _MFVideoStorage()
-        self._update_ev = None
         self._logged_fallback = False
         self._error_reported = False
         super(VideoMediaFoundation, self).__init__(**kwargs)
@@ -289,18 +286,11 @@ class VideoMediaFoundation(VideoBase):
         self._error_reported = False
         storage.player.setVolume(<double>self._volume)
 
-        # Drive frame polling from the Kivy Clock. load() itself is
-        # non-blocking (SetSource is async); readiness and frames are
-        # discovered here, one cheap poll per tick.
-        if self._update_ev is None:
-            self._update_ev = Clock.schedule_interval(
-                self._update, 1.0 / max(1, self._fps))
+        # load() doesn't block: VideoBase calls _update() from the Clock,
+        # which finds out when the video is ready and picks up its frames.
 
     def unload(self):
         self._release_player()
-        if self._update_ev is not None:
-            self._update_ev.cancel()
-            self._update_ev = None
         self._state = ''
         if self._buffering:
             self._buffering = False

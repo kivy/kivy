@@ -171,3 +171,73 @@ class PILAnimatedGifTestCase(unittest.TestCase):
 
         self.assertEqual(self._pixel(data[1], 0, 0), self.CLEAR)
         self.assertEqual(self._pixel(data[1], 1, 0), self.BLUE)
+
+
+class AnimatedWebpTestCase(unittest.TestCase):
+
+    COLORS = [(255, 0, 0), (0, 255, 0), (0, 0, 255)]
+
+    def setUp(self):
+        from unittest.mock import patch
+        from kivy.core.image import ImageLoader
+        from kivy.core.image.img_pil import ImageLoaderPIL
+
+        if ImageLoaderPIL not in ImageLoader.loaders:
+            self.skipTest('the pil image provider is not enabled')
+
+        # Stands in for SDL3, which returns one frame for any webp, but only
+        # when libwebp is installed.
+        class FirstFrameLoader(ImageLoaderPIL):
+            _provider_name = 'firstframe'
+
+            def load(self, filename):
+                return super().load(filename)[:1]
+
+        self.first_frame_loader = FirstFrameLoader
+        patcher = patch.object(
+            ImageLoader, 'loaders', [FirstFrameLoader, ImageLoaderPIL])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _load(self, colors, **kwargs):
+        """Load a webp with one frame per color from a file and from memory."""
+        from PIL import Image as PILImage
+        from kivy.core.image import ImageLoader
+
+        frames = [PILImage.new('RGB', (4, 4), c) for c in colors]
+        bio = io.BytesIO()
+        frames[0].save(
+            bio, format='webp', lossless=True, save_all=True,
+            append_images=frames[1:], duration=100)
+        with tempfile.TemporaryDirectory() as path:
+            filename = os.path.join(path, 'image.webp')
+            with open(filename, 'wb') as f:
+                f.write(bio.getvalue())
+            from_file = ImageLoader.load(filename, keep_data=True, **kwargs)
+        bio.seek(0)
+        from_memory = ImageLoader._load_single(
+            'image.webp', 'webp', rawdata=bio, inline=True,
+            require_memory=True, keep_data=True, **kwargs)
+        return from_file, from_memory
+
+    def test_warning_when_only_first_frame_loads(self):
+        with self.assertLogs('kivy', 'WARNING') as logs:
+            images = self._load(self.COLORS)
+        for image in images:
+            self.assertIsInstance(image, self.first_frame_loader)
+        self.assertEqual(len(logs.output), 2)
+        for message in logs.output:
+            self.assertIn("image_provider='pil'", message)
+
+    def test_no_warning_with_pil(self):
+        with self.assertNoLogs('kivy', 'WARNING'):
+            images = self._load(self.COLORS, image_provider='pil')
+        for image in images:
+            self.assertEqual(
+                [tuple(x.data[:3]) for x in image._data], self.COLORS)
+
+    def test_no_warning_for_static_webp(self):
+        with self.assertNoLogs('kivy', 'WARNING'):
+            images = self._load(self.COLORS[:1])
+        for image in images:
+            self.assertIsInstance(image, self.first_frame_loader)

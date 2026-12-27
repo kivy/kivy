@@ -13,7 +13,7 @@
 #     that we previously had to duplicate in multiple CI workflows.
 #
 # Inputs (all optional):
-#   THORVG_VERSION              ThorVG git tag to build (default 1.0.4)
+#   THORVG_VERSION              ThorVG git tag to build (default 1.1.4)
 #   THORVG_BUILD_ROOT           Source/build scratch dir
 #                               (default: $(pwd)/kivy-dependencies/build/thorvg)
 #   THORVG_INSTALL_PREFIX       Final install prefix
@@ -101,8 +101,8 @@
 #                               Android SDL3 libraries already use. Default:
 #                               "" (disabled; builds for the host platform).
 #
-# Requires ``meson``, ``ninja``, ``curl``, ``tar``, and a working C++14
-# toolchain on PATH. On Windows, the caller must have already sourced the
+# Requires ``meson``, ``ninja``, ``curl``, ``tar``, ``patch``, and a working
+# C++14 toolchain on PATH. On Windows, the caller must have already sourced the
 # MSVC environment (e.g. via ``ilammy/msvc-dev-cmd``).
 # On iOS (THORVG_IOS set), full Xcode is also required (xcrun must resolve
 # the named SDK).
@@ -115,7 +115,7 @@ set -e -x
 # (tools/meson-cross-ios-*.ini) regardless of CWD.
 _SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-THORVG_VERSION="${THORVG_VERSION:-1.0.4}"
+THORVG_VERSION="${THORVG_VERSION:-1.1.4}"
 THORVG_BUILD_ROOT="${THORVG_BUILD_ROOT:-$(pwd)/kivy-dependencies/build/thorvg}"
 THORVG_INSTALL_PREFIX="${THORVG_INSTALL_PREFIX:-$(pwd)/kivy-dependencies/dist}"
 THORVG_SHARED="${THORVG_SHARED:-0}"
@@ -140,7 +140,7 @@ fi
 # Fast-fail with an actionable message if the tooling is missing. This is
 # cheaper than parsing meson/ninja output later.
 _missing=""
-for tool in meson ninja curl tar; do
+for tool in meson ninja curl tar patch; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     _missing="$_missing $tool"
   fi
@@ -186,7 +186,15 @@ _THORVG_TARBALL="$THORVG_BUILD_ROOT/thorvg-$THORVG_VERSION.tar.gz"
 
 if [ ! -d "$_THORVG_SRC_DIR" ]; then
   if [ ! -f "$_THORVG_TARBALL" ]; then
-    curl -fsSL \
+    _curl_retry="--retry 5"
+    if [ "$IS_WINDOWS" = "1" ]; then
+      # Plain --retry skips TLS errors, such as schannel failing to reach the
+      # certificate revocation server. Windows only, because it needs curl
+      # 7.71 and the Linux build images may have an older one.
+      _curl_retry="$_curl_retry --retry-all-errors"
+    fi
+    # shellcheck disable=SC2086
+    curl -fsSL $_curl_retry \
       -o "$_THORVG_TARBALL" \
       "https://github.com/thorvg/thorvg/archive/refs/tags/v${THORVG_VERSION}.tar.gz"
   fi
@@ -194,24 +202,43 @@ if [ ! -d "$_THORVG_SRC_DIR" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 2. Windows: hide Git-for-Windows's GNU link.exe so Meson picks up MSVC's.
+# 1b. Apply Kivy's ThorVG source patches (tools/thorvg-patches/*.patch).
 #
-# ``ilammy/msvc-dev-cmd`` prepends MSVC's link.exe to cmd/pwsh PATH, but
-# steps that run under ``shell: bash`` (including this script) resolve
-# Git-for-Windows's ``/usr/bin/link.exe`` (GNU ld-wrapper) first. Meson
-# probes link.exe during MSVC detection and bails with
-# ``Found GNU link.exe instead of MSVC link.exe``.
+# Each patch fixes an upstream ThorVG bug that Kivy hits and explains
+# itself in its header. The reverse dry-run keeps this idempotent when the
+# source tree is reused from a previous run. A patch that no longer applies
+# (e.g. after a THORVG_VERSION bump) fails the build on purpose: drop it
+# once the pinned release carries an equivalent fix, otherwise rebase it.
+# ---------------------------------------------------------------------------
+for _patch in "$_SCRIPT_DIR"/thorvg-patches/*.patch; do
+  [ -f "$_patch" ] || continue
+  if patch -d "$_THORVG_SRC_DIR" -p1 -R --dry-run -s -f < "$_patch" >/dev/null 2>&1; then
+    echo "ThorVG patch already applied: $(basename "$_patch")"
+  else
+    patch -d "$_THORVG_SRC_DIR" -p1 -N -s < "$_patch"
+  fi
+done
+
+# ---------------------------------------------------------------------------
+# 2. Windows: put MSVC's link.exe ahead of Git-for-Windows's GNU link.exe.
+#
+# ``vcvarsall.bat`` / ``ilammy/msvc-dev-cmd`` put MSVC's tools on PATH, but
+# under Git Bash (including this script) ``/usr/bin`` comes first, so
+# Git-for-Windows's ``/usr/bin/link.exe`` (GNU coreutils) wins. Meson probes
+# link.exe during MSVC detection and bails with ``Found GNU link.exe instead
+# of MSVC link.exe``. MSVC's link.exe sits next to cl.exe, so that folder
+# goes first on PATH for this script. (Renaming Git's link.exe instead needs
+# admin rights on a normal Git install.)
 # ---------------------------------------------------------------------------
 if [ "$IS_WINDOWS" = "1" ]; then
-  for candidate in \
-    "/c/Program Files/Git/usr/bin/link.exe" \
-    "/usr/bin/link.exe" \
-    "/usr/bin/link"; do
-    if [ -f "$candidate" ] && [ ! -f "${candidate}.disabled" ]; then
-      mv "$candidate" "${candidate}.disabled"
-      echo "Disabled $candidate"
-    fi
-  done
+  _MSVC_CL="$(command -v cl || true)"
+  if [ -z "$_MSVC_CL" ]; then
+    echo "cl.exe not found: run from an MSVC developer environment" \
+      "(vcvarsall.bat, or ilammy/msvc-dev-cmd in CI)" >&2
+    exit 1
+  fi
+  export PATH="$(dirname "$_MSVC_CL"):$PATH"
+  echo "Using $(command -v link) for linking"
 fi
 
 # ---------------------------------------------------------------------------
@@ -234,7 +261,7 @@ fi
 #                      Combined with ``-Dstatic=true`` below, ThorVG
 #                      links its **bundled** self-contained codecs
 #                      (LodePNG for PNG, JPGd for JPEG, in
-#                      ``src/loaders/{png,jpg}/``) directly into
+#                      ``src/modules/{png,jpg}/static/``) directly into
 #                      libthorvg on every platform - no external
 #                      ``libpng`` / ``libturbojpeg`` runtime
 #                      dependency, no pkg-config / Homebrew detection
@@ -244,11 +271,10 @@ fi
 #   -Dstatic=true      Loader-plugin bundling switch (poorly named:
 #                      this is *not* the same as
 #                      ``--default-library=static``). When ``true``,
-#                      ``src/loaders/meson.build`` skips
-#                      ``subdir('external_png')`` /
-#                      ``subdir('external_jpg')`` and unconditionally
+#                      ``src/modules/{png,jpg}/meson.build`` skips
+#                      ``subdir('external')`` and unconditionally
 #                      compiles the bundled codecs in
-#                      ``src/loaders/{png,jpg}/``. When ``false`` (the
+#                      ``src/modules/{png,jpg}/static/``. When ``false`` (the
 #                      ThorVG default), Meson tries pkg-config and
 #                      then falls back to ``cc.find_library('turbojpeg')``
 #                      / ``cc.find_library('png')``, which uses the
@@ -263,6 +289,21 @@ fi
 #                      We always force ``true`` below, regardless of
 #                      ``THORVG_SHARED``, so libthorvg is fully
 #                      self-contained on Linux / macOS / Windows.
+#   -Dsimd=false       ThorVG 1.1 flipped this default to ``true``
+#                      (AVX2 on x86, NEON on ARM). Keep the scalar CPU
+#                      rasterizer that ThorVG 1.0.x shipped by default:
+#                      Meson picks the SIMD flavour from a single compile
+#                      check against the *host* CPU family and writes one
+#                      shared ``config.h``, which does not fit the
+#                      multi-arch macOS universal2 and iOS simulator
+#                      builds (``-arch x86_64 -arch arm64`` in one
+#                      invocation) - the result would depend on the
+#                      runner's CPU. The x86 AVX2 path is also compiled
+#                      with ``/arch:AVX2`` / ``-mavx2`` into a translation
+#                      unit that shares inline header code with the
+#                      scalar path, so enabling it on Windows / Linux
+#                      wheels needs testing on pre-AVX2 CPUs first.
+#                      Turning SIMD on per platform is a separate change.
 #   --libdir=lib       Meson on Debian/Ubuntu defaults to
 #                      ``lib/x86_64-linux-gnu/`` multiarch, which setup.py
 #                      does not probe. Force a flat install.
@@ -307,6 +348,7 @@ _thorvg_configure_and_install() {
     -Dloaders=svg,lottie,png,jpg,ttf \
     -Dengines=cpu \
     -Dextra= \
+    -Dsimd=false \
     "$@"
 
   meson compile -C "$build_dir"

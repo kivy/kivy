@@ -51,6 +51,15 @@ in Python before importing Kivy:
     import kivy
 
 
+ScatterPlaneLayout children
+---------------------------
+
+:class:`~kivy.uix.scatterlayout.ScatterPlaneLayout` now places added widgets
+in its inner layout so their size and position hints take effect. Use
+``plane.content.children`` instead of ``plane.children`` to access those
+widgets. Continue to call ``add_widget`` and ``remove_widget`` on the plane itself.
+
+
 Removals
 --------
 
@@ -215,6 +224,47 @@ accepts ``title`` and ``item`` kwargs) and pass it via ``title_class``.
 .. seealso::
 
     :attr:`~kivy.uix.accordion.AccordionItem.title_class` documentation.
+
+
+*Removal of the experimental kivy.storage module*
+
+In Kivy 3.x.x, the ``kivy.storage`` module (``JsonStore``, ``DictStore`` and
+``RedisStore``) has been removed. It had been marked experimental since its
+introduction in 1.7.0. Use the Python standard library instead: ``json`` for
+simple data, or ``sqlite3`` for larger or queryable data.
+
+.. code-block:: python
+
+    # Kivy 2.x.x
+    from kivy.storage.jsonstore import JsonStore
+
+    store = JsonStore('settings.json')
+    store.put('player', name='Ada', score=10)
+    score = store.get('player')['score']
+
+    # Kivy 3.x.x
+    import json
+    from pathlib import Path
+
+    path = Path(app.user_data_dir) / 'settings.json'
+    path.write_text(json.dumps({'player': {'name': 'Ada', 'score': 10}}))
+    score = json.loads(path.read_text())['player']['score']
+
+Save files in :attr:`App.user_data_dir <kivy.app.App.user_data_dir>`, or on
+desktop use the `platformdirs <https://github.com/tox-dev/platformdirs>`_
+package for other locations.
+
+Existing data files remain readable: ``JsonStore`` files are plain JSON, and
+``DictStore`` files are a pickled ``dict`` (only unpickle files you trust). For
+``RedisStore``, use `redis-py <https://github.com/redis/redis-py>`_ directly.
+
+
+*Removal of the .tex image provider*
+
+In Kivy 3.x.x, the ``tex`` image provider and the ``texturecompress.py`` tool
+that created ``.tex`` files have been removed. Neither has worked on Python 3.
+Use a format that Kivy can load, such as PNG, instead. The ETC1 and PVRTC
+formats in :class:`~kivy.graphics.texture.Texture` are unchanged.
 
 ==============
 ButtonBehavior
@@ -983,6 +1033,43 @@ You no longer need to manually clean up groups:
 +---------------------------+---------------------------+----------------------------------------+
 
 
+===================
+CheckBox and Switch
+===================
+
+*`active` is renamed to `activated`*
+
+`CheckBox` is built on `ToggleButtonBehavior`, so its `active` property and
+`on_active` event became `activated` and `on_activated`. `Switch` is not a
+`ToggleButtonBehavior` widget, but its `active` property and `on_active` event
+are renamed the same way, so both on/off widgets use one name. No deprecated
+aliases are kept: `active` and `on_active` no longer exist on these widgets.
+
+.. code-block:: python
+
+    # Kivy 2.x.x
+    checkbox = CheckBox(active=True)
+    switch = Switch(active=True)
+    switch.bind(active=callback)
+
+    # Kivy 3.x.x
+    checkbox = CheckBox(activated=True)
+    switch = Switch(activated=True)
+    switch.bind(activated=callback)
+
+.. code-block:: kv
+
+    # Kivy 2.x.x
+    Switch:
+        active: True
+        on_active: app.power(self.active)
+
+    # Kivy 3.x.x
+    Switch:
+        activated: True
+        on_activated: app.power(self.activated)
+
+
 =========
 Clipboard
 =========
@@ -1186,6 +1273,50 @@ This is primarily a **bug fix**. It should not require code changes for
 most applications, and mainly benefits applications using
 ``disable_multitouch`` that need to respond to more than one mouse button
 at a time (e.g. left + right held together).
+
+========
+Spelling
+========
+
+*The osxappkit spelling provider uses rubicon-objc*
+
+**Behavior Changes**
+
+- The macOS ``osxappkit`` provider uses
+  `rubicon-objc <https://github.com/beeware/rubicon-objc>`_, which is
+  installed with Kivy on macOS, instead of PyObjC, which wasn't. It no
+  longer needs any extra package.
+- It implements :meth:`~kivy.core.spelling.SpellingBase.check`, which
+  raised ``NotImplementedError`` in Kivy 2.x.x.
+
+**Migration Impact**
+
+No code changes are needed. Apps that installed PyObjC only for spelling
+can remove it.
+
+=====
+Image
+=====
+
+*Playing animated webp files*
+
+**Behavior Changes**
+
+- Kivy 2.x.x couldn't play an animated ``webp`` file with its default
+  providers. In Kivy 3.x.x the ``pil`` provider plays it, if Pillow is
+  installed.
+- The ``sdl3`` and ``imageio`` (macOS and iOS) providers come first, but only
+  load the first frame. Kivy logs a warning when that happens.
+
+**Migration Impact**
+
+To play the animation, request the ``pil`` provider for the image:
+
+.. code-block:: kv
+
+    Image:
+        source: 'anim.webp'
+        image_provider: 'pil'
 
 ===
 SVG
@@ -1442,6 +1573,76 @@ result, build each transformation from a new
 result of ``Matrix().translate(x, y, 0).rotate(angle, 0, 0, 1)`` is
 ``Matrix().translate(x, y, 0).multiply(Matrix().rotate(angle, 0, 0, 1))``.
 
+=================
+OpenGL on Windows
+=================
+
+*The glew GL backend is removed; sdl3 is the default*
+
+Kivy 2.x.x drew on Windows through GLEW by default: the ``glew`` GL backend,
+from ``kivy_deps.glew``. Kivy 3.x.x removes it. SDL3, which already runs the
+window, loads OpenGL instead, through the ``sdl3`` backend, now the default on
+Windows. ``angle_sdl3`` stays available for machines whose OpenGL driver is
+missing or older than 2.0.
+
+**Behavior Changes**
+
+- ``sdl3`` is the default GL backend on Windows. It uses the same graphics
+  driver as ``glew`` did, and renders the same.
+- ``KIVY_GL_BACKEND=glew`` logs a warning and uses the default backend.
+- ``kivy_deps.glew`` and ``kivy_deps.glew_dev`` are no longer installed with
+  Kivy or needed to build it, and the ``glew`` selector (``kivy[glew]``) is
+  gone. If ``kivy_deps.glew`` is still installed, Kivy no longer imports it
+  and logs a warning at startup.
+
+**Migration Impact**
+
+Most apps need no changes. Apps that set ``KIVY_GL_BACKEND=glew`` can remove
+it, or set it to ``sdl3``. Remove the old packages with
+``python -m pip uninstall kivy_deps.glew kivy_deps.glew_dev``. PyInstaller
+spec files no longer import anything from ``kivy_deps`` (see
+:ref:`migration-windows-deps`).
+Cython extensions built against Kivy's headers on Windows no longer need the
+GLEW headers.
+
+See :mod:`kivy.graphics.cgl` for the GL backends.
+
+.. _migration-windows-deps:
+
+==========================
+Native libraries (Windows)
+==========================
+
+*Kivy's Windows wheels include SDL3 and ANGLE; kivy_deps is gone*
+
+On Windows, Kivy 2.x.x installed its native libraries as separate packages:
+``kivy_deps.sdl3`` (SDL3 and its satellite libraries) and
+``kivy_deps.angle`` (ANGLE), and needed ``kivy_deps.sdl3_dev`` to build from
+source. Kivy 3.x.x puts them in its own wheel, as it already did on macOS
+and Linux: SDL3, SDL3_image, SDL3_mixer and SDL3_ttf in ``kivy.libs``, next
+to the ``kivy`` package, and ANGLE in ``kivy\binary_deps\angle``.
+
+**Behavior Changes**
+
+- ``pip install kivy`` on Windows installs no ``kivy_deps.*`` packages, and
+  the ``angle`` selector (``kivy[angle]``) is gone.
+- If ``kivy_deps.sdl3`` or ``kivy_deps.angle`` is still installed, Kivy
+  doesn't import it, so its DLLs don't load, and logs a warning at startup.
+- Building Kivy from source on Windows needs ``KIVY_DEPS_ROOT``, a folder
+  built by ``tools/build_windows_dependencies.sh`` (see
+  :ref:`kivy-source-install-windows-deps`). Without it the build stops with
+  a message saying so.
+
+**Migration Impact**
+
+Remove the old packages with
+``python -m pip uninstall kivy_deps.sdl3 kivy_deps.sdl3_dev kivy_deps.angle``.
+In PyInstaller spec files, remove ``from kivy_deps import sdl3`` (and
+``angle``) and the ``*[Tree(p) for p in sdl3.dep_bins]`` entries:
+PyInstaller collects the libraries from Kivy's wheel through Kivy's hook
+(see :ref:`packaging-win`).
+
+
 =====
 Video
 =====
@@ -1499,8 +1700,8 @@ installed by the ``media`` or ``full`` selector) or ffpyplayer.
 
 - Video plays with a plain ``pip install kivy``. No extra package is needed.
 - Decoded frames go straight from the GPU decoder into an OpenGL texture,
-  with no copy through the CPU, on every Windows GL backend (``glew``,
-  ``sdl3`` and ``angle_sdl3``). If the graphics driver can't share textures
+  with no copy through the CPU, on both Windows GL backends (``sdl3``
+  and ``angle_sdl3``). If the graphics driver can't share textures
   that way, the provider copies each frame through the CPU instead, and
   playback still works.
 - Which formats play depends on the decoders installed in Windows, not on

@@ -224,7 +224,7 @@ class Recorder(EventDispatcher):
             # generate a record filename
             self.counter = 0
             self.record_time = time()
-            self.record_fd = open(self.filename, 'w')
+            self.record_fd = open(self.filename, 'w', encoding='utf-8')
             self.record_fd.write('#RECORDER1.0\n')
             Logger.info('Recorder: Recording inputs to %r' % self.filename)
         else:
@@ -249,7 +249,7 @@ class Recorder(EventDispatcher):
                 self.filename))
             return
 
-        with open(self.filename, 'r') as fd:
+        with open(self.filename, 'r', encoding='utf-8') as fd:
             data = fd.read().splitlines()
 
         if len(data) < 2:

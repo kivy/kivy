@@ -232,8 +232,11 @@ class SvgWidget(Widget):
     current_color = ColorProperty([0, 0, 0, 1])
     '''RGB colour injected for the CSS ``currentColor`` keyword at render time.
 
-    Every ``currentColor`` token in the SVG source is replaced with this
-    colour before rasterization.  Changing this property triggers a
+    Each whole ``currentColor`` keyword in the SVG source, in any letter
+    case, is replaced with this colour before rasterization.  Ids and
+    classes that only contain the word (``currentColorFill``) are left
+    untouched; an id or class that is exactly ``currentColor`` is replaced
+    too.  Changing this property triggers a
     re-render at the current raster size.
 
     Per the SVG spec, ``currentColor`` is a pure RGB value - opacity is a
@@ -257,6 +260,11 @@ class SvgWidget(Widget):
     Absent keys fall back to SVG defaults.  Changing this property triggers
     a re-render at the current raster size.
 
+    With the resvg provider, each render with overrides copies and serializes
+    the SVG tree, rasterizes the SVG to PNG, and decodes the PNG on the UI
+    thread. Frequent updates such as opacity animations can drop frames,
+    especially with large SVGs or textures.
+
     Example::
 
         svg.element_overrides = {
@@ -272,6 +280,9 @@ class SvgWidget(Widget):
     '''Intrinsic SVG dimensions from the ``viewBox`` or ``width``/``height``
     attributes.  Set at load time, before rasterization; ``[0, 0]`` before
     any source is loaded.
+
+    When resvg can measure only the aspect ratio, it reports proportional
+    dimensions with a shorter side equal to ``[svg] default_size``.
 
     This is the correct property to use when you want the widget to display
     at the SVG's natural pixel size.  Because ``viewbox_size`` is populated

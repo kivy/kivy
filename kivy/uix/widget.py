@@ -1299,10 +1299,6 @@ class Widget(WidgetBase):
     (:attr:`center_x`, :attr:`center_y`) properties.
     '''
 
-    cls = ListProperty([])
-    '''Class of the widget, used for styling.
-    '''
-
     children = ListProperty([])
     '''List of children of this widget.
 
