@@ -57,6 +57,7 @@ If you want a synchronous request, you can call the wait() method.
 '''
 
 import os
+import re
 from base64 import b64encode
 from collections import deque
 from http.client import HTTPConnection
@@ -84,6 +85,13 @@ except ImportError:
 
 # list to save UrlRequest and prevent GC on un-referenced objects
 g_requests = []
+
+
+def _strip_userinfo(url):
+    '''Return `url` without its ``user:password@`` part, for places where the
+    credentials must not appear, such as logs. Accepts malformed urls.
+    '''
+    return re.sub(r'^([^/?#]*//)[^/?#]*@', r'\1', url)
 
 
 class UrlRequestBase(Thread):
@@ -249,7 +257,9 @@ class UrlRequestBase(Thread):
         q = self._queue.appendleft
         url = self.url
         req_body = self.req_body
-        req_headers = self.req_headers or {}
+        # Copy, so that the credentials and cookies added for this request
+        # don't leak into the next one if the caller reuses the dict.
+        req_headers = dict(self.req_headers or {})
 
         user_agent = self._user_agent
         cookies = self._cookies
@@ -300,7 +310,7 @@ class UrlRequestBase(Thread):
 
         if self._debug:
             Logger.debug('UrlRequest: {0} Fetch url <{1}>'.format(
-                id(self), url))
+                id(self), _strip_userinfo(url)))
             Logger.debug('UrlRequest: {0} - body: {1}'.format(
                 id(self), body))
             Logger.debug('UrlRequest: {0} - headers: {1}'.format(
@@ -686,7 +696,8 @@ class UrlRequestUrllib(UrlRequestBase):
             if parse.scheme == 'https':
                 req.set_tunnel(host, port, self._proxy_headers)
             else:
-                path = urlunparse(parse)
+                # The credentials are sent in the Authorization header.
+                path = _strip_userinfo(urlunparse(parse))
         else:
             req = cls(host, port, **args)
 

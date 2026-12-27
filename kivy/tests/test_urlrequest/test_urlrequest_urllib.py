@@ -18,7 +18,9 @@ from urllib.parse import quote, urlparse, urlunparse
 
 import pytest
 
+from kivy.logger import Logger
 from kivy.network.urlrequest import UrlRequestUrllib as UrlRequest
+from kivy.network.urlrequest import _strip_userinfo
 
 
 # ---------------------------------------------------------------------------
@@ -437,6 +439,105 @@ def test_post(kivy_clock, httpserver):
     ensure_called_from_thread(obj.queue)
     assert [event for _, event, _ in obj.queue] == ['success', 'finish']
     assert req.resp_status == 200
+
+
+@pytest.mark.timeout(30)
+def test_caller_headers_not_modified(kivy_clock, httpserver):
+    """Credentials and cookies must not end up in the caller's dict.
+
+    A dict passed as ``req_headers`` can be reused for another host, which
+    must not receive the credentials of the first one.
+    """
+    httpserver.expect_request('/get').respond_with_data(b'ok')
+    url = httpserver.url_for('/get')
+    headers = {'Accept': 'text/plain'}
+
+    for request_url, cookies in (
+        (_embed_userinfo(url, 'user', 'passwd'), 'session=secret'),
+        (url, None),
+    ):
+        obj = UrlRequestQueue()
+        UrlRequest(
+            request_url,
+            on_success=obj._on_success,
+            on_error=obj._on_error,
+            req_headers=headers,
+            cookies=cookies,
+            user_agent='kivy-test',
+        )
+        wait_for_terminal_event(kivy_clock, obj.queue)
+        assert obj.queue[-1][1] == 'success'
+
+    first, second = (request.headers for request, _ in httpserver.log)
+    expected = _basic_auth_header('user', 'passwd')['Authorization']
+    assert first['Authorization'] == expected
+    assert first['Cookie'] == 'session=secret'
+    assert first['User-Agent'] == 'kivy-test'
+    assert 'Authorization' not in second
+    assert 'Cookie' not in second
+    assert headers == {'Accept': 'text/plain'}
+
+
+@pytest.mark.timeout(30)
+def test_proxy_request_line_has_no_credentials(kivy_clock, httpserver):
+    """Proxies log the request line, so it must not hold the password."""
+    httpserver.expect_request('/get').respond_with_data(b'ok')
+    obj = UrlRequestQueue()
+
+    UrlRequest(
+        'http://user:passwd@example.invalid:8080/get?a=1',
+        on_success=obj._on_success,
+        on_error=obj._on_error,
+        on_failure=obj._on_failure,
+        proxy_host=httpserver.host,
+        proxy_port=httpserver.port,
+    )
+    wait_for_terminal_event(kivy_clock, obj.queue)
+    assert obj.queue[-1][1] == 'success'
+
+    request, _ = httpserver.log[-1]
+    assert request.environ['REQUEST_URI'] == \
+        'http://example.invalid:8080/get?a=1'
+    # The server still has to be able to authenticate the request.
+    expected = _basic_auth_header('user', 'passwd')['Authorization']
+    assert request.headers['Authorization'] == expected
+
+
+@pytest.mark.timeout(30)
+def test_debug_log_has_no_credentials(kivy_clock, httpserver, monkeypatch):
+    """``debug=True`` logs the url without the user name and password."""
+    messages = []
+    monkeypatch.setattr(Logger, 'debug', messages.append)
+    httpserver.expect_request('/get').respond_with_data(b'ok')
+    url = httpserver.url_for('/get')
+    obj = UrlRequestQueue()
+
+    UrlRequest(
+        _embed_userinfo(url, 'user', 'passwd'),
+        on_success=obj._on_success,
+        on_error=obj._on_error,
+        debug=True,
+    )
+    wait_for_terminal_event(kivy_clock, obj.queue)
+
+    assert any(f'Fetch url <{url}>' in message for message in messages)
+    assert not any('passwd' in message for message in messages)
+
+
+@pytest.mark.parametrize('url, expected', (
+    ('http://user:passwd@host:80/a?b=c#d', 'http://host:80/a?b=c#d'),
+    ('http://user@host/', 'http://host/'),
+    ('http://user:p@ss@host/', 'http://host/'),
+    ('http://user:passwd@[::1]:80/', 'http://[::1]:80/'),
+    # An "@" after the host is not a separator.
+    ('http://host/a@b?c=d@e#f@g', 'http://host/a@b?c=d@e#f@g'),
+    ('http://host?c=d@e', 'http://host?c=d@e'),
+    # Used for error messages, so it must accept malformed urls.
+    ('http://user:passwd@[host/', 'http://[host/'),
+    ('', ''),
+))
+def test_strip_userinfo(url, expected):
+    assert _strip_userinfo(url) == expected
 
 
 @pytest.mark.timeout(30)

@@ -353,6 +353,20 @@ class TestCallbacks:
         self._ensure_called_from_thread(processed_queue)
         self._check_queue_values(processed_queue[0], "finish")
 
+    @responses.activate
+    def test_caller_headers_not_modified(self, kivy_clock):
+        responses.get(self.url, body="{}", status=200)
+        headers = {"Accept": "text/plain"}
+
+        for cookies in ("session=secret", None):
+            req = UrlRequest(self.url, req_headers=headers, cookies=cookies)
+            self.wait_request_is_finished(kivy_clock, req)
+
+        first, second = (call.request.headers for call in responses.calls)
+        assert first["Cookie"] == "session=secret"
+        assert "Cookie" not in second
+        assert headers == {"Accept": "text/plain"}
+
     @pytest.mark.parametrize("scheme", ("http", "https"))
     @responses.activate
     def test_ca_file(self, scheme, kivy_clock):
