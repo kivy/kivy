@@ -860,10 +860,20 @@ class TestCorpus:
             label = make(case['text'], **options)
             assert label.size[0] > 1
             if not options['markup']:
-                # an accent on a capital letter can make its line higher
+                # marks above or below a letter can make its line higher
                 height = label.get_extents('')[1]
                 assert_close([label.size[1]], [lines * height],
-                             lines * max(1, height * 0.05))
+                             lines * max(1, height * 0.1))
+
+    def test_height_follows_the_font_size(
+            self, request, provider, make, case):
+        if case['id'] == 'emoji':
+            known_bug(request, provider, ['sdl3'],
+                      'bitmaps are not scaled to the font size')
+        heights = [make(case['text'], **self.options(case, size)).size[1]
+                   for size in CORPUS['font_sizes']]
+        assert heights == sorted(heights)
+        assert heights[0] < heights[-1]
 
     def test_wrapped_line_count(self, make, case):
         for font_size in CORPUS['font_sizes'][::2]:
@@ -883,8 +893,21 @@ class TestCorpus:
 
     @requires_graphics
     def test_text_is_drawn(self, make, case):
-        options = self.options(case, 30)
-        label = make(case['text'], **options)
+        label = make(case['text'], **self.options(case, 30))
         assert ink_box(label) is not None
-        # the image only depends on the options
-        assert image(label) == image(make(case['text'], **options))
+
+    @requires_graphics
+    def test_text_is_painted_the_way_it_was_measured(
+            self, request, provider, make, case):
+        if case['id'] in ('arabic', 'hebrew', 'hindi', 'thai', 'khmer',
+                          'myanmar', 'korean'):
+            known_bug(request, provider, ['sdl3'],
+                      'font_script_name and font_direction are not used to '
+                      'measure a text before the first text is painted')
+        # No other test uses this size. Providers keep fonts open, and what
+        # was painted with a font before must not matter here.
+        font_size = 30 + (CORPUS['texts'].index(case) + 1) / 100
+        options = self.options(case, font_size)
+        first = make(case['text'], **options)
+        first.texture.bind()
+        assert image(first) == image(make(case['text'], **options))
