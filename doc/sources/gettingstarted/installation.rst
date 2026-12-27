@@ -162,8 +162,8 @@ First install the additional system dependencies listed for each platform:
     our CI uses to build the wheels. The SDL dependencies are built from source and installed into a
     specific directory.
 
-With all the build tools installed, you can now install the SDL dependencies from source for SDL support
-(this is not needed on Windows as we provide pre-built SDL dependencies for Windows)
+With all the build tools installed, you can now install the SDL dependencies from source for SDL support.
+On Windows, see :ref:`below<kivy-source-install-windows-deps>`.
 
 In order to do so, we provide a script that will download and build the SDL dependencies
 from source. This script is located in the ``tools`` directory of the Kivy repository.
@@ -208,6 +208,28 @@ For example, if you are in the ``kivy-deps-build`` directory, you can set the en
 variable with::
 
     export KIVY_DEPS_ROOT=$(pwd)/kivy-dependencies
+
+.. _kivy-source-install-windows-deps:
+
+On **Windows**, ``tools/build_windows_dependencies.sh`` builds SDL3 and its satellite libraries
+(SDL3_image, SDL3_mixer, SDL3_ttf), downloads ANGLE and builds ThorVG. It runs in Git Bash (from
+`Git for Windows <https://gitforwindows.org>`_) inside a Visual Studio developer environment, and
+needs CMake (part of Visual Studio's C++ workload), meson and ninja. From a
+*x64 Native Tools Command Prompt for VS*, in a clone of the Kivy repository::
+
+    python -m pip install meson ninja
+    "C:\Program Files\Git\bin\bash.exe" tools/build_windows_dependencies.sh
+
+and then, in PowerShell, from the same folder::
+
+    $env:KIVY_DEPS_ROOT = "$PWD\kivy-dependencies"
+
+or ``set KIVY_DEPS_ROOT=%CD%\kivy-dependencies`` in the command prompt. Kivy won't build
+on Windows without it. A Kivy built this way uses the DLLs in ``kivy-dependencies\dist\bin``,
+so keep that folder.
+
+.. versionchanged:: 3.0.0
+    Windows builds no longer use the ``kivy_deps.sdl3_dev`` and ``kivy_deps.angle`` packages.
 
 With the dependencies installed, and `KIVY_DEPS_ROOT` set you can now install Kivy into the virtual environment.
 
@@ -371,11 +393,8 @@ We offer the following selectors:
         ``KIVY_SVG`` and ``KIVY_IMAGE`` environment variables (see :ref:`environment`).
         Not included in ``full``.
 
-The following selectors install backends packaged as wheels by kivy under the ``Kivy_deps`` namespace.
-They are typically released and versioned to match specific Kivy versions, so we provide selectors
-to facilitate installation (i.e. instead of having to do ``pip install kivy kivy_deps.sdl3==x.y.z``,
-you can now do ``pip install "kivy[sdl3]"`` to automatically install the correct sdl3 for the Kivy
-version).
+The following selectors install optional backends, pinned to the versions this Kivy release
+was tested with.
 
     `gstreamer`: GStreamer's official wheels (``gstreamer-libs``, ``gstreamer-plugins``,
         ``gstreamer-plugins-libs``, ``gstreamer-ext-runtime``), all at one pinned version, for
@@ -386,12 +405,12 @@ version).
         MPEG-TS demuxer that most HLS streams need and the MPEG-PS demuxer for ``.mpg``
         files. Never installed by another selector.
         Windows only.
-    `angle`: A alternate OpenGL backend, if it's available
-        (currently only on Windows)
-    `sdl3`: The window/image/audio backend, if it's available (currently only on Windows,
-        on macOS, Linux and \*BSD Unix is already included in the main Kivy wheel).
 
-Following are the ``kivy_deps`` dependency wheels and GStreamer:
+.. versionchanged:: 3.0.0
+    The ``angle`` and ``sdl3`` selectors are gone: every Kivy wheel includes SDL3, and the
+    Windows wheels include ANGLE.
+
+Following are Kivy's native dependencies:
 
 * `GStreamer <https://gstreamer.freedesktop.org>`_ (optional)
 
@@ -406,9 +425,9 @@ Following are the ``kivy_deps`` dependency wheels and GStreamer:
 
 * `angle <https://chromium.googlesource.com/angle/angle>`_
 
-  ``kivy_deps.angle`` provides ANGLE, which runs `OpenGL ES <https://en.wikipedia.org/wiki/OpenGL_ES>`_
-  on Direct3D 11. It is installed with Kivy, and only on Windows: on other platforms it is
-  not required externally.
+  ANGLE runs `OpenGL ES <https://en.wikipedia.org/wiki/OpenGL_ES>`_ on Direct3D 11 on Windows
+  (and on Metal on macOS and iOS). Kivy's Windows wheels include it, in
+  ``kivy\binary_deps\angle``; ``kivy_deps.angle`` is no longer used.
 
   The ``KIVY_GL_BACKEND`` environment variable selects how Kivy gets OpenGL on Windows:
   ``sdl3`` (the default) uses the graphics driver's OpenGL, and ``angle_sdl3`` uses ANGLE,
@@ -418,8 +437,8 @@ Following are the ``kivy_deps`` dependency wheels and GStreamer:
 
 * `sdl3 <https://libsdl.org>`_
 
-  ``kivy_deps.sdl3`` is for window/images/audio and optionally OpenGL. It is only available on Windows
-  and is included in the main Kivy wheel for other platforms.
+  SDL3, with SDL3_image, SDL3_mixer and SDL3_ttf, is for window/images/audio/text and
+  OpenGL. Every Kivy wheel includes it; on Windows ``kivy_deps.sdl3`` is no longer used.
 
 Python glossary
 ---------------

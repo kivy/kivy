@@ -4,16 +4,27 @@ Context
 
 .. versionadded:: 1.8.0
 
-.. warning::
+Kivy exposes shared objects such as :attr:`~kivy.clock.Clock` and
+:attr:`~kivy.lang.builder.Builder` through proxies. A :class:`Context`
+can temporarily replace the instances behind these proxies, even for
+code that imported them before the context was pushed.
 
-    This is experimental and subject to change as long as this warning notice
-    is present.
+For example, a test can use a separate clock::
 
-Kivy has a few "global" instances that are used directly by many pieces of the
-framework: `Cache`, `Builder`, `Clock`.
+    from kivy.clock import Clock, ClockBase
+    from kivy.context import Context
 
-TODO: document this module.
+    context = Context()
+    context['Clock'] = ClockBase()
+    context.push()
+    try:
+        Clock.tick()
+    finally:
+        context.pop()
 
+Contexts can be nested. Each push replaces only the names in that
+context. Popping it restores the instances that were active before the
+push. The context stack is shared across threads.
 '''
 
 __all__ = ('Context', 'ProxyContext', 'register_context',
@@ -25,6 +36,7 @@ _context_stack = []
 
 
 class ProxyContext(object):
+    '''Forward attribute access to the currently active instance.'''
 
     __slots__ = ['_obj']
 
@@ -52,6 +64,11 @@ class ProxyContext(object):
 
 
 class Context(dict):
+    '''Map registered names to replacement instances.
+
+    By default the mapping is empty. Pass `init=True` to create a fresh
+    instance for every name registered so far.
+    '''
 
     def __init__(self, init=False):
         dict.__init__(self)
@@ -63,20 +80,33 @@ class Context(dict):
             self[name] = context['cls'](*context['args'], **context['kwargs'])
 
     def push(self):
-        _context_stack.append(self)
+        '''Activate this context, leaving unspecified names unchanged.'''
+        # Save the active targets per push, since the same context can
+        # be pushed more than once.
+        previous = []
+        _context_stack.append((self, previous))
         for name, instance in self.items():
-            object.__setattr__(_contexts[name]['proxy'], '_obj', instance)
+            proxy = _contexts[name]['proxy']
+            previous.append((proxy, object.__getattribute__(proxy, '_obj')))
+            object.__setattr__(proxy, '_obj', instance)
 
     def pop(self):
-        # After popping context from stack. Update proxy's _obj with
-        # instances in current context
-        _context_stack.pop(-1)
-        for name, instance in get_current_context().items():
-            object.__setattr__(_contexts[name]['proxy'], '_obj', instance)
+        '''Remove the top context and restore the instances it replaced.
+
+        .. versionchanged:: 3.0.0
+            Restore inherited instances even when the immediately enclosing
+            context does not define them.
+        '''
+        _, previous = _context_stack.pop()
+        for proxy, instance in previous:
+            object.__setattr__(proxy, '_obj', instance)
 
 
 def register_context(name, cls, *args, **kwargs):
-    '''Register a new context.
+    '''Register a name and return a proxy to its active instance.
+
+    Kivy calls `cls(*args, **kwargs)` to create the default instance and
+    each fresh instance requested by `Context(init=True)`.
     '''
     instance = cls(*args, **kwargs)
     proxy = ProxyContext(instance)
@@ -90,11 +120,13 @@ def register_context(name, cls, *args, **kwargs):
 
 
 def get_current_context():
-    '''Return the current context.
+    '''Return the top context, or the default context if the stack is empty.
+
+    The returned mapping contains only that context's own entries.
     '''
     if not _context_stack:
         return _default_context
-    return _context_stack[-1]
+    return _context_stack[-1][0]
 
 
 _default_context = Context(init=False)

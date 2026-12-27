@@ -413,6 +413,20 @@ class TestThorvgSvgCacheKey:
         b = CoreImage(house_svg)
         assert a.texture is b.texture
 
+    def test_sized_uri_after_context_reload(
+            self, thorvg, kivy_window, house_svg):
+        from kivy.core.image import Image as CoreImage
+        from kivy.graphics.context import get_context
+        from kivy.utils import platform
+
+        if platform == 'macosx':
+            pytest.skip('get_context().reload() fails on macOS CI')
+
+        a = CoreImage(f'@image_provider:thorvg_svg[size=64]({house_svg})')
+        pixels = a.texture.pixels
+        get_context().reload()
+        assert a.texture.pixels == pixels
+
 
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])

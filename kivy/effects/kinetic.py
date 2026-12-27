@@ -185,6 +185,13 @@ class KineticEffect(EventDispatcher):
         self.is_manual = False
         self.trigger_velocity_update()
 
+    def _apply_friction(self, dt):
+        # The velocity loses `friction` of itself every `std_dt` seconds.
+        # Compounding the loss, instead of scaling it with `dt`, means a slow
+        # frame can't remove more velocity than there is, which would send the
+        # movement backwards.
+        self.velocity *= max(0, 1 - self.friction) ** (dt / self.std_dt)
+
     def update_velocity(self, dt):
         '''(internal) Update the velocity according to the frametime and
         friction.
@@ -193,7 +200,7 @@ class KineticEffect(EventDispatcher):
             self.velocity = 0
             return
 
-        self.velocity -= self.velocity * self.friction * dt / self.std_dt
+        self._apply_friction(dt)
         self.apply_distance(self.velocity * dt)
         self.trigger_velocity_update()
 

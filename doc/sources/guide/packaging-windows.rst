@@ -61,32 +61,30 @@ to the examples as ``examples-path``. The touchtracer example is in
    For more options, please consult the
    `PyInstaller Manual <https://pyinstaller.readthedocs.io/en/stable/>`_.
 
-#. The spec file will be ``touchtracer.spec`` located in ``TouchApp``. Now we
-   need to edit the spec file to add the dependencies hooks to correctly build
-   the exe. Open the spec file with your favorite editor and add these lines
-   at the beginning of the spec (assuming sdl3 is used, the default now)::
-
-    from kivy_deps import sdl3
-
-   Then, find ``COLLECT()`` and add the data for touchtracer
-   (`touchtracer.kv`, `particle.png`, ...): Change the line to add a ``Tree()``
-   object, e.g. ``Tree('examples-path\\demo\\touchtracer\\')``. This Tree will
-   search and add every file found in the touchtracer directory to your final
-   package.
-
-   To add the dependencies, before the first keyword argument in COLLECT add a
-   Tree object for every path of the dependencies. E.g.
-   ``*[Tree(p) for p in sdl3.dep_bins]`` so it'll look
-   something like::
+#. The spec file will be ``touchtracer.spec`` located in ``TouchApp``. Open
+   it with your favorite editor, find ``COLLECT()`` and add the data for
+   touchtracer (`touchtracer.kv`, `particle.png`, ...): Change the line to add
+   a ``Tree()`` object, e.g. ``Tree('examples-path\\demo\\touchtracer\\')``.
+   This Tree will search and add every file found in the touchtracer directory
+   to your final package, so it'll look something like::
 
     coll = COLLECT(exe, Tree('examples-path\\demo\\touchtracer\\'),
                    a.binaries,
                    a.zipfiles,
                    a.datas,
-                   *[Tree(p) for p in sdl3.dep_bins],
                    strip=False,
                    upx=True,
                    name='touchtracer')
+
+   Kivy's native dependencies need no lines in the spec: Kivy's wheel carries
+   them (SDL3 and its satellite libraries in ``kivy.libs``, ANGLE in
+   ``kivy\\binary_deps\\angle``), and PyInstaller collects them through Kivy's
+   hook.
+
+   .. versionchanged:: 3.0.0
+       ``kivy_deps.sdl3`` and ``kivy_deps.angle`` are gone, and with them
+       ``from kivy_deps import sdl3`` and ``*[Tree(p) for p in
+       sdl3.dep_bins]`` in the spec. Remove them from existing spec files.
 
 #. Now we build the spec file in ``TouchApp`` with::
 
@@ -101,14 +99,13 @@ Next, we will modify the example above to package the **touchtracer** example pr
 
      python -m PyInstaller --onefile --name touchtracer examples-path\demo\touchtracer\main.py
 
-#. As before, this will generate touchtracer.spec, which we will edit to add the dependencies. In this instance, edit the arguments to the EXE command so that it will look something like this::
+#. As before, this will generate touchtracer.spec, which we will edit to add the touchtracer data. In this instance, edit the arguments to the EXE command so that it will look something like this::
 
      exe = EXE(pyz, Tree('examples-path\\demo\\touchtracer\\'),
           a.scripts,
           a.binaries,
           a.zipfiles,
           a.datas,
-          *[Tree(p) for p in sdl3.dep_bins],
           upx=True,
           name='touchtracer')
 
@@ -249,10 +246,8 @@ video in this example) with
 Alternate installations
 -----------------------
 
-The previous examples used e.g.
-``*[Tree(p) for p in sdl3.dep_bins],``
-to make PyInstaller add all the dlls used by these dependencies. If kivy
-was not installed using the wheels method these commands will not work and e.g.
-``kivy_deps.sdl3`` will fail to import. Instead, one must find the location
-of these dlls and manually pass them to the ``Tree`` class in a similar fashion
-as the example.
+A Kivy built from source (see :ref:`kivy-source-install`) uses the SDL3 DLLs
+from the ``KIVY_DEPS_ROOT`` it was built with: ``kivy`` adds
+``KIVY_DEPS_ROOT\dist\bin`` to the DLL search path when it is imported, and
+PyInstaller follows that path the same way it follows ``kivy.libs`` in a
+wheel. ANGLE is in ``kivy\binary_deps\angle`` either way.

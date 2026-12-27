@@ -1,3 +1,5 @@
+import gc
+
 import pytest
 
 
@@ -97,3 +99,105 @@ def test_switch_to_another_tab_in_on_current_tab(panel):
 
     assert panel.current_tab is first
     assert _shown(panel) == ["first"]
+
+
+def test_replace_content_of_tab_selected_by_id(panel):
+    """The ids of a kv rule are weak proxies."""
+    from kivy.uix.label import Label
+
+    second = panel.tab_list[0]
+    panel.switch_to(second.proxy_ref)
+    assert _shown(panel) == ["second"]
+
+    _replace_child(second, Label(text="new"))
+
+    assert _shown(panel) == ["new"]
+
+
+def test_switch_by_id_to_current_tab_with_new_content(panel):
+    from kivy.uix.label import Label
+
+    second = panel.tab_list[0]
+    panel.switch_to(second)
+    second.content = Label(text="new")
+
+    panel.switch_to(second.proxy_ref)
+
+    assert _shown(panel) == ["new"]
+
+
+def test_remove_tab_selected_by_id_in_on_current_tab(panel):
+    def close_second(_, tab):
+        if tab.text == "second":
+            panel.switch_to(panel.tab_list[-1])
+            panel.remove_widget(tab)
+            gc.collect()
+
+    panel.bind(current_tab=close_second)
+
+    # nothing but the panel keeps the second tab alive
+    panel.switch_to(panel.tab_list[0].proxy_ref)
+
+    assert [tab.text for tab in panel.tab_list] == ["first"]
+    assert panel.current_tab.text == "first"
+    assert _shown(panel) == ["first"]
+
+
+def test_remove_other_tab_selected_by_id_in_on_current_tab(panel):
+    from kivy.uix.tabbedpanel import TabbedPanelItem
+
+    panel.add_widget(TabbedPanelItem(text="third"))
+
+    def open_and_close_third(_, tab):
+        if tab.text == "second":
+            panel.switch_to(panel.tab_list[0].proxy_ref)
+            panel.remove_widget(panel.tab_list[0])
+            gc.collect()
+
+    panel.bind(current_tab=open_and_close_third)
+
+    panel.switch_to(panel.tab_list[1])
+
+    assert [tab.text for tab in panel.tab_list] == ["second", "first"]
+
+
+def test_switch_after_removing_tab_selected_by_id(panel):
+    panel.switch_to(panel.tab_list[0].proxy_ref)
+    panel.remove_widget(panel.tab_list[0])
+    gc.collect()
+
+    panel.switch_to(panel.tab_list[0])
+
+    assert panel.current_tab.text == "first"
+    assert _shown(panel) == ["first"]
+
+
+def test_remove_default_tab_set_by_id(panel):
+    """The panel refuses to remove its default tab."""
+    first = panel.tab_list[-1]
+    panel.default_tab = first.proxy_ref
+    panel.do_default_tab = True
+    panel.switch_to(panel.tab_list[0])
+    panel.switch_to(first.proxy_ref)
+
+    panel.remove_widget(panel.current_tab)
+    panel.remove_widget(first.proxy_ref)
+
+    assert [tab.text for tab in panel.tab_list] == ["second", "first"]
+
+
+def test_replace_content_of_default_tab_set_by_id(panel):
+    from kivy.uix.label import Label
+    from kivy.uix.tabbedpanel import TabbedPanelItem
+
+    tab = TabbedPanelItem(text="default")
+    tab.add_widget(Label(text="default"))
+    panel.default_tab = tab.proxy_ref
+    panel.switch_to(panel.tab_list[0])
+    # adds the default tab to the panel and selects it
+    panel.do_default_tab = True
+    assert _shown(panel) == ["default"]
+
+    _replace_child(tab, Label(text="new"))
+
+    assert _shown(panel) == ["new"]

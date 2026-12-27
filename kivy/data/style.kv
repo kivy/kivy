@@ -9,7 +9,7 @@
             size: self.texture_size
             pos: int(self.center_x - self.texture_size[0] / 2.), int(self.center_y - self.texture_size[1] / 2.)
 
-<Button>:
+<-Button>:
     state_image: self.background_down if self.pressed else self.background_normal
     disabled_image: self.background_disabled_down if self.pressed else self.background_disabled_normal
     canvas:
@@ -28,8 +28,8 @@
             pos: int(self.center_x - self.texture_size[0] / 2.), int(self.center_y - self.texture_size[1] / 2.)
 
 <ToggleButton>:
-    state_image: self.background_down if self.activated else self.background_normal
-    disabled_image: self.background_disabled_down if self.activated else self.background_disabled_normal
+    -state_image: self.background_down if self.activated else self.background_normal
+    -disabled_image: self.background_disabled_down if self.activated else self.background_disabled_normal
 
 <BubbleContent>
     opacity: .7 if self.disabled else 1
