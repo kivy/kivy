@@ -5,6 +5,10 @@ set -e -x
 # regardless of which sub-directory we are in during the build.
 _REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+# Minimum iOS version for every framework built here.  The SDL projects default
+# to older versions that Xcode 27 rejects.  Matches ANGLE and build_thorvg.sh.
+IOS__DEPLOYMENT_TARGET="16.0"
+
 # iOS SDL3
 IOS__SDL3__VERSION="3.4.20"
 IOS__SDL3__URL="https://github.com/libsdl-org/SDL/releases/download/release-$IOS__SDL3__VERSION/SDL3-$IOS__SDL3__VERSION.tar.gz"
@@ -102,7 +106,8 @@ for platform in "iOS" "iOS Simulator"; do
     xcodebuild archive -scheme SDL3 -project Xcode/SDL/SDL.xcodeproj \
         -archivePath "Xcode/SDL/build/Release-${platform_arg}" \
         -destination "generic/platform=${platform}" -configuration Release \
-        "BUILD_LIBRARY_FOR_DISTRIBUTION=YES" "SKIP_INSTALL=NO"
+        "BUILD_LIBRARY_FOR_DISTRIBUTION=YES" "SKIP_INSTALL=NO" \
+        "IPHONEOS_DEPLOYMENT_TARGET=$IOS__DEPLOYMENT_TARGET"
 done
 xcodebuild -create-xcframework \
     -framework Xcode/SDL/build/Release-iphoneos.xcarchive/Products/Library/Frameworks/SDL3.framework \
@@ -122,7 +127,8 @@ for platform in "iOS" "iOS Simulator"; do
     xcodebuild archive -scheme SDL3_mixer -project Xcode/SDL_mixer.xcodeproj \
         -archivePath "Xcode/SDL_mixer/build/Release-${platform_arg}" \
         -destination "generic/platform=${platform}" -configuration Release \
-        "BUILD_LIBRARY_FOR_DISTRIBUTION=YES" "SKIP_INSTALL=NO"
+        "BUILD_LIBRARY_FOR_DISTRIBUTION=YES" "SKIP_INSTALL=NO" \
+        "IPHONEOS_DEPLOYMENT_TARGET=$IOS__DEPLOYMENT_TARGET"
 done
 xcodebuild -create-xcframework \
     -framework Xcode/SDL_mixer/build/Release-iphoneos.xcarchive/Products/Library/Frameworks/SDL3_mixer.framework \
@@ -137,7 +143,8 @@ for platform in "iOS" "iOS Simulator"; do
     xcodebuild archive -scheme SDL3_image -project Xcode/SDL_image.xcodeproj \
         -archivePath "Xcode/SDL_image/build/Release-${platform_arg}" \
         -destination "generic/platform=${platform}" -configuration Release \
-        "BUILD_LIBRARY_FOR_DISTRIBUTION=YES" "SKIP_INSTALL=NO"
+        "BUILD_LIBRARY_FOR_DISTRIBUTION=YES" "SKIP_INSTALL=NO" \
+        "IPHONEOS_DEPLOYMENT_TARGET=$IOS__DEPLOYMENT_TARGET"
 done
 xcodebuild -create-xcframework \
     -framework Xcode/SDL_image/build/Release-iphoneos.xcarchive/Products/Library/Frameworks/SDL3_image.framework \
@@ -154,7 +161,8 @@ for platform in "iOS" "iOS Simulator"; do
     xcodebuild archive -scheme SDL3_ttf -project Xcode/SDL_ttf.xcodeproj \
         -archivePath "Xcode/SDL_ttf/build/Release-${platform_arg}" \
         -destination "generic/platform=${platform}" -configuration Release \
-        "BUILD_LIBRARY_FOR_DISTRIBUTION=YES" "SKIP_INSTALL=NO"
+        "BUILD_LIBRARY_FOR_DISTRIBUTION=YES" "SKIP_INSTALL=NO" \
+        "IPHONEOS_DEPLOYMENT_TARGET=$IOS__DEPLOYMENT_TARGET"
 done
 xcodebuild -create-xcframework \
     -framework Xcode/SDL_ttf/build/Release-iphoneos.xcarchive/Products/Library/Frameworks/SDL3_ttf.framework \
@@ -193,7 +201,7 @@ for _slice in iphoneos iphonesimulator; do
     _thorvg_dylib=$(find "${_thorvg_prefix}/lib" -maxdepth 1 \
         -name 'libthorvg-*.dylib' ! -type l | head -n1)
 
-    FRAMEWORK_MIN_OS_VERSION=16.0 \
+    FRAMEWORK_MIN_OS_VERSION="$IOS__DEPLOYMENT_TARGET" \
     bash "${_REPO_ROOT}/tools/macos_framework_wrapper.sh" \
         "${_thorvg_dylib}" \
         KivyThorVG \
