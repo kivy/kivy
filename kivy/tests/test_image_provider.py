@@ -21,6 +21,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from kivy.tests.common import requires_graphics
+
 
 # Fixture to ensure Window is initialized for tests that need textures
 @pytest.fixture(scope="module")
@@ -1302,6 +1304,7 @@ class TestTextureReload:
         colors = [tuple(pixels[i:i + 3]) for i in range(0, 16, 4)]
         assert colors == [(255, 255, 255)] * 3 + self.COLORS[:1]
 
+    @requires_graphics
     def test_fbo_of_new_region(self, kivy_window):
         """The texture is created when its region is used."""
         from kivy.graphics import Fbo
@@ -1310,6 +1313,7 @@ class TestTextureReload:
         region = Texture.create(size=(4, 4)).get_region(0, 0, 2, 2)
         assert Fbo(size=region.size, texture=region).pixels == b"\0" * 16
 
+    @requires_graphics
     def test_free_subclass_of_region(self, kivy_window):
         """The texture of its owner stays."""
         from kivy.clock import Clock
