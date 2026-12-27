@@ -3,6 +3,11 @@
 # https://kivy.org/
 #
 
+import os
+
+# sys.argv belongs to setuptools here, so stop Kivy from parsing it on import.
+os.environ['KIVY_NO_ARGS'] = '1'
+
 from kivy.tools.packaging.factory import FactoryBuild
 from kivy.tools.packaging.cython_cfg import get_cython_versions, get_cython_msg
 import kivy
@@ -17,7 +22,6 @@ from time import sleep
 from collections import OrderedDict
 from os import walk, environ, makedirs
 from os.path import join, dirname, exists, basename, isdir, relpath
-import os
 import shutil
 from copy import deepcopy
 from kivy.utils import pi_version
