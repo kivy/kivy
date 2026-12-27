@@ -458,6 +458,8 @@ class TabbedPanel(GridLayout):
         if not issubclass(new_tab.__class__, TabbedPanelHeader):
             raise TabbedPanelException('`default_tab_class` should be\
                 subclassed from `TabbedPanelHeader`')
+        # new_tab can be a weak proxy too, as in switch_to()
+        new_tab = new_tab.__self__
         if self._default_tab == new_tab:
             return
         oltab = self._default_tab
@@ -594,6 +596,7 @@ class TabbedPanel(GridLayout):
         if widget in (content, self._tab_layout):
             super(TabbedPanel, self).remove_widget(widget, *args, **kwargs)
         elif isinstance(widget, TabbedPanelHeader):
+            widget = widget.__self__
             if not (self.do_default_tab and widget is self._default_tab):
                 self_tabs = self._tab_strip
                 self_tabs.width -= widget.width
