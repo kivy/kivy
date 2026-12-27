@@ -343,9 +343,19 @@ class WindowSDL(WindowBase):
                 self._focus = False
         else:
             w, h = self.system_size
-            self._win.resize_window(w, h)
+            # Compare before leaving fullscreen, when SDL restores the
+            # windowed size. Only override it for an explicit resize.
+            size_requested = [w, h] != self._win.window_size
+            if self.fullscreen is not True:
+                self._win.set_fullscreen_mode(self.fullscreen)
+            if size_requested:
+                self._win.resize_window(w, h)
             self._win.set_border_state(self.borderless or self.custom_titlebar)
-            self._win.set_fullscreen_mode(self.fullscreen)
+            if self.fullscreen is True:
+                self._win.set_fullscreen_mode(True)
+                # Desktop fullscreen can ignore a resize without sending
+                # a resize event to correct the requested size.
+                self._size = self._win.window_size
 
         super(WindowSDL, self).create_window()
         # set mouse visibility
