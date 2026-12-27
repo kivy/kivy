@@ -166,7 +166,8 @@ class UrlRequestBase(Thread):
         `method`: str, defaults to 'GET' (or 'POST' if ``body`` is specified)
             The HTTP method to use.
         `decode`: bool, defaults to True
-            If False, skip decoding of the response.
+            If False, skip automatic JSON parsing and keep
+            ``application/octet-stream`` responses as bytes.
         `debug`: bool, defaults to False
             If True, it will use the Logger.debug to print information
             about url access/progression/errors.
@@ -345,8 +346,15 @@ class UrlRequestBase(Thread):
                 trigger()
         else:
             result = self.get_response(resp)
+            # A binary payload can be valid UTF-8. Preserve it when the
+            # caller opts out, without changing how text and JSON are read.
+            raw_binary = False
+            if not self.decode:
+                content_type = self.get_content_type(resp) or ''
+                media_type = content_type.partition(';')[0].strip().lower()
+                raw_binary = media_type == 'application/octet-stream'
             try:
-                if isinstance(result, bytes):
+                if isinstance(result, bytes) and not raw_binary:
                     result = result.decode('utf-8')
             except UnicodeDecodeError:
                 # if it's an image? decoding would not work
