@@ -4,6 +4,9 @@ from base64 import b64encode
 from urllib.parse import quote_from_bytes
 import os
 import tempfile
+
+import pytest
+
 from kivy import setupconfig
 
 
@@ -105,6 +108,9 @@ class PILAnimatedGifTestCase(unittest.TestCase):
     BLUE = (0, 0, 255, 255)
     CLEAR = (0, 0, 0, 0)
 
+    def setUp(self):
+        pytest.importorskip('PIL')
+
     def _load_gif(self, frames, **save_kwargs):
         from kivy.core.image.img_pil import ImageLoaderPIL
 
@@ -178,6 +184,7 @@ class AnimatedWebpTestCase(unittest.TestCase):
     COLORS = [(255, 0, 0), (0, 255, 0), (0, 0, 255)]
 
     def setUp(self):
+        pytest.importorskip('PIL')
         from unittest.mock import patch
         from kivy.core.image import ImageLoader
         from kivy.core.image.img_pil import ImageLoaderPIL
