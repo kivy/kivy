@@ -52,3 +52,31 @@ def test_replacing_key_at_limit_keeps_other_entries(monkeypatch):
     finally:
         Cache.remove(category)
         Cache._categories.pop(category, None)
+
+
+def test_replacing_key_over_limit_purges_oldest(monkeypatch):
+    current_time = [0.0]
+
+    class FakeClock:
+        @staticmethod
+        def get_time():
+            return current_time[0]
+
+    monkeypatch.setattr(cache_module, "Clock", FakeClock)
+    category = "test_replacing_key_over_limit"
+    Cache.register(category, limit=2)
+
+    try:
+        # entries added in the current frame are never purged
+        for key in ("first", "second", "third"):
+            Cache.append(category, key, False)
+        assert len(Cache._objects[category]) == 3
+
+        current_time[0] = 1
+        Cache.append(category, "third", "loaded")
+
+        assert sorted(Cache._objects[category]) == ["second", "third"]
+        assert Cache.get(category, "third") == "loaded"
+    finally:
+        Cache.remove(category)
+        Cache._categories.pop(category, None)
