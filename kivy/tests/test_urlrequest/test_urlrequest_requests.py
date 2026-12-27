@@ -84,6 +84,19 @@ class TestCallbacks:
         self._check_queue_values(processed_queue[0], "success")
 
     @responses.activate
+    def test_decode_disabled_binary(self, kivy_clock):
+        queue = UrlRequestQueue([])
+        responses.get(
+            self.url, body=b'\x00', content_type="application/octet-stream"
+        )
+        req = UrlRequest(
+            self.url, on_success=queue._on_success, decode=False
+        )
+        self.wait_request_is_finished(kivy_clock, req)
+        self._check_queue_values(queue.queue[-1], "success")
+        assert queue.queue[-1][2] == (b'\x00',)
+
+    @responses.activate
     def test_on_success_with_finish(self, kivy_clock):
         _queue = UrlRequestQueue([])
         responses.get(
@@ -352,6 +365,20 @@ class TestCallbacks:
         assert len(processed_queue) == 1
         self._ensure_called_from_thread(processed_queue)
         self._check_queue_values(processed_queue[0], "finish")
+
+    @responses.activate
+    def test_caller_headers_not_modified(self, kivy_clock):
+        responses.get(self.url, body="{}", status=200)
+        headers = {"Accept": "text/plain"}
+
+        for cookies in ("session=secret", None):
+            req = UrlRequest(self.url, req_headers=headers, cookies=cookies)
+            self.wait_request_is_finished(kivy_clock, req)
+
+        first, second = (call.request.headers for call in responses.calls)
+        assert first["Cookie"] == "session=secret"
+        assert "Cookie" not in second
+        assert headers == {"Accept": "text/plain"}
 
     @pytest.mark.parametrize("scheme", ("http", "https"))
     @responses.activate

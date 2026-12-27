@@ -84,7 +84,7 @@ default, including `Lucide <https://lucide.dev>`_, `Heroicons
 from kivy.clock import Clock
 from kivy.graphics.texture import Texture
 from kivy.logger import Logger
-from kivy.network.urlrequest import UrlRequest
+from kivy.network.urlrequest import UrlRequest, _strip_userinfo
 from kivy.properties import (
     AliasProperty,
     BooleanProperty,
@@ -1004,7 +1004,8 @@ class AsyncSvgWidget(SvgWidget):
         loader = _get_svg_loader()
         provider = loader.load_data(data)
         if not provider:
-            msg = f'AsyncSvgWidget: failed to load SVG data from {request.url!r}'
+            url = _strip_userinfo(request.url)
+            msg = f'AsyncSvgWidget: failed to load SVG data from {url!r}'
             Logger.error(msg)
             self._async_error(request.url, msg)
             return
@@ -1016,7 +1017,8 @@ class AsyncSvgWidget(SvgWidget):
         self._pending_request = None
         if request.url != self._pending_source:
             return
-        msg = f'AsyncSvgWidget: HTTP {request.resp_status} downloading {request.url!r}'
+        url = _strip_userinfo(request.url)
+        msg = f'AsyncSvgWidget: HTTP {request.resp_status} downloading {url!r}'
         Logger.error(msg)
         self._async_error(request.url, msg)
 
@@ -1025,7 +1027,8 @@ class AsyncSvgWidget(SvgWidget):
         self._pending_request = None
         if request.url != self._pending_source:
             return
-        msg = f'AsyncSvgWidget: error downloading {request.url!r}: {error}'
+        url = _strip_userinfo(request.url)
+        msg = f'AsyncSvgWidget: error downloading {url!r}: {error}'
         Logger.error(msg)
         self._async_error(request.url, msg)
 

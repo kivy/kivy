@@ -5,6 +5,10 @@ from urllib.parse import quote_from_bytes
 import os
 import tempfile
 
+import pytest
+
+from kivy.tests.common import requires_graphics
+
 
 class DataURITestCase(unittest.TestCase):
 
@@ -68,6 +72,9 @@ class PILAnimatedGifTestCase(unittest.TestCase):
     GREEN = (0, 255, 0, 255)
     BLUE = (0, 0, 255, 255)
     CLEAR = (0, 0, 0, 0)
+
+    def setUp(self):
+        pytest.importorskip('PIL')
 
     def _load_gif(self, frames, **save_kwargs):
         from kivy.core.image.img_pil import ImageLoaderPIL
@@ -142,6 +149,7 @@ class AnimatedWebpTestCase(unittest.TestCase):
     COLORS = [(255, 0, 0), (0, 255, 0), (0, 0, 255)]
 
     def setUp(self):
+        pytest.importorskip('PIL')
         from unittest.mock import patch
         from kivy.core.image import ImageLoader
         from kivy.core.image.img_pil import ImageLoaderPIL
@@ -205,3 +213,125 @@ class AnimatedWebpTestCase(unittest.TestCase):
             images = self._load(self.COLORS[:1])
         for image in images:
             self.assertIsInstance(image, self.first_frame_loader)
+
+
+class TestSaveAlpha:
+    """Saving must keep the alpha channel, with every provider that can
+    save."""
+
+    # 2x3, every pixel different, as (r, g, b, a) rows. The colors are not
+    # premultiplied, so a provider that premultiplies them is caught too.
+    ROWS = (
+        ((255, 0, 0, 255), (0, 255, 0, 128)),
+        ((0, 0, 255, 64), (200, 100, 50, 192)),
+        ((255, 255, 255, 1), (0, 0, 0, 0)),
+    )
+    SIZE = (2, 3)
+
+    @staticmethod
+    def _to_bytes(rows, channels=4):
+        return b''.join(
+            bytes(pixel[:channels]) for row in rows for pixel in row)
+
+    @staticmethod
+    def _get_loader(name, fmt):
+        from kivy.core.image import ImageLoader
+
+        loader = ImageLoader.loaders_by_name.get(name)
+        if loader is None:
+            pytest.skip(f'The {name} image provider is not available')
+        assert loader.can_save(fmt, is_bytesio_like=False)
+        return loader
+
+    @staticmethod
+    def _load(loader, filename):
+        """Return the pixels of the file as a list of (r, g, b, a)."""
+        data = loader(str(filename), keep_data=True)._data[0]
+        channels = len(data.fmt)
+        assert data.fmt in ('rgb', 'rgba', 'bgr', 'bgra')
+        rowlength = data.rowlength or data.width * channels
+        pixels = []
+        for y in range(data.height):
+            for x in range(data.width):
+                start = y * rowlength + x * channels
+                pixel = tuple(data.data[start:start + channels])
+                if data.fmt.startswith('bgr'):
+                    pixel = pixel[2::-1] + pixel[3:]
+                pixels.append(pixel if channels == 4 else pixel + (255, ))
+        return pixels
+
+    @requires_graphics
+    @pytest.mark.parametrize('flipped', [False, True])
+    @pytest.mark.parametrize('name', ['imageio', 'sdl3', 'pil'])
+    def test_save_rgba_texture(self, name, flipped, tmp_path, monkeypatch):
+        from kivy.core.image import ImageLoader
+        from kivy.core.window import Window  # noqa: F401
+        from kivy.graphics.texture import Texture
+
+        loader = self._get_loader(name, 'png')
+        monkeypatch.setattr(ImageLoader, 'loaders', [loader])
+
+        texture = Texture.create(size=self.SIZE, colorfmt='rgba')
+        texture.blit_buffer(
+            self._to_bytes(self.ROWS), colorfmt='rgba', bufferfmt='ubyte')
+        filename = tmp_path / 'alpha.png'
+        assert texture.save(str(filename), flipped=flipped)
+
+        rows = self.ROWS[::-1] if flipped else self.ROWS
+        expected = [pixel for row in rows for pixel in row]
+        loaded = self._load(loader, filename)
+        assert [p[3] for p in loaded] == [p[3] for p in expected]
+
+        # Check what is really in the file, independently of the provider.
+        PILImage = pytest.importorskip('PIL.Image')
+        with PILImage.open(filename) as image:
+            assert image.mode == 'RGBA'
+            assert image.tobytes() == self._to_bytes(rows)
+
+    @pytest.mark.parametrize('flipped', [False, True])
+    @pytest.mark.parametrize('name', ['imageio', 'sdl3', 'pil'])
+    def test_save_rgb_pixels(self, name, flipped, tmp_path):
+        loader = self._get_loader(name, 'png')
+        filename = tmp_path / 'opaque.png'
+        width, height = self.SIZE
+        assert loader.save(
+            str(filename), width, height, 'rgb',
+            self._to_bytes(self.ROWS, channels=3), flipped, 'png')
+
+        rows = self.ROWS[::-1] if flipped else self.ROWS
+        assert self._load(loader, filename) == [
+            pixel[:3] + (255, ) for row in rows for pixel in row]
+
+    # Pillow refuses to write RGBA pixels as JPEG.
+    @pytest.mark.parametrize('name', ['imageio', 'sdl3'])
+    def test_save_rgba_as_jpeg_ignores_alpha(self, name, tmp_path):
+        loader = self._get_loader(name, 'jpg')
+        filename = tmp_path / 'transparent.jpg'
+        color = (200, 100, 50)
+        assert loader.save(
+            str(filename), 16, 16, 'rgba', bytes(color + (0, )) * 256,
+            False, 'jpg')
+
+        for pixel in self._load(loader, filename):
+            assert pixel[3] == 255
+            assert pixel[:3] == pytest.approx(color, abs=8)
+
+    @requires_graphics
+    def test_export_to_png_background_is_transparent(self, tmp_path):
+        PILImage = pytest.importorskip('PIL.Image')
+        from kivy.core.window import Window  # noqa: F401
+        from kivy.graphics import Color, Rectangle
+        from kivy.uix.widget import Widget
+
+        widget = Widget(size=(20, 10))
+        with widget.canvas:
+            Color(1, 0, 0, 1)
+            Rectangle(pos=widget.pos, size=(10, 10))
+        filename = tmp_path / 'widget.png'
+        widget.export_to_png(str(filename))
+
+        with PILImage.open(filename) as image:
+            assert image.mode == 'RGBA'
+            assert image.size == (20, 10)
+            assert image.getpixel((5, 5)) == (255, 0, 0, 255)
+            assert image.getpixel((15, 5)) == (0, 0, 0, 0)
