@@ -9,9 +9,14 @@ Tests the new provider selection capabilities added in Kivy 3.0.0:
 - Provider validation and error handling
 """
 
+import gc
 import os
 import zipfile
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
+from time import monotonic
 from unittest.mock import Mock
 
 import pytest
@@ -957,6 +962,12 @@ class TestTextureReload:
         PILImage = pytest.importorskip("PIL.Image")
 
         frames = [PILImage.new("RGB", (4, 4), c) for c in self.COLORS]
+        if path.suffix == ".zip":
+            with zipfile.ZipFile(path, "w") as zf:
+                for i, frame in enumerate(frames):
+                    with zf.open(f"frame_{i}.png", "w") as f:
+                        frame.save(f, "png")
+            return str(path)
         frames[0].save(
             path, save_all=True, append_images=frames[1:], lossless=True
         )
@@ -965,6 +976,43 @@ class TestTextureReload:
     @staticmethod
     def _get_colors(textures):
         return [tuple(texture.pixels[:3]) for texture in textures]
+
+    @pytest.fixture
+    def web_server(self, tmp_path):
+        """Serve tmp_path. Has the url and the list of requested paths."""
+
+        class Handler(SimpleHTTPRequestHandler):
+            def log_message(self, *args):
+                server.requests.append(self.path)
+
+        server = ThreadingHTTPServer(
+            ("127.0.0.1", 0), partial(Handler, directory=str(tmp_path))
+        )
+        server.url = f"http://127.0.0.1:{server.server_port}"
+        server.requests = []
+        Thread(
+            target=server.serve_forever, args=(0.01,), daemon=True
+        ).start()
+        yield server
+        server.shutdown()
+        server.server_close()
+
+    @staticmethod
+    def _wait_until(condition):
+        """Run the clock, the Loader needs it, until the condition is met."""
+        from kivy.clock import Clock
+
+        end = monotonic() + 20
+        while not condition():
+            assert monotonic() < end, "timeout"
+            Clock.tick()
+
+    def _load_url(self, url, **kwargs):
+        from kivy.loader import Loader
+
+        image = Loader.image(url, **kwargs)
+        self._wait_until(lambda: image.loaded)
+        return image.image.textures
 
     @pytest.mark.parametrize("ext", ["gif", "GIF", "png", "tiff", "webp"])
     def test_animated_image(self, tmp_path, reload_graphics, ext):
@@ -991,7 +1039,10 @@ class TestTextureReload:
         reload_graphics()
         assert self._get_colors([texture]) == self.COLORS[2:]
 
-    def test_requested_provider(self, tmp_path, reload_graphics, monkeypatch):
+    @pytest.mark.parametrize("remote", [False, True])
+    def test_requested_provider(
+        self, tmp_path, reload_graphics, monkeypatch, web_server, remote
+    ):
         """The requested provider is used again, not the first in the order."""
         from kivy.core.image import Image as CoreImage, ImageLoader
 
@@ -1007,10 +1058,15 @@ class TestTextureReload:
         monkeypatch.setattr(
             ImageLoader, "loaders", [FirstFrameLoader, *ImageLoader.loaders]
         )
-        img = CoreImage(path, image_provider="pil", anim_delay=-1)
-        textures = img.image.textures
+        if remote:
+            url = f"{web_server.url}/image.gif"
+            textures = self._load_url(url, image_provider="pil")
+        else:
+            img = CoreImage(path, image_provider="pil", anim_delay=-1)
+            textures = img.image.textures
 
         reload_graphics()
+        self._wait_until(lambda: all(texture.id for texture in textures))
         assert self._get_colors(textures) == self.COLORS
 
     def test_unknown_size(self, tmp_path, reload_graphics):
@@ -1050,6 +1106,82 @@ class TestTextureReload:
         assert len({texture.id for texture in textures}) == 6
         # Once for each image, not for each frame.
         assert [c.args[0] for c in load.mock_calls].count(zip_path) == 2
+
+    @pytest.mark.parametrize("name", ["a.gif", "a.zip", "a.gif?b|c"])
+    def test_url(self, tmp_path, reload_graphics, web_server, name):
+        """All frames come back from a single download."""
+        self._save_frames(tmp_path / name.split("?")[0])
+        textures = self._load_url(f"{web_server.url}/{name}")
+        assert self._get_colors(textures) == self.COLORS
+        web_server.requests.clear()
+
+        reload_graphics()
+        self._wait_until(lambda: all(texture.id for texture in textures))
+        assert self._get_colors(textures) == self.COLORS
+        assert len(web_server.requests) == 1
+
+    def test_two_images_of_one_url(
+        self, tmp_path, reload_graphics, web_server
+    ):
+        """Each image gets its own textures, as they are freed separately."""
+        from kivy.cache import Cache
+        from kivy.clock import Clock
+
+        self._save_frames(tmp_path / "image.gif")
+        url = f"{web_server.url}/image.gif"
+        first = self._load_url(url, nocache=True)
+        second = self._load_url(url, nocache=True)
+        web_server.requests.clear()
+
+        reload_graphics()
+        self._wait_until(lambda: all(t.id for t in first + second))
+        assert len({texture.id for texture in first + second}) == 6
+        assert len(web_server.requests) == 1
+        assert Cache.get("kv.loader", url) is None
+
+        first.clear()
+        gc.collect()
+        Clock.tick()
+        assert self._get_colors(second) == self.COLORS
+
+    def test_region_of_url(self, tmp_path, reload_graphics, web_server):
+        """A region is drawn from the new texture, with its mipmaps."""
+        self._save_frames(tmp_path / "image.gif")
+        url = f"{web_server.url}/image.gif"
+        texture = self._load_url(url, mipmap=True)[0]
+        region = texture.get_region(0, 0, 2, 2)
+        nested = region.get_region(0, 0, 1, 1)
+        assert self._get_colors([region, nested]) == self.COLORS[:1] * 2
+
+        reload_graphics()
+        self._wait_until(lambda: texture.id)
+        assert self._get_colors([region, nested]) == self.COLORS[:1] * 2
+        assert region.id == nested.id == texture.id
+
+    def test_url_fails(self, tmp_path, reload_graphics, web_server):
+        """Textures stay empty until a reload finds their frame again."""
+        PILImage = pytest.importorskip("PIL.Image")
+        from kivy.loader import Loader
+
+        path = Path(self._save_frames(tmp_path / "image.gif"))
+        frames = path.read_bytes()
+        textures = self._load_url(f"{web_server.url}/image.gif")
+
+        path.unlink()
+        reload_graphics()
+        self._wait_until(lambda: not Loader._client)
+        assert [texture.id for texture in textures] == [0, 0, 0]
+
+        # Now the file has only one frame.
+        PILImage.new("RGB", (4, 4), self.COLORS[0]).save(path)
+        reload_graphics()
+        self._wait_until(lambda: not Loader._client)
+        assert [bool(t.id) for t in textures] == [True, False, False]
+
+        path.write_bytes(frames)
+        reload_graphics()
+        self._wait_until(lambda: all(texture.id for texture in textures))
+        assert self._get_colors(textures) == self.COLORS
 
 
 class TestInlineFallback:

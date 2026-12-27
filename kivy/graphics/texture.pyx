@@ -623,12 +623,22 @@ def texture_have_gles_limits():
 
     return _have_gles_limits_defaults == 1
 
+
+def _split_source(source):
+    '''(internal) Split the source written by ImageLoaderBase._get_texture().
+    '''
+    if source.startswith('zip|'):
+        source = source[4:]
+    no_cache, filename, mipmap, count, *options = source.split('|')
+    return no_cache == 'True', filename, mipmap != '0', int(count), options
+
+
 cdef class Texture:
     '''Handle an OpenGL texture. This class can be used to create simple
     textures or complex textures based on ImageData.'''
 
     _sequenced_textures = {}
-    '''Internal use only for textures of sequenced images
+    '''Internal use only for images loaded during a context reload
     '''
     create = staticmethod(texture_create)
     create_from_data = staticmethod(texture_create_from_data)
@@ -1075,8 +1085,16 @@ cdef class Texture:
     def _on_proxyimage_loaded(self, image):
         if image is not self._proxyimage:
             return
-        self._reload_propagate(image.image.texture)
         self._proxyimage = None
+        count = _split_source(self._source)[3]
+        frames = image.image._data
+        if count >= len(frames):
+            # the file has changed, this frame doesn't exist anymore
+            return
+        # The downloaded image is shared, but not its textures: freeing one
+        # image would delete the textures of the other.
+        self._reload_propagate(
+            texture_create_from_data(frames[count], self._mipmap))
 
         # the texture might impact something on the drawing, so ask to refresh
         # the window.
@@ -1092,48 +1110,44 @@ cdef class Texture:
             texture = texture_create(self.size, self.colorfmt, self.bufferfmt,
                     self.mipmap)
         else:
-            source = self._source
-            proto = None
-            if source.startswith('zip|'):
-                proto = 'zip'
-                source = source[4:]
-            chr = type(source)
-            no_cache, filename, mipmap, count, *options = source.split(chr('|'))
+            from kivy.core.image import ImageLoader, _parse_uri_params
+            no_cache, filename, mipmap, count, options = _split_source(
+                self._source)
+            params = _parse_uri_params(','.join(options))
+            kwargs = {}
+            if 'provider' in params:
+                kwargs['image_provider'] = params['provider']
+            if 'size' in params:
+                kwargs['render_size'] = params['size']
+            key = (filename, mipmap, *options)
 
-            if not proto:
-                proto = filename.split(chr(':'), 1)[0]
-
+            proto = filename.split(':', 1)[0]
             if proto in ('http', 'https', 'ftp', 'smb'):
-                from kivy.loader import Loader
-                self._proxyimage = Loader.image(filename)
+                # Download the image once for all textures that need it.
+                if key not in self._sequenced_textures:
+                    from kivy.loader import Loader
+                    self._sequenced_textures[key] = Loader.image(
+                        filename, nocache=no_cache, mipmap=mipmap, **kwargs)
+                self._proxyimage = self._sequenced_textures[key]
                 self._id = 0 # FIXME this will point to an invalid texture ...
                 self._proxyimage.bind(on_load=self._on_proxyimage_loaded)
                 if self._proxyimage.loaded:
                     self._on_proxyimage_loaded(self._proxyimage)
                 return
 
-            mipmap = 0 if mipmap == '0' else 1
-            key = (filename, mipmap, *options)
             # Loading an image also loads its other frames, they are taken
             # from here. A frame that another texture has taken isn't shared:
             # freeing one image would delete the textures of the other.
             loaded = self._sequenced_textures.setdefault(key, [])
             for textures in loaded:
-                texture = textures[int(count)]
+                texture = textures[count]
                 if not texture._nofree:
                     break
             else:
-                from kivy.core.image import ImageLoader, _parse_uri_params
-                params = _parse_uri_params(','.join(options))
-                kwargs = {}
-                if 'provider' in params:
-                    kwargs['image_provider'] = params['provider']
-                if 'size' in params:
-                    kwargs['render_size'] = params['size']
                 image = ImageLoader.load(
                     filename, nocache=True, mipmap=mipmap, **kwargs)
                 loaded.append(image.textures)
-                texture = image.textures[int(count)]
+                texture = image.textures[count]
 
         self._reload_propagate(texture)
 
@@ -1373,7 +1387,7 @@ cdef class TextureRegion(Texture):
 
     def __repr__(self):
         return '<TextureRegion of %r hash=%r id=%d size=%r colorfmt=%r bufferfmt=%r source=%r observers=%d>' % (
-            self.owner, id(self), self._id, self.size, self.colorfmt,
+            self.owner, id(self), self.id, self.size, self.colorfmt,
             self.bufferfmt, self._source, len(self.observers))
 
     cdef void reload(self):
@@ -1399,6 +1413,12 @@ cdef class TextureRegion(Texture):
 
     cpdef bind(self):
         self.owner.bind()
+
+    @property
+    def id(self):
+        # An owner that is loaded from a URL gets its id after the regions
+        # were reloaded.
+        return self.owner.id
 
     @property
     def pixels(self):

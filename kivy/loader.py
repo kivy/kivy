@@ -406,9 +406,10 @@ class LoaderBase(object):
             # load data
             data = self._load_local(_out_filename, kwargs)
 
-            # FIXME create a clean API for that
-            for imdata in data._data:
-                imdata.source = filename
+            if data is not None:
+                # The temporary file is deleted below, so Texture.reload() has
+                # to download the image again. It splits its source at '|'.
+                data._reload_filename = filename.replace('|', '%7C')
         finally:
             if fd:
                 fd.close()
