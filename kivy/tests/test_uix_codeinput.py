@@ -260,3 +260,25 @@ def test_click_highlights_line_once(kivy_init):
     y = widget.top - widget.padding[1] - (row + 0.5) * widget.line_height
     assert widget.get_cursor_from_xy(x, y) == (col, row)
     assert texts == [LONG_IMPORT]
+
+
+@pytest.mark.parametrize('font', [{}, PROPORTIONAL_FONT])
+def test_wrap_long_word_measures_little_text(kivy_init, monkeypatch, font):
+    from string import ascii_letters
+    from kivy.uix.codeinput import CodeInput
+
+    lengths = []
+    get_piece_width = CodeInput._get_piece_width
+
+    def count(self, token_type, text, options):
+        lengths.append(len(text))
+        return get_piece_width(self, token_type, text, options)
+
+    monkeypatch.setattr(CodeInput, '_get_piece_width', count)
+    text = 'x = "%s"' % (ascii_letters * 40)
+    widget = create_code_input(text=text, size=(730, 300), **font)
+
+    assert_labels_fit(widget, widget._lines_labels)
+    assert ''.join(widget._lines) == text
+    # without measuring the text again for each character
+    assert sum(lengths) < 60 * len(text)

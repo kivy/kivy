@@ -225,28 +225,67 @@ class CodeInput(CodeNavigationBehavior, TextInput):
         # rows with the highlighting they are drawn with.
         max_width = self.width - self.padding[0] - self.padding[2]
         get_width = self._get_width_getter(line)
+
+        # Measuring takes longer for longer text. So don't measure all of a
+        # long word, and look for the place to split it near the length of the
+        # row above.
+        length = 64
+
+        def fits(start, end, checked):
+            # whether the text fits in a row, it's known to fit up to `checked`
+            step = length + 1
+            while checked < end:
+                checked = min(checked + step, end)
+                if get_width(start, checked) > max_width:
+                    return False
+                step *= 2
+            return True
+
+        def get_split(start, end):
+            # get the end of the longest text that fits in a row, for a word
+            # that is too long
+            def is_split(split):
+                return split < end and get_width(start, split) <= max_width
+
+            split = start + length
+            step = 1
+            if is_split(split):
+                while is_split(split + step):
+                    split += step
+                    step *= 2
+            else:
+                while split > start and not is_split(split):
+                    split = max(start, split - step)
+                    step *= 2
+                step //= 2
+            while step > 1:
+                step //= 2
+                if is_split(split + step):
+                    split += step
+            return split
+
         rows = []
         rows_flags = []
         start = end = flags = 0
         for word in self._tokenize(line):
             word_start = end
             end += len(word)
-            if start < word_start and get_width(start, end) > max_width:
+            if start < word_start and not fits(start, end, word_start):
                 # move the word to a new row
                 rows.append(line[start:word_start])
                 rows_flags.append(flags)
                 start = word_start
                 flags = 0
-            while max_width >= 1 and get_width(start, end) > max_width:
+            while max_width >= 1 and not fits(
+                    start, end, max(start, word_start)):
                 # the word is too long for a row, split it
-                split = start
-                while get_width(start, split + 1) <= max_width:
-                    split += 1
+                split = get_split(start, end)
                 if split == start:
                     # can't fit the word in, give up
                     break
                 rows.append(line[start:split])
                 rows_flags.append(flags)
+                length = split - start
                 start = split
                 flags = FL_IS_WORDBREAK
         rows.append(line[start:])
