@@ -897,6 +897,10 @@ class WindowBase(EventDispatcher):
 
     .. versionadded:: 2.1.0
 
+    .. versionchanged:: 3.0.0
+        Changes apply right away. Setting it to False restores the native
+        title bar, and the titlebar widget no longer drags the window.
+
     see :meth:`~kivy.core.window.WindowBase.set_custom_titlebar`
     for detailed usage
     :attr:`custom_titlebar` is a :class:`~kivy.properties.BooleanProperty` and
@@ -1278,6 +1282,7 @@ class WindowBase(EventDispatcher):
         self._keyboards = {'system': self._system_keyboard}
         self._vkeyboard_cls = None
         self._shape_image = None
+        self._shape_binding = None
         self.SHAPE_TEXTURE_INDEX = 1
 
         self.children = []
@@ -1316,14 +1321,14 @@ class WindowBase(EventDispatcher):
         # on_move dispatches top and left for observers. Recreating the
         # window in response would emit a resize even if its size is unchanged.
         for prop in (
-                'fullscreen', 'borderless', 'position', '_size',
-                'system_size'):
+                'fullscreen', 'borderless', 'custom_titlebar', 'position',
+                '_size', 'system_size'):
             self.bind(**{prop: self.trigger_create_window})
 
     def _unbind_create_window(self):
         for prop in (
-                'fullscreen', 'borderless', 'position', '_size',
-                'system_size'):
+                'fullscreen', 'borderless', 'custom_titlebar', 'position',
+                '_size', 'system_size'):
             self.unbind(**{prop: self.trigger_create_window})
 
     def register(self):
@@ -1523,6 +1528,10 @@ class WindowBase(EventDispatcher):
 
         | `True` if that point should be used to drag the window
         | `False` if you want to receive the touch event at the point
+
+        .. versionchanged:: 3.0.0
+            On high density displays, x and y are in pixels, like the
+            position of the widget.
 
         .. note::
             If you use :meth:`in_drag_area` property `draggable`
@@ -2683,11 +2692,17 @@ class WindowBase(EventDispatcher):
 
         self._shape_image = ImageLoader.load(self.shape_image)
 
-        with self.render_context:
-            BindTexture(
+        if self._shape_binding is None:
+            self._shape_binding = BindTexture(
                 texture=self._shape_image.texture,
                 index=self.SHAPE_TEXTURE_INDEX,
+                noadd=True,
             )
+            # Bind before the canvas draws. Otherwise, a new shape only shows
+            # from the second draw on.
+            self.render_context.insert(0, self._shape_binding)
+        else:
+            self._shape_binding.texture = self._shape_image.texture
 
         self.canvas.ask_update()
 
