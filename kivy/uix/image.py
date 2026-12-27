@@ -320,6 +320,9 @@ class Image(Widget):
     Use :meth:`~kivy.core.image.Image.available_providers` to get a list
     of valid provider names.
 
+    Animated ``webp`` files need the ``'pil'`` provider to play. Other
+    providers may only load the first frame.
+
     For more information on ``image_provider`` and provider selection strict mode
     (``KIVY_PROVIDER_STRICT``), see :mod:`kivy.core.image`.
 

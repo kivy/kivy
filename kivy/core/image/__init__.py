@@ -278,6 +278,24 @@ within the zip archive::
 Note that in strict mode, if the specified provider cannot load any image in
 the zip, a ``ValueError`` will be raised immediately.
 
+Animated webp files
+~~~~~~~~~~~~~~~~~~~
+
+The ``sdl3`` and ``imageio`` providers only load the first frame of an animated
+``webp`` file, and both come before ``pil`` in the default order. To play the
+animation, install Pillow and request its provider::
+
+    from kivy.core.image import Image as CoreImage
+    anim = CoreImage('anim.webp', image_provider='pil')
+
+In KV language::
+
+    Image:
+        source: 'anim.webp'
+        image_provider: 'pil'
+
+If only the first frame was loaded, Kivy logs a warning.
+
 '''
 import os
 import re
@@ -610,6 +628,25 @@ def _is_ignored_zip_entry(zfilename):
     return not name or name.startswith('.')
 
 
+def _is_animated_webp(filename, rawdata, start):
+    # `rawdata` is None for a file, `start` for a stream that can't seek.
+    if rawdata is None:
+        try:
+            with open(filename, 'rb') as f:
+                header = f.read(21)
+        except OSError:
+            return False
+    elif start is None:
+        return False
+    else:
+        rawdata.seek(start)
+        header = rawdata.read(21)
+    # The animation flag is in the VP8X chunk, always the first one:
+    # https://developers.google.com/speed/webp/docs/riff_container
+    return (len(header) == 21 and header[:4] == b'RIFF' and
+            header[8:16] == b'WEBPVP8X' and bool(header[20] & 0x02))
+
+
 def _copy_imagedata(src):
     w, h, data, rowlength = src.mipmaps[0]
     copy = ImageData(
@@ -922,6 +959,15 @@ class ImageLoader(object):
             result._cache_key_suffix = _build_cache_key_suffix(
                 image_provider, kwargs.get('render_size')
             )
+            # SDL3 and ImageIO only load the first frame of an animated webp.
+            if (ext == 'webp' and len(result._data) == 1 and
+                    result._provider_name != 'pil' and
+                    _is_animated_webp(filename, rawdata, start)):
+                Logger.warning(
+                    f'Image: {result._provider_name} only loads the first '
+                    f'frame of the animated webp <{filename}>. To play it, '
+                    "use image_provider='pil', which needs Pillow."
+                )
         return result
 
     @staticmethod

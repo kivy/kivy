@@ -398,18 +398,7 @@ cdef class _WindowSDL3Storage:
         # vsync
         vsync = Config.get('graphics', 'vsync')
         if self.sdl_manages_egl_context and vsync and vsync != 'none':
-            vsync = Config.getint('graphics', 'vsync')
-
-            Logger.debug(f'WindowSDL: setting vsync interval=={vsync}')
-            res = SDL_GL_SetSwapInterval(vsync)
-
-            if res == -1:
-                status = ''
-                if vsync not in (0, 1):
-                    res = SDL_GL_SetSwapInterval(1)
-                    status = ', trying fallback to 1: ' + ('failed' if res == -1 else 'succeeded')
-
-                Logger.debug('WindowSDL: requested vsync failed' + status)
+            self.set_vsync(Config.getint('graphics', 'vsync'))
 
         # Open all available joysticks
         cdef int joy_i
@@ -431,6 +420,17 @@ cdef class _WindowSDL3Storage:
         SDL_ShowWindow(self.win)
 
         return w, h
+
+    def set_vsync(self, vsync):
+        Logger.debug(f'WindowSDL: setting vsync interval=={vsync}')
+
+        if not SDL_GL_SetSwapInterval(vsync):
+            status = ''
+            if vsync not in (0, 1):
+                res = SDL_GL_SetSwapInterval(1)
+                status = ', trying fallback to 1: ' + ('succeeded' if res else 'failed')
+
+            Logger.debug('WindowSDL: requested vsync failed' + status)
 
     def _set_cursor_state(self, value):
         if value:
@@ -584,7 +584,7 @@ cdef class _WindowSDL3Storage:
         SDL_SetWindowPosition(self.win, x, y)
 
     def set_window_opacity(self, opacity):
-        if SDL_SetWindowOpacity(self.win, opacity):
+        if not SDL_SetWindowOpacity(self.win, opacity):
             message = (<bytes>SDL_GetError()).decode('utf-8', 'replace')
             Logger.error(f'WindowSDL: Setting opacity to {opacity} failed - '
                          f'{message}')
@@ -768,7 +768,6 @@ cdef class _WindowSDL3Storage:
         return _pitch
 
     cpdef set_shape(self, shape_image):
-        cdef char* error = NULL
         cdef SDL_PixelFormat _format
         cdef int _pitch
 
@@ -793,8 +792,8 @@ cdef class _WindowSDL3Storage:
             _pitch,
         )
             
-        if SDL_SetWindowShape(self.win, self.shape_surface) is False:
-            error = SDL_GetError()
+        if not SDL_SetWindowShape(self.win, self.shape_surface):
+            error = (<bytes>SDL_GetError()).decode('utf-8', 'replace')
             Logger.error(
                 'Window: Setting shape failed: %s' % error
             )
@@ -1141,6 +1140,9 @@ cdef class _WindowSDL3Storage:
         return x - wx, y - wy
 
     def set_custom_titlebar(self, titlebar_widget):
+        if titlebar_widget is None:
+            # Without this, SDL keeps dragging the window by the old widget.
+            return SDL_SetWindowHitTest(self.win, NULL, NULL)
         SDL_SetWindowBordered(self.win, False)
         return SDL_SetWindowHitTest(self.win, <SDL_HitTest>custom_titlebar_handler_callback,<void *>titlebar_widget)
 
@@ -1183,6 +1185,27 @@ cdef class _WindowSDL3Storage:
         return w, h
 
 
+def is_titlebar_drag_point(titlebar_widget, x, y, density):
+    """Whether the window can be dragged by the point (x, y) of the titlebar.
+
+    The point is in SDL's window coordinates, but with the origin at the
+    bottom left.
+    """
+    # Widgets are placed in pixels. SDL returns 0 if it has no density.
+    x *= density or 1.
+    y *= density or 1.
+    if not titlebar_widget.collide_point(x, y):
+        return False
+    in_drag_area = getattr(titlebar_widget, 'in_drag_area', None)
+    if callable(in_drag_area):
+        return bool(in_drag_area(x, y))
+    for child in titlebar_widget.walk():
+        drag = getattr(child, 'draggable', None)
+        if drag is not None and not drag and child.collide_point(x, y):
+            return False
+    return True
+
+
 cdef SDL_HitTestResult custom_titlebar_handler_callback(SDL_Window* win, const SDL_Point* pts, void* data) with gil:
 
     cdef int border = max(
@@ -1209,21 +1232,9 @@ cdef SDL_HitTestResult custom_titlebar_handler_callback(SDL_Window* win, const S
             return SDL_HITTEST_RESIZE_BOTTOMRIGHT
         elif w - pts.x  > border > h - pts.y:
             return SDL_HITTEST_RESIZE_BOTTOM
-    widget = <object> data
-    if widget.collide_point(pts.x, h - pts.y):
-        in_drag_area = getattr(widget, 'in_drag_area', None)
-        if callable(in_drag_area):
-            if in_drag_area(pts.x, h - pts.y):
-                return SDL_HITTEST_DRAGGABLE
-            else:
-                return SDL_HitTestResult.SDL_HITTEST_NORMAL
-        for child in widget.walk():
-            drag = getattr(child, 'draggable', None)
-            if drag is not None and not drag and child.collide_point(pts.x, h - pts.y):
-                return SDL_HitTestResult.SDL_HITTEST_NORMAL
+    if is_titlebar_drag_point(
+            <object> data, pts.x, h - pts.y, SDL_GetWindowPixelDensity(win)):
         return SDL_HITTEST_DRAGGABLE
-
-
     return SDL_HitTestResult.SDL_HITTEST_NORMAL
 # Based on the example at
 # http://content.gpwiki.org/index.php/OpenGL:Tutorials:Taking_a_Screenshot
