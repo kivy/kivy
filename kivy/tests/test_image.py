@@ -3,11 +3,11 @@ import io
 from base64 import b64encode
 from urllib.parse import quote_from_bytes
 import os
+import random
 import tempfile
 
 import pytest
 
-from kivy import setupconfig
 from kivy.tests.common import requires_graphics
 
 
@@ -52,54 +52,19 @@ class ImageTestCase(unittest.TestCase):
         if not i1._image._data[0].data:
             self.fail('Image has no data even with keep_data = True')
 
-    @unittest.skip("Travis on Xenial don't have SDL_image >= 2.0.5")
     def test_save_into_bytesio(self):
-        Image = self.cls
-
-        if setupconfig.PLATFORM == "darwin":
-            # XXX on OSX CI Builder, img_sdl3 is not used
-            # therefore the test below wont work yet with imageio only.
-            return
-
-        # load kivy logo
-        img = Image.load("data/logo/kivy-icon-512.png")
-        self.assertIsNotNone(img)
+        img = self.cls(self.image, keep_data=True)
 
         # try to save without any format
-        with self.assertRaises(Exception) as context:
+        with self.assertRaises(Exception):
+            img.save(io.BytesIO())
+
+        for fmt, start in (("png", b"\x89PNG"), ("jpg", b"\xff\xd8\xff")):
             bio = io.BytesIO()
-            img.save(bio)
-
-        # save it in png
-        bio = io.BytesIO()
-        # if False, then there is no provider
-        self.assertTrue(img.save(bio, fmt="png"))
-        pngdata = bio.read()
-        self.assertTrue(len(pngdata) > 0)
-
-        # try to save in a filename
-        try:
-            _, filename = tempfile.mkstemp(suffix=".png")
-            self.assertTrue(img.save(filename, fmt="png"))
-        finally:
-            os.unlink(filename)
-
-        # XXX Test wrote but temporary commented
-        # XXX because of the issue #6123 on OSX
-        # XXX https://github.com/kivy/kivy/issues/6123
-        # with open(filename, "rb") as fd2:
-        #     pngdatafile = fd2.read()
-        # # check the png file data is the same as bytesio
-        # self.assertTrue(pngdata == pngdatafile)
-
-        # save it in jpeg
-        bio = io.BytesIO()
-        # if False, then there is no provider
-        self.assertTrue(img.save(bio, fmt="jpg"))
-        self.assertTrue(len(bio.read()) > 0)
-
-        with tempfile.NamedTemporaryFile(suffix=".jpg") as fd:
-            self.assertTrue(img.save(fd.name))
+            # if False, then there is no provider
+            self.assertTrue(img.save(bio, fmt=fmt))
+            # the BytesIO is ready to be read from its start
+            self.assertTrue(bio.read().startswith(start))
 
 
 class PILAnimatedGifTestCase(unittest.TestCase):
@@ -371,3 +336,57 @@ class TestSaveAlpha:
             assert image.size == (20, 10)
             assert image.getpixel((5, 5)) == (255, 0, 0, 255)
             assert image.getpixel((15, 5)) == (0, 0, 0, 0)
+
+
+class TestSaveErrors:
+    """Saving must raise an exception if the image can't be written, with
+    every provider that can save."""
+
+    @staticmethod
+    def _save(loader, filename, size, fmt):
+        pixels = random.Random(0).randbytes(size * size * 3)
+        loader.save(filename, size, size, 'rgb', pixels, False, fmt)
+
+    @pytest.mark.parametrize('fmt', ['png', 'jpg'])
+    @pytest.mark.parametrize('name', ['imageio', 'sdl3', 'pil'])
+    def test_missing_folder(self, name, fmt, tmp_path):
+        loader = TestSaveAlpha._get_loader(name, fmt)
+        filename = tmp_path / 'missing' / f'image.{fmt}'
+        with pytest.raises(OSError, match=f'image.{fmt}'):
+            self._save(loader, str(filename), 4, fmt)
+
+    # The file of the smaller image fits into a buffer, so it's only written
+    # when it's closed. Pillow doesn't notice an incomplete jpg file.
+    @pytest.mark.parametrize('size', [4, 64])
+    @pytest.mark.parametrize('fmt', ['png', 'jpg'])
+    @pytest.mark.parametrize('name', ['imageio', 'sdl3'])
+    def test_full_disk(self, name, fmt, size, tmp_path):
+        resource = pytest.importorskip('resource')
+        loader = TestSaveAlpha._get_loader(name, fmt)
+        limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+        # As if the disk were full after the first 10 bytes of the file.
+        resource.setrlimit(resource.RLIMIT_FSIZE, (10, limits[1]))
+        try:
+            with pytest.raises(OSError):
+                self._save(loader, str(tmp_path / f'image.{fmt}'), size, fmt)
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+
+    @pytest.mark.parametrize('fmt', ['png', 'jpg'])
+    def test_failing_stream(self, fmt):
+        class StreamError(Exception):
+            pass
+
+        class FailingStream(io.BytesIO):
+            writes = 0
+
+            def write(self, data):
+                self.writes += 1
+                raise StreamError
+
+        loader = TestSaveAlpha._get_loader('sdl3', fmt)
+        stream = FailingStream()
+        with pytest.raises(StreamError):
+            self._save(loader, stream, 64, fmt)
+        # Nothing more is written after the first error.
+        assert stream.writes == 1

@@ -59,12 +59,8 @@ cdef extern from "CoreFoundation/CFBase.h" nogil:
 
 cdef extern from "CoreFoundation/CFURL.h" nogil:
     ctypedef void *CFURLRef
-    ctypedef int CFURLPathStyle
-    int kCFURLPOSIXPathStyle
     CFURLRef CFURLCreateFromFileSystemRepresentation(
             CFAllocatorRef, unsigned char *, CFIndex, bool)
-    CFURLRef CFURLCreateWithFileSystemPath(CFAllocatorRef allocator,
-            CFStringRef filePath, CFURLPathStyle pathStyle, int isDirectory)
 
 cdef extern from "CoreFoundation/CFDictionary.h":
     ctypedef void *CFDictionaryRef
@@ -75,6 +71,9 @@ cdef extern from "CoreFoundation/CoreFoundation.h" nogil:
     CFDataRef CFDataCreateWithBytesNoCopy(
                 CFAllocatorRef, const unsigned char *, int length,
                 CFAllocatorRef)
+    ctypedef void *CFMutableDataRef
+    CFMutableDataRef CFDataCreateMutable(CFAllocatorRef, CFIndex capacity)
+    CFIndex CFDataGetLength(CFDataRef)
 
 cdef extern from "CoreGraphics/CGImage.h" nogil:
     ctypedef void *CGImageRef
@@ -133,8 +132,8 @@ cdef extern from "ImageIO/CGImageSource.h" nogil:
 
 cdef extern from "ImageIO/CGImageDestination.h" nogil:
     ctypedef void *CGImageDestinationRef
-    CGImageDestinationRef CGImageDestinationCreateWithURL(
-        CFURLRef, CFStringRef, size_t, CFDictionaryRef)
+    CGImageDestinationRef CGImageDestinationCreateWithData(
+        CFMutableDataRef, CFStringRef, size_t, CFDictionaryRef)
     void CGImageDestinationAddImage(CGImageDestinationRef idst,
         CGImageRef image, CFDictionaryRef properties)
     int CGImageDestinationFinalize(CGImageDestinationRef idst)
@@ -294,26 +293,34 @@ def save_image(filenm, width, height, fmt, data, flipped):
         <CGBitmapInfo>alpha_info,
         provider, NULL, False, kCGRenderingIntentDefault)
 
-    cdef char *cfilename = <char *>filename
-
-    cdef CFStringRef sfilename = CFStringCreateWithCString(NULL,
-            cfilename, kCFStringEncodingUTF8)
-    cdef CFURLRef url = CFURLCreateWithFileSystemPath(NULL,
-            sfilename, kCFURLPOSIXPathStyle, 0)
     cdef CFStringRef ctype = CFStringCreateWithCString(NULL,
             fileformat, kCFStringEncodingUTF8)
 
-    cdef CGImageDestinationRef dest = CGImageDestinationCreateWithURL(url,
-            ctype, 1, NULL)
+    # ImageIO doesn't notice if only a part of a file is written. So the file
+    # is created in memory first.
+    cdef CFMutableDataRef encoded = CFDataCreateMutable(NULL, 0)
+    cdef CGImageDestinationRef dest = CGImageDestinationCreateWithData(
+        encoded, ctype, 1, NULL)
+    cdef bytes result = None
 
-    CGImageDestinationAddImage(dest, cgImage, NULL)
-    CGImageDestinationFinalize(dest)
+    if dest != NULL:
+        CGImageDestinationAddImage(dest, cgImage, NULL)
+        if CGImageDestinationFinalize(dest):
+            result = (<char *>CFDataGetBytePtr(encoded))[:CFDataGetLength(encoded)]
+        CFRelease(dest)
 
     # Release everything
+    CFRelease(encoded)
+    CFRelease(ctype)
     CGImageRelease(cgImage)
     CGDataProviderRelease(provider)
     CFRelease(pixelData)
     CGColorSpaceRelease(colorSpace)
+
+    if result is None:
+        raise OSError(f'Unable to save image: {filenm}')
+    with open(filenm, 'wb') as file:
+        file.write(result)
 
 
 cdef class _ImageIOInterface:

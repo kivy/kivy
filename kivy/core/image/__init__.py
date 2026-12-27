@@ -1534,6 +1534,10 @@ class Image(EventDispatcher):
             `filename` may be a :class:`os.PathLike` (e.g. :class:`pathlib.Path`)
             in addition to a ``str`` or a BytesIO-like object.
 
+            An exception is raised if the image can't be written, for example
+            because the folder doesn't exist or the disk is full. Before,
+            most image providers returned True.
+
         '''
         # Coerce os.PathLike -> str (BytesIO-like objects pass through).
         filename = path_to_str(filename)

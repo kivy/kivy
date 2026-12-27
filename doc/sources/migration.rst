@@ -60,6 +60,26 @@ in its inner layout so their size and position hints take effect. Use
 widgets. Continue to call ``add_widget`` and ``remove_widget`` on the plane itself.
 
 
+Errors when saving an image
+---------------------------
+
+:meth:`Image.save() <kivy.core.image.Image.save>` now raises an exception if the
+image can't be written, for example because the folder doesn't exist or the disk
+is full. In Kivy 2.x.x it returned ``True`` in these cases, unless Pillow was used
+to save the image. The same goes for
+:meth:`Texture.save() <kivy.graphics.texture.Texture.save>` and
+:meth:`Widget.export_to_png() <kivy.uix.widget.Widget.export_to_png>`.
+
+If your app should carry on without the image, catch the exception:
+
+.. code-block:: python
+
+    try:
+        widget.export_to_png(filename)
+    except OSError as error:
+        print(f'The image was not saved: {error}')
+
+
 Removals
 --------
 
