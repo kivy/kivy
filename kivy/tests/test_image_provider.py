@@ -1183,6 +1183,149 @@ class TestTextureReload:
         self._wait_until(lambda: all(texture.id for texture in textures))
         assert self._get_colors(textures) == self.COLORS
 
+    def test_url_fails_while_loaded_again(self, kivy_window):
+        """An error is only reported if no other request can succeed."""
+        from kivy.core.image import ImageLoader
+        from kivy.loader import LoaderBase
+
+        path = str(Path(__file__).parent / "test_button.png")
+        image = ImageLoader.load(path, nocache=True)
+        loader = LoaderBase()
+        load = Mock(side_effect=[OSError, image, OSError, OSError])
+
+        for loaded in (True, False):
+            clients = [
+                loader.image("image", load_callback=load, nocache=True)
+                for _ in range(2)
+            ]
+            on_error = Mock()
+            for client in clients:
+                client.bind(on_error=on_error)
+
+            loader._load(loader._q_load.pop())
+            loader._update()
+            on_error.assert_not_called()
+
+            loader._load(loader._q_load.pop())
+            loader._update()
+            assert [client.loaded for client in clients] == [loaded] * 2
+            assert on_error.call_count == (0 if loaded else 2)
+
+    def test_url_after_aborted_reload(
+        self, tmp_path, reload_graphics, web_server
+    ):
+        """An image is downloaded again after a reload that has raised."""
+        from kivy.graphics.texture import Texture
+        from kivy.loader import Loader
+
+        path = Path(self._save_frames(tmp_path / "image.gif"))
+        texture = self._load_url(f"{web_server.url}/image.gif")[0]
+        other = Texture.create(size=(1, 1))
+        observer = Mock(side_effect=[OSError, None])
+        other.add_reload_observer(observer)
+
+        hidden = path.rename(tmp_path / "hidden.gif")
+        with pytest.raises(OSError):
+            reload_graphics()
+        self._wait_until(lambda: not Loader._client)
+        assert not texture.id
+
+        hidden.rename(path)
+        reload_graphics()
+        self._wait_until(lambda: not Loader._client)
+        assert self._get_colors([texture]) == self.COLORS[:1]
+
+    def test_region_observer_of_url(
+        self, tmp_path, reload_graphics, web_server
+    ):
+        """It's called once, when there is an image to draw on."""
+        from kivy.loader import Loader
+
+        path = Path(self._save_frames(tmp_path / "image.gif"))
+        texture = self._load_url(f"{web_server.url}/image.gif")[0]
+        region = texture.get_region(0, 0, *texture.size)
+        white = b"\xff" * len(region.colorfmt) * 16
+
+        def paint(region):
+            region.blit_buffer(white, colorfmt=region.colorfmt)
+
+        observer = Mock(side_effect=paint)
+        region.add_reload_observer(observer)
+
+        hidden = path.rename(tmp_path / "hidden.gif")
+        reload_graphics()
+        self._wait_until(lambda: not Loader._client)
+        observer.assert_not_called()
+
+        hidden.rename(path)
+        reload_graphics()
+        self._wait_until(lambda: not Loader._client)
+        observer.assert_called_once_with(region)
+        assert self._get_colors([region]) == [(255, 255, 255)]
+
+    @pytest.mark.parametrize("as_region", [False, True])
+    def test_fbo_of_url(
+        self, tmp_path, reload_graphics, web_server, as_region
+    ):
+        """It draws on the image, whenever it was created."""
+        from kivy.graphics import Color, Fbo, Rectangle
+        from kivy.loader import Loader
+
+        self._save_frames(tmp_path / "image.gif")
+        texture = self._load_url(f"{web_server.url}/image.gif")[0]
+        target = texture
+        if as_region:
+            target = texture.get_region(0, 0, *texture.size)
+        fbos = []
+
+        def draw_pixel(x):
+            fbo = Fbo(size=target.size, texture=target)
+            with fbo:
+                Color(1, 1, 1)
+                Rectangle(pos=(x, 0), size=(1, 1))
+            fbo.draw()
+            fbos.append(fbo)
+
+        draw_pixel(0)
+        observer = Mock()
+        fbos[0].add_reload_observer(observer)
+        reload_graphics()
+        draw_pixel(1)
+        observer.assert_not_called()
+
+        self._wait_until(lambda: not Loader._client)
+        observer.assert_called_once_with(fbos[0])
+        for fbo in fbos:
+            fbo.draw()
+        draw_pixel(2)
+        pixels = texture.pixels
+        colors = [tuple(pixels[i:i + 3]) for i in range(0, 16, 4)]
+        assert colors == [(255, 255, 255)] * 3 + self.COLORS[:1]
+
+    def test_fbo_of_new_region(self, kivy_window):
+        """The texture is created when its region is used."""
+        from kivy.graphics import Fbo
+        from kivy.graphics.texture import Texture
+
+        region = Texture.create(size=(4, 4)).get_region(0, 0, 2, 2)
+        assert Fbo(size=region.size, texture=region).pixels == b"\0" * 16
+
+    def test_free_subclass_of_region(self, kivy_window):
+        """The texture of its owner stays."""
+        from kivy.clock import Clock
+        from kivy.graphics.texture import Texture, TextureRegion
+
+        class Region(TextureRegion):
+            pass
+
+        texture = Texture.create(size=(4, 4))
+        texture.blit_buffer(b"\xff" * 48)
+        region = Region(0, 0, 2, 2, texture)
+        del region
+        gc.collect()
+        Clock.tick()
+        assert self._get_colors([texture]) == [(255, 255, 255)]
+
 
 class TestInlineFallback:
     """Every loader tried on in-memory data must see the whole stream."""

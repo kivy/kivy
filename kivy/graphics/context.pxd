@@ -29,6 +29,7 @@ cdef class Context:
     cdef void dealloc_shader(self, Shader shader)
     cdef void dealloc_shader_source(self, int shader)
     cdef void dealloc_fbo(self, Fbo fbo)
+    cdef void reload_dependents(self, Texture owner)
 
     cdef object trigger_gl_dealloc
     cpdef void flush(self)

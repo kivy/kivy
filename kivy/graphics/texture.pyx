@@ -708,7 +708,8 @@ cdef class Texture:
     def add_reload_observer(self, callback):
         '''Add a callback to be called after the whole graphics context has
         been reloaded. This is where you can reupload your custom data into
-        the GPU.
+        the GPU. For an image from a URL, it's called when the image has been
+        downloaded again.
 
         .. versionadded:: 1.2.0
 
@@ -774,6 +775,14 @@ cdef class Texture:
             self._is_allocated = 0
             raise Exception('Unable to allocate memory for texture (size is %s)' %
                             datasize)
+
+    cdef void create_empty(self):
+        '''(internal) Create an empty texture for something that can't wait
+        until the image has been downloaded again.
+        '''
+        self.flags |= (TI_NEED_GEN | TI_NEED_ALLOCATE |
+                       TI_MIN_FILTER | TI_MAG_FILTER | TI_WRAP)
+        self.bind()
 
     cpdef flip_vertical(self):
         '''Flip tex_coords for vertical display.'''
@@ -1091,15 +1100,19 @@ cdef class Texture:
         if count >= len(frames):
             # the file has changed, this frame doesn't exist anymore
             return
+        context = get_context()
+        # free the texture of create_empty()
+        context.dealloc_texture(self)
         # The downloaded image is shared, but not its textures: freeing one
         # image would delete the textures of the other.
         self._reload_propagate(
             texture_create_from_data(frames[count], self._mipmap))
+        context.reload_dependents(self)
 
         # the texture might impact something on the drawing, so ask to refresh
         # the window.
         # FIXME: the texture used in BindTexture should ask for a retrigger
-        get_context().flag_update_canvas()
+        context.flag_update_canvas()
 
     cdef void reload(self):
         cdef Texture texture
@@ -1398,6 +1411,12 @@ cdef class TextureRegion(Texture):
         self.owner.reload()
         self._id = self.owner.id
 
+        self._proxyimage = self.owner._proxyimage
+        if self._proxyimage is not None:
+            # The image is still being downloaded. This is called again when
+            # it's there.
+            return
+
         # then update content again
         self.bind()
         for callback in self.observers[:]:
@@ -1410,6 +1429,9 @@ cdef class TextureRegion(Texture):
     def ask_update(self, callback):
         # redirect to owner
         self.owner.ask_update(callback)
+
+    cdef void create_empty(self):
+        self.owner.create_empty()
 
     cpdef bind(self):
         self.owner.bind()
