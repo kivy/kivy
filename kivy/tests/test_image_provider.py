@@ -1323,7 +1323,7 @@ class TestTextureReload:
             pass
 
         texture = Texture.create(size=(4, 4))
-        texture.blit_buffer(b"\xff" * 48)
+        texture.blit_buffer(b"\xff" * 64, colorfmt="rgba")
         region = Region(0, 0, 2, 2, texture)
         del region
         gc.collect()
