@@ -8,6 +8,7 @@ macOS.
 
 import importlib.util
 import sys
+import time
 import types
 from contextlib import contextmanager
 from pathlib import Path
@@ -133,6 +134,26 @@ _needs_appkit = pytest.mark.skipif(
     reason="needs macOS and rubicon-objc")
 
 
+def _wait_for_spelling_service(checker, language, timeout=30):
+    """Wait until macOS flags a misspelled word, and return whether it did.
+
+    NSSpellChecker asks a separate process, which can be slow to start. When
+    that request times out, it reports that nothing is misspelled. This calls
+    NSSpellChecker directly, so an error in the provider's ``check`` still
+    fails the tests.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        misspelled = checker.checkSpellingOfString(
+            "helo", startingAt=0, language=language,
+            wrap=False, inSpellDocumentWithTag=0, wordCount=None)
+        if misspelled.location == 0:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.5)
+
+
 @pytest.fixture
 def english_speller():
     from kivy.core.spelling import spelling_osxappkit
@@ -143,6 +164,8 @@ def english_speller():
     if not english:
         pytest.skip("no English dictionary installed")
     speller.select_language(english[0])
+    if not _wait_for_spelling_service(speller._checker, english[0]):
+        pytest.skip("the macOS spelling service is not responding")
     return speller
 
 
