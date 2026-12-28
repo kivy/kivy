@@ -8,7 +8,9 @@ import os
 from unittest.mock import patch
 from kivy.cache import Cache
 from kivy.clock import Clock
-from kivy.resources import resource_find, resource_add_path, _cache_key
+from kivy.resources import (
+    resource_find, resource_add_path, resource_remove_path, _cache_key
+)
 
 
 @pytest.fixture
@@ -80,3 +82,30 @@ def test_print_usage():
     with patch('kivy.cache.print') as mock_print:
         Cache.print_usage()
         mock_print.assert_called()
+
+
+def test_resource_find_image_provider_uri_with_params(tmp_path):
+    Cache.remove(RESOURCE_CACHE)
+    icon = tmp_path / "icons" / "house.svg"
+    icon.parent.mkdir()
+    icon.write_text("<svg/>", encoding="utf-8")
+    resource_add_path(str(tmp_path))
+    try:
+        plain = "@image_provider:thorvg_svg(icons/house.svg)"
+        sized = "@image_provider:thorvg_svg[size=128](icons/house.svg)"
+        multi = (
+            "@image_provider:thorvg_svg[size=512,mode=fit](icons/house.svg)"
+        )
+        missing = "@image_provider:thorvg_svg[size=128](icons/missing.svg)"
+
+        assert resource_find(plain) == f"@image_provider:thorvg_svg({icon})"
+        assert resource_find(sized) == (
+            f"@image_provider:thorvg_svg[size=128]({icon})"
+        )
+        assert resource_find(multi) == (
+            f"@image_provider:thorvg_svg[size=512,mode=fit]({icon})"
+        )
+        assert resource_find(missing) is None
+    finally:
+        resource_remove_path(str(tmp_path))
+        Cache.remove(RESOURCE_CACHE)

@@ -1,0 +1,14 @@
+'''
+Skia
+====
+
+Internal binding to the parts of `Skia <https://skia.org>`_ that Kivy uses to
+lay out and draw text. Apps shouldn't import it: it can change in any release.
+
+It's only built when Skia's static libraries are found. See
+``tools/fetch_skia.sh``.
+'''
+
+from kivy.lib.skia._skia import MILESTONE, init_icu
+
+__all__ = ('MILESTONE', 'init_icu')

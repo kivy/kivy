@@ -1,0 +1,68 @@
+name: Skia wrapper
+
+# Downloads Skia, builds only kivy.lib.skia, and tests it on each desktop
+# platform. The other workflows build Kivy without Skia.
+
+on:
+  push:
+    paths:
+      - 'kivy/lib/skia/**'
+      - 'kivy/tests/test_skia.py'
+      - 'kivy/tools/packaging/skia_cfg.py'
+      - 'tools/fetch_skia.sh'
+      - '.ci/skia_build.py'
+      - '.ci/check_skia_symbols.py'
+      - '.ci/thorvg_wrapper_*.py'
+      - '.github/workflows/test_skia.yml'
+  pull_request:
+    paths:
+      - 'kivy/lib/skia/**'
+      - 'kivy/tests/test_skia.py'
+      - 'kivy/tools/packaging/skia_cfg.py'
+      - 'tools/fetch_skia.sh'
+      - '.ci/skia_build.py'
+      - '.ci/check_skia_symbols.py'
+      - '.ci/thorvg_wrapper_*.py'
+      - '.github/workflows/test_skia.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The oldest macOS the Skia libraries support
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: Install build tools
+        # pytest-benchmark is needed for the pytest options in pyproject.toml.
+        run: python -m pip install cython packaging pytest pytest-benchmark setuptools
+      - name: Download Skia
+        run: bash tools/fetch_skia.sh
+      - name: Build kivy.lib.skia
+        run: python .ci/skia_build.py build_ext --inplace
+      - name: Check symbols
+        run: python .ci/check_skia_symbols.py
+      - name: Test
+        # Kivy's other modules aren't built, so use the same stand-in for the
+        # kivy package as the ThorVG wrapper's tests.
+        run: |
+          mkdir gate_tests
+          cp .ci/thorvg_wrapper_conftest.py gate_tests/conftest.py
+          cp kivy/tests/test_skia.py gate_tests/
+          python -m pytest gate_tests -v --confcutdir=gate_tests -p no:cacheprovider

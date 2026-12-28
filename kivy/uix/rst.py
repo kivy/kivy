@@ -307,6 +307,11 @@ Builder.load_string('''
     height: self.minimum_height
     font_size: sp(self.document.base_font_size / 2.0)
 
+<RstDefinitionBody>:
+    cols: 1
+    size_hint_y: None
+    height: self.minimum_height
+
 <RstFieldList>:
     cols: 2
     size_hint_y: None
@@ -760,6 +765,10 @@ class RstDefinitionList(GridLayout):
 class RstDefinition(GridLayout):
 
     document = ObjectProperty(None)
+
+
+class RstDefinitionBody(GridLayout):
+    pass
 
 
 class RstFieldList(GridLayout):
@@ -1300,8 +1309,10 @@ class _Visitor(nodes.NodeVisitor):
             assert isinstance(self.current, RstDefinitionList)
             definition = RstDefinition(document=self.root)
             definition.add_widget(RstDefinitionSpace(document=self.root))
+            body = RstDefinitionBody()
+            definition.add_widget(body)
             self.current.add_widget(definition)
-            self.push(definition)
+            self.push(body)
 
         elif cls is nodes.field_list:
             fieldlist = RstFieldList()

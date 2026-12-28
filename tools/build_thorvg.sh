@@ -365,8 +365,7 @@ if [ -n "$THORVG_IOS" ]; then
   # the SDK from whichever Xcode version is active (xcode-select -p).
   #
   # Deployment target: iOS 16.0.  This matches ANGLE xcframework
-  # (the highest minimum already in the Kivy iOS bundle; SDL3 is 11.0 but
-  # ANGLE at 16.0 is the effective floor for the whole bundle).
+  # and the SDL3 frameworks (see tools/build_ios_dependencies.sh).
   #
   # -lc++ rationale: same as the macOS universal2 path below — Meson links
   # the final shared library with clang (not clang++), skipping libc++ auto-

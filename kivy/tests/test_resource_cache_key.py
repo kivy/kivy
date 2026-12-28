@@ -54,6 +54,7 @@ def test_resources_cache_key_is_case_insensitive_where_platform_is():
     'atlas://data/images/defaulttheme/button',
     'data:image/png;base64,AAAA',
     '@image_provider:tex(some/inner/path.png)',
+    '@image_provider:thorvg_svg[size=128](some/inner/path.svg)',
 ])
 def test_resources_cache_key_leaves_uris_verbatim(uri):
     from kivy.resources import _cache_key
