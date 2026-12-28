@@ -215,6 +215,10 @@ def get_hex_from_color(color):
 
     .. versionadded:: 1.5.0
     '''
+    if len(color) not in (3, 4):
+        raise ValueError('color must have 3 or 4 components')
+    if any(not 0 <= component <= 1 for component in color):
+        raise ValueError('color components must be between 0 and 1')
     return '#' + ''.join(['{0:02x}'.format(int(x * 255)) for x in color])
 
 
