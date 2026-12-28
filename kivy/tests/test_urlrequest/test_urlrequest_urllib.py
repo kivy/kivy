@@ -13,12 +13,14 @@ import socket
 import threading
 from base64 import b64encode
 from datetime import datetime
+from http.client import HTTPConnection, HTTPSConnection
 from time import sleep
 from urllib.parse import quote, urlparse, urlunparse
 
 import pytest
 
 from kivy.logger import Logger
+from kivy.network import urlrequest
 from kivy.network.urlrequest import UrlRequestUrllib as UrlRequest
 from kivy.network.urlrequest import _strip_userinfo
 
@@ -501,6 +503,61 @@ def test_proxy_request_line_has_no_credentials(kivy_clock, httpserver):
     # The server still has to be able to authenticate the request.
     expected = _basic_auth_header('user', 'passwd')['Authorization']
     assert request.headers['Authorization'] == expected
+
+
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize('url, target', (
+    ('http://[::1]/get', ('::1', 80)),
+    ('http://[2001:db8::cafe]/get', ('2001:db8::cafe', 80)),
+    ('http://[::1]:8080/get', ('::1', 8080)),
+))
+def test_ipv6_host(kivy_clock, httpserver, monkeypatch, url, target):
+    """An IPv6 host is used as is, with the default port if none is given."""
+    httpserver.expect_request('/get').respond_with_data(b'ok')
+    targets = []
+
+    class Connection(HTTPConnection):
+        def connect(self):
+            targets.append((self.host, self.port))
+            # Send the request to the test server instead.
+            self.host, self.port = httpserver.host, httpserver.port
+            super().connect()
+
+    monkeypatch.setattr(urlrequest, 'HTTPConnection', Connection)
+    obj = UrlRequestQueue()
+
+    UrlRequest(url, on_success=obj._on_success, on_error=obj._on_error)
+    wait_for_terminal_event(kivy_clock, obj.queue)
+    assert obj.queue[-1][1] == 'success'
+
+    assert targets == [target]
+    request, _ = httpserver.log[-1]
+    assert request.headers['Host'] == urlparse(url).netloc
+
+
+@pytest.mark.timeout(30)
+def test_ipv6_host_through_https_proxy(kivy_clock, monkeypatch):
+    """The proxy tunnel goes to the IPv6 address and the default port."""
+    tunnels = []
+
+    class Connection(HTTPSConnection):
+        def connect(self):
+            tunnels.append((self._tunnel_host, self._tunnel_port))
+            raise OSError('no connection in this test')
+
+    monkeypatch.setattr(urlrequest, 'HTTPSConnection', Connection)
+    obj = UrlRequestQueue()
+
+    UrlRequest(
+        'https://[2001:db8::cafe]/get',
+        on_success=obj._on_success,
+        on_error=obj._on_error,
+        proxy_host='proxy.invalid',
+        proxy_port=3128,
+    )
+    wait_for_terminal_event(kivy_clock, obj.queue)
+    assert obj.queue[-1][1] == 'error'
+    assert tunnels == [('2001:db8::cafe', 443)]
 
 
 @pytest.mark.timeout(30)

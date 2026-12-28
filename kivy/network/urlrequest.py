@@ -669,6 +669,12 @@ class UrlRequestUrllib(UrlRequestBase):
         # translate scheme to connection class
         cls = self._get_connection_for_scheme(parse.scheme)
 
+        # Without a port, http.client looks for one after the last ":" of
+        # the host, which breaks IPv6 addresses ("::1" would become host ":"
+        # and port 1), so always pass the port.
+        if port is None:
+            port = cls.default_port
+
         # reconstruct path to pass on the request
         path = parse.path
         if parse.params:
