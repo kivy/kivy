@@ -2101,7 +2101,9 @@ cdef class ConfigParserProperty(Property):
                 If the `val_type` callback raises a `ValueError`, `errorvalue`
                 or `errorhandler` will be used if provided. Tip: the
                 `getboolean` function of the ConfigParser might also be useful
-                here to convert to a boolean type.
+                here to convert to a boolean type. If `val_type` is `bool`,
+                the strings `'false'`, `'no'`, `'off'`, `'0'` and `''` (in any
+                case) are converted to `False`.
             `verify`: a callable object
                 Can be used to restrict the allowable values of the property.
                 For every value assigned to the property, if this is specified,
@@ -2111,6 +2113,10 @@ cdef class ConfigParserProperty(Property):
                 raised.
 
     .. versionadded:: 1.9.0
+
+    .. versionchanged:: 3.0.0
+        With `val_type=bool`, strings such as `'False'` or `'0'` are now
+        converted to `False` instead of `True`.
     '''
 
     def __cinit__(self):
@@ -2197,7 +2203,11 @@ cdef class ConfigParserProperty(Property):
 
         if self.val_type is not None:
             try:
-                val = self.val_type(value)
+                if self.val_type is bool and isinstance(value, str):
+                    # bool('False') is True, but the config stores strings
+                    val = value.lower() not in ('false', 'no', 'off', '0', '')
+                else:
+                    val = self.val_type(value)
                 if self.verify is not None and not self.verify(val):
                     raise ValueError('{} is not allowed for {}.{}'. format(
                         val, name, self.name))
