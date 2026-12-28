@@ -114,6 +114,18 @@ class UtilsTest(unittest.TestCase):
         for i in range(4):
             self.assertAlmostEqual(actual[i], expected[i])
 
+    def test_get_color_from_hex_shorthand(self):
+        self.assertEqual(get_color_from_hex('#f00'), [1, 0, 0, 1])
+        self.assertEqual(
+            get_color_from_hex('#f008'), [1, 0, 0, 0x88 / 255])
+        self.assertEqual(get_color_from_hex('0f0'), [0, 1, 0, 1])
+
+    def test_get_color_from_hex_invalid(self):
+        for s in ('#ff', '#fffff', '#fffffff', '#ggg', '#gggggg', ''):
+            with self.subTest(s=s):
+                with self.assertRaises(ValueError):
+                    get_color_from_hex(s)
+
     def test_strtotuple(self):
         self.assertRaises(Exception, strtotuple, 'adis!_m%*+-=|')
         self.assertRaises(Exception, strtotuple, '((12, 8, 473)')
