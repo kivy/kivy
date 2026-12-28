@@ -196,8 +196,20 @@ def get_color_from_hex(s):
     :class:`~kivy.graphics.Color`.
     '''
     if s.startswith('#'):
-        return get_color_from_hex(s[1:])
+        s = s[1:]
 
+    if len(s) in (3, 4):
+        s = ''.join(c * 2 for c in s)
+    elif len(s) not in (6, 8):
+        raise ValueError(
+            'Invalid hex color %r: expected #rgb, #rgba, #rrggbb or '
+            '#rrggbbaa' % (s,))
+    try:
+        int(s, 16)
+    except ValueError:
+        raise ValueError(
+            'Invalid hex color %r: expected #rgb, #rgba, #rrggbb or '
+            '#rrggbbaa' % (s,)) from None
     value = [int(x, 16) / 255.
              for x in split('([0-9a-f]{2})', s.lower()) if x != '']
     if len(value) == 3:
