@@ -102,6 +102,12 @@ class UtilsTest(unittest.TestCase):
         expected = '#3fc4e57f'
         self.assertEqual(actual, expected)
 
+    def test_get_hex_from_color_invalid(self):
+        for color in ([0, 1], [0, 1, 0, 1, 0], [-.1, 0, 0], [0, 1.1, 0]):
+            with self.subTest(color=color):
+                with self.assertRaises(ValueError):
+                    get_hex_from_color(color)
+
     def test_get_color_from_hex_noalpha(self):
         actual = get_color_from_hex('#d1a9c4')
         expected = [0.81960784, 0.66274509, 0.76862745, 1.]
