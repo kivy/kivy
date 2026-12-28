@@ -158,6 +158,9 @@ class WindowSDL(WindowBase):
     # window (adjustPan) to keep it above the keyboard
     _system_pans_softinput = platform == 'android'
 
+    # the keyboard given out by request_keyboard(), None after its release
+    _sdl_keyboard = None
+
     def __init__(self, **kwargs):
         self._pause_loop = False
         self._cursor_entered = False
@@ -660,6 +663,9 @@ class WindowSDL(WindowBase):
             elif action == 'windowfocusgained':
                 self._focus = True
                 self._update_modifiers_state()
+                if platform == 'android':
+                    # Android may close the keyboard when the app is left
+                    self._show_android_keyboard()
 
             elif action == 'windowfocuslost':
                 self._focus = False
@@ -870,19 +876,86 @@ class WindowSDL(WindowBase):
             request_keyboard(
             callback, target, input_type, keyboard_suggestions
         )
+        self._keyboard_options = (input_type, keyboard_suggestions)
+        if platform == 'android':
+            self._show_android_keyboard()
+        else:
+            self._show_keyboard()
+        return self._sdl_keyboard
+
+    def _show_keyboard(self):
         self._win.show_keyboard(
             self._system_keyboard,
             self.softinput_mode,
-            input_type,
-            keyboard_suggestions,
+            *self._keyboard_options,
         )
+        Clock.unschedule(self._check_keyboard_shown)
         Clock.schedule_interval(self._check_keyboard_shown, 1 / 5.)
-        return self._sdl_keyboard
+
+    def _show_android_keyboard(self, *largs):
+        Clock.unschedule(self._show_android_keyboard)
+        if self._sdl_keyboard is None:
+            return
+
+        from kivy.mobile._platform.android import (
+            has_window_focus, show_keyboard)
+        if not has_window_focus():
+            # Android ignores the request until the window has the focus. When
+            # the app starts, that is after the first frame. SDL can't tell, as
+            # it reports the focus too early.
+            Clock.schedule_once(self._show_android_keyboard, .05)
+            return
+
+        Clock.unschedule(self._hide_android_keyboard)
+        self._show_keyboard()
+        # SDL does nothing if it still has the keyboard open, e.g. for the
+        # widget that had the focus before, so update it here
+        area = self._get_android_input_area()
+        show_keyboard(*self._keyboard_options, *area)
+        if self.softinput_mode == 'below_target':
+            # The target may not have its position yet, e.g. if it was just
+            # created, so check it again after the layout
+            self._android_input_area = area
+            Clock.unschedule(self._update_android_input_area)
+            Clock.schedule_once(self._update_android_input_area, 0)
+
+    def _get_android_input_area(self):
+        '''The (x, y, width, height) that Android keeps above the keyboard,
+        from the top left of the window. The same as in _window_sdl3.pyx.
+        '''
+        width, height = self._win.window_size
+        target = self._system_keyboard.target
+        if self.softinput_mode == 'below_target' and target is not None:
+            x, top = target.to_window(target.x, target.top)
+            return (int(max(0, x)), int(max(0, height - top)),
+                    int(target.width), int(target.height))
+        if self.softinput_mode == 'pan':
+            # at the bottom, so that Android always pans
+            return 0, height - 5, width, 5
+        return 0, 0, 10, 1
+
+    def _update_android_input_area(self, dt):
+        if self._sdl_keyboard is None:
+            return
+        if self._get_android_input_area() != self._android_input_area:
+            self._show_android_keyboard()
+            # only once, the target may be moving
+            Clock.unschedule(self._update_android_input_area)
+
+    def _hide_android_keyboard(self, dt):
+        self._win.hide_keyboard()
 
     def release_keyboard(self, *largs):
         super(WindowSDL, self).release_keyboard(*largs)
-        self._win.hide_keyboard()
         self._sdl_keyboard = None
+        Clock.unschedule(self._check_keyboard_shown)
+        if platform == 'android':
+            # Another widget may request the keyboard right after this. Hiding
+            # it in between would close it.
+            Clock.unschedule(self._hide_android_keyboard)
+            Clock.schedule_once(self._hide_android_keyboard, 0)
+        else:
+            self._win.hide_keyboard()
         return True
 
     def _check_keyboard_shown(self, dt):

@@ -698,6 +698,61 @@ def get_system_bar_insets():
 # ---------------------------------------------------------------------------
 
 
+def has_window_focus() -> bool:
+    """Whether the Activity's window has the input focus.
+
+    Android ignores requests to show the keyboard while it doesn't, such as
+    before the first frame of the app is drawn.
+    """
+    activity = _activity()
+    return activity is not None and bool(activity.hasWindowFocus())
+
+
+# android.text.InputType values for FocusBehavior.input_type. The same as in
+# show_keyboard() in _window_sdl3.pyx.
+_INPUT_TYPES = {
+    "null": 0,
+    "text": 1,
+    "number": 2,
+    "tel": 3,
+    "datetime": 4,
+    "url": 1 | 16,
+    "mail": 1 | 32,
+    "address": 1 | 112,
+}
+_TYPE_TEXT_FLAG_NO_SUGGESTIONS = 524288
+
+
+def show_keyboard(
+    input_type: str, suggestions: bool, x: int, y: int, width: int, height: int
+) -> None:
+    """Show the keyboard, or update it in place if it is already open.
+
+    SDL only does the former. Hiding the keyboard first is not reliable, as
+    SDL and Android do that asynchronously.
+    """
+    android_type = _INPUT_TYPES.get(input_type, 1)
+    if not suggestions and input_type in ("text", "url", "mail", "address"):
+        android_type |= _TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    SDLActivity = autoclass("org.libsdl.app.SDLActivity")
+    # this posts to the UI thread, so the function below runs after it
+    SDLActivity.showTextInput(android_type, x, y, width, height)
+
+    def restart_input():
+        # Start over with the new input type, and without text that is still
+        # being composed for the previous widget
+        activity = _activity()
+        view = activity.getCurrentFocus() if activity is not None else None
+        if view is not None:
+            manager = cast(
+                "android.view.inputmethod.InputMethodManager",
+                activity.getSystemService("input_method"),
+            )
+            manager.restartInput(view)
+
+    run_on_ui_thread(restart_input)
+
+
 def move_task_to_back() -> None:
     """Send the app's task to the background (Android "Home"-like behaviour).
 
