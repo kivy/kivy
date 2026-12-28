@@ -486,7 +486,16 @@ class Animation(EventDispatcher):
                     d[x] = _calculate(a[x], b[x], t)
             return d
         else:
-            return (a * (1. - t)) + (b * t)
+            value = (a * (1. - t)) + (b * t)
+            # Rounding can put the sum slightly past a or b, and a property
+            # that is bounded there refuses it. Only transitions such as
+            # out_back, where t is not between 0 and 1, go past a or b.
+            if isinstance(value, float) and (0 <= t <= 1 or a == b):
+                if value < a and value < b:
+                    value = float(min(a, b))
+                elif value > a and value > b:
+                    value = float(max(a, b))
+            return value
 
     #
     # Default handlers

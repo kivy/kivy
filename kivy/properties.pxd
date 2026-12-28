@@ -73,8 +73,8 @@ cdef class BooleanProperty(Property):
 cdef class BoundedNumericPropertyStorage(PropertyStorage):
     cdef long bnum_min
     cdef long bnum_max
-    cdef float bnum_f_min
-    cdef float bnum_f_max
+    cdef double bnum_f_min
+    cdef double bnum_f_max
     cdef int bnum_use_min
     cdef int bnum_use_max
 
@@ -84,8 +84,8 @@ cdef class BoundedNumericProperty(Property):
     cdef int use_max
     cdef long min
     cdef long max
-    cdef float f_min
-    cdef float f_max
+    cdef double f_min
+    cdef double f_max
 
 
 cdef class OptionPropertyStorage(PropertyStorage):
