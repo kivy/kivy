@@ -605,6 +605,7 @@ cdef extern from "SDL.h":
         bint include_high_density_modes, SDL_DisplayMode *closest)
     cdef bint SDL_SetWindowFullscreenMode(SDL_Window *window, const SDL_DisplayMode *mode)
     cdef const SDL_DisplayMode* SDL_GetWindowFullscreenMode(SDL_Window * window)
+    cdef bint SDL_SyncWindow(SDL_Window *window)
     cdef int SDL_GetWindowDisplayIndex(SDL_Window * window)
     cdef Uint32 SDL_GetWindowPixelFormat(SDL_Window * window)
     cdef SDL_Window * SDL_CreateWindowFrom(const void *data)

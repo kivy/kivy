@@ -1,10 +1,36 @@
 import os
 import subprocess
 import sys
+from unittest import mock
 
 import pytest
 
 from kivy.tests.common import requires_graphics
+
+
+@requires_graphics
+@pytest.mark.parametrize('resize_on_exit', [False, True])
+def test_fullscreen_exit_order(resize_on_exit):
+    from kivy.core.window.window_sdl3 import WindowBase, WindowSDL
+
+    window = mock.Mock(spec=WindowSDL, initialized=True, fullscreen=False,
+                       _fake_fullscreen=False)
+    window._win = mock.Mock(window_size=[1920, 1080])
+    window.system_size = (640, 420) if resize_on_exit else (1920, 1080)
+    with mock.patch.object(WindowBase, 'create_window'):
+        WindowSDL.create_window(window)
+
+    # On asynchronous backends SDL ignores a resize until the exit completes.
+    if resize_on_exit:
+        window._win.assert_has_calls([
+            mock.call.set_fullscreen_mode(False),
+            mock.call.wait_fullscreen_exit(),
+            mock.call.resize_window(640, 420),
+        ])
+    else:
+        window._win.set_fullscreen_mode.assert_called_once_with(False)
+        window._win.wait_fullscreen_exit.assert_not_called()
+        window._win.resize_window.assert_not_called()
 
 
 @pytest.mark.skipif(sys.platform != 'win32', reason='Windows fullscreen')

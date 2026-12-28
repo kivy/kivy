@@ -542,6 +542,12 @@ cdef class _WindowSDL3Storage:
 
         SDL_SetWindowFullscreen(self.win, mode)
 
+    def wait_fullscreen_exit(self):
+        # X11, Wayland and macOS can leave fullscreen asynchronously.
+        # A resize requested before the transition finishes can be lost.
+        if SDL_GetWindowFlags(self.win) & SDL_WINDOW_FULLSCREEN:
+            SDL_SyncWindow(self.win)
+
     def set_window_title(self, title):
         SDL_SetWindowTitle(self.win, <bytes>title.encode('utf-8'))
 

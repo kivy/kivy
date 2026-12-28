@@ -348,6 +348,8 @@ class WindowSDL(WindowBase):
             size_requested = [w, h] != self._win.window_size
             if self.fullscreen is not True:
                 self._win.set_fullscreen_mode(self.fullscreen)
+                if size_requested:
+                    self._win.wait_fullscreen_exit()
             if size_requested:
                 self._win.resize_window(w, h)
             self._win.set_border_state(self.borderless or self.custom_titlebar)
