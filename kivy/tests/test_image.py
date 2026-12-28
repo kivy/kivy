@@ -261,11 +261,11 @@ class TestImageIOFrames:
         return images
 
     @staticmethod
-    def _to_bytes(images, ext):
+    def _to_bytes(images, ext, **options):
         stream = io.BytesIO()
         images[0].save(
             stream, ext, save_all=True, append_images=images[1:],
-            lossless=True)
+            lossless=True, **options)
         return stream.getvalue()
 
     @staticmethod
@@ -289,6 +289,54 @@ class TestImageIOFrames:
         data = self._to_bytes(images, ext)
         self._assert_frames(load(data, ext), images)
 
+    def test_webp_drawing_modes(self, load):
+        """A square moves over a transparent image and over a green one, then
+        it gets a hole. Pillow stores this with frames that clear their area
+        afterwards, that are drawn over the previous image, and that replace
+        its pixels."""
+        PILImage = pytest.importorskip('PIL.Image')
+        images = []
+        for color in ((0, 0, 0, 0), (0, 255, 0, 255)):
+            for x in (0, 6, 12):
+                images.append(PILImage.new('RGBA', (16, 16), color))
+                images[-1].paste((255, 0, 0, 255), (x, x, x + 4, x + 4))
+        images.append(images[-1].copy())
+        images[-1].paste((0, 0, 0, 0), (12, 12, 14, 14))
+        data = self._to_bytes(images, 'webp')
+        self._assert_frames(load(data, 'webp'), images)
+
+    def test_webp_color_profile(self, load, images):
+        ImageCms = pytest.importorskip('PIL.ImageCms')
+        profile = ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB'))
+        # Swap red and green, so that it makes a difference.
+        first, last = b'rXYZ', b'gXYZ'
+        profile = last.join(
+            part.replace(last, first)
+            for part in profile.tobytes().split(first))
+        still, = load(
+            self._to_bytes(images[:1], 'webp', icc_profile=profile),
+            'webp')._data
+        assert still.data != images[0].convert('RGBA').tobytes()
+        frames = load(
+            self._to_bytes(images, 'webp', icc_profile=profile), 'webp')._data
+        assert len(frames) == 3
+        assert frames[0].data == still.data
+
+    def test_webp_unknown_chunk(self, load, images):
+        data = self._to_bytes(images, 'webp')
+        position = data.rindex(b'ANMF')
+        # There is one more byte after a chunk with an odd size.
+        chunk = b'TEST\x01\0\0\0a\0'
+        size = (len(data) + len(chunk) - 8).to_bytes(4, 'little')
+        data = data[:4] + size + data[8:position] + chunk + data[position:]
+        self._assert_frames(load(data, 'webp'), images)
+
+    def test_webp_frame_outside_of_the_image(self, load, images):
+        data = bytearray(self._to_bytes(images, 'webp'))
+        position = data.rindex(b'ANMF') + 8
+        data[position:position + 3] = b'\xff' * 3
+        self._assert_frames(load(bytes(data), 'webp'), images[:2])
+
     def test_pages_are_not_frames(self, load, images):
         data = self._to_bytes(images, 'tiff')
         self._assert_frames(load(data, 'tiff'), images[:1])
@@ -302,15 +350,14 @@ class TestImageIOFrames:
         assert frame.data == image.resize(frame.size).convert('RGBA').tobytes()
 
     @pytest.mark.parametrize('ext', ['gif', 'webp'])
-    def test_damaged_last_frame(self, load, images, ext):
-        """The frames before a damaged one are kept."""
-        data = self._to_bytes(images, ext)
-        if ext == 'gif':
-            data = data[:-4]
-        else:
-            # A webp file has to be complete, so overwrite the pixels instead.
-            data = data[:-8] + b'\xff' * 8
+    def test_incomplete_last_frame(self, load, images, ext):
+        """The frames before an incomplete one are kept."""
+        data = self._to_bytes(images, ext)[:-4]
         self._assert_frames(load(data, ext), images[:2])
+
+    def test_damaged_last_frame(self, load, images):
+        data = self._to_bytes(images, 'webp')[:-8] + b'\xff' * 8
+        self._assert_frames(load(data, 'webp'), images[:2])
 
     @pytest.mark.parametrize('ext', ['gif', 'webp'])
     def test_no_frame_left(self, load, images, ext):
