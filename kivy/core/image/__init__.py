@@ -305,12 +305,6 @@ from filetype import guess_extension
 
 __all__ = ('Image', 'ImageLoader', 'ImageData')
 
-# Regex for @image_provider:providername[optional_params](path) URI scheme.
-# Groups: (provider_name, params_string_or_None, path)
-_provider_uri_re = re.compile(
-    r'^@image_provider:(\w+)(?:\[([^\]]*)\])?\((.+)\)$'
-)
-
 
 def _parse_uri_params(params_str):
     """Parse a URI parameter string into a dict of typed values.
@@ -343,7 +337,7 @@ from kivy.logger import Logger
 from kivy.cache import Cache
 from kivy.clock import Clock
 from kivy.atlas import Atlas
-from kivy.resources import resource_find
+from kivy.resources import resource_find, _provider_uri_re
 from kivy.utils import platform, path_to_str
 from kivy.setupconfig import USE_SDL3
 import zipfile
