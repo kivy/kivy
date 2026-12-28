@@ -1169,7 +1169,9 @@ class ScreenManager(FloatLayout):
         old_current = self.current_screen
 
         def remove_old_screen(transition):
-            if old_current in self.children:
+            # don't look for it in self.children: a ShaderTransition takes the
+            # old screen out of there as soon as it starts
+            if old_current is not None:
                 self.remove_widget(old_current)
                 self.transition = old_transition
             transition.unbind(on_complete=remove_old_screen)
