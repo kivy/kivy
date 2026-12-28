@@ -35,6 +35,8 @@ kivy/graphics/cgl.h
 kivy/include/config.h
 kivy/include/config.pxi
 kivy/lib/gstplayer/_gstplayer.c
+kivy/lib/skia/_skia.cpp
+kivy/lib/skia/icudtl.dat
 kivy/core/camera/camera_avfoundation.c
 kivy/core/video/video_avfoundation.cpp
 kivy/core/video/video_mediafoundation.cpp
