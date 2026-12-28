@@ -16,11 +16,11 @@ Image loader implementation based on CoreGraphics OSX framework.
 
 __all__ = ('ImageLoaderImageIO', )
 
-from kivy.logger import Logger
 from kivy.core.image import ImageLoaderBase, ImageData, ImageLoader
 
 from libcpp cimport bool
 from libc.stdlib cimport free
+from libc.string cimport memcmp
 
 ctypedef unsigned long size_t
 ctypedef signed long CFIndex
@@ -68,9 +68,6 @@ cdef extern from "CoreFoundation/CFDictionary.h":
 cdef extern from "CoreFoundation/CoreFoundation.h" nogil:
     CFDataRef CFDataCreate(
                 CFAllocatorRef, const unsigned char *, CFIndex length)
-    CFDataRef CFDataCreateWithBytesNoCopy(
-                CFAllocatorRef, const unsigned char *, int length,
-                CFAllocatorRef)
     ctypedef void *CFMutableDataRef
     CFMutableDataRef CFDataCreateMutable(CFAllocatorRef, CFIndex capacity)
     CFIndex CFDataGetLength(CFDataRef)
@@ -101,6 +98,8 @@ cdef extern from "CoreGraphics/CGImage.h" nogil:
     CGColorRenderingIntent kCGRenderingIntentDefault
     CGDataProviderRef CGDataProviderCreateWithCFData(CFDataRef data)
     void CGDataProviderRelease(CGDataProviderRef provider)
+    CFDataRef CGDataProviderCopyData(CGDataProviderRef provider)
+    CGDataProviderRef CGImageGetDataProvider(CGImageRef image)
     CGImageRef CGImageCreate(
         size_t width, size_t height, size_t bitsPerComponent,
         size_t bitsPerPixel, size_t bytesPerRow, CGColorSpaceRef space,
@@ -127,8 +126,9 @@ cdef extern from "ImageIO/CGImageSource.h" nogil:
             CFURLRef, CFDictionaryRef)
     CGImageRef CGImageSourceCreateImageAtIndex(
             CGImageSourceRef, size_t, CFDictionaryRef)
-    CGImageRef CGImageSourceCreateWithData(
+    CGImageSourceRef CGImageSourceCreateWithData(
             CFDataRef data, CFDictionaryRef options)
+    size_t CGImageSourceGetCount(CGImageSourceRef)
 
 cdef extern from "ImageIO/CGImageDestination.h" nogil:
     ctypedef void *CGImageDestinationRef
@@ -159,56 +159,70 @@ cdef extern from "img_imageio_implem.mm":
         KivyImageIOProvider()
         KivyImageIOProviderSupportedExtensionList* supported_source_image_extensions
 
+    bool kivy_imageio_is_animation_format(CGImageSourceRef source) nogil
+
 
 def load_image_data(bytes _url, bytes _data=None):
-    cdef size_t width, height
+    # Return a list of (width, height, format, pixels), one for each frame.
+    cdef size_t width, height, index, count = 1
     cdef char *r_data = NULL
-    cdef size_t datalen = 0
-    cdef char *c_url = NULL
-    cdef char *c_data = NULL
-    if _url:
-        c_url = _url
-        datalen = len(_url)
-    if _data:
-        c_data = _data
-        datalen = len(_data)
-    c_load_image_data(c_url, c_data, datalen, &width, &height, &r_data)
-    if r_data == NULL:
+    cdef CGImageSourceRef source = c_create_image_source(_url, _data)
+    if source == NULL:
         raise ValueError("No image to load at {}".format(_url))
-    py_data = r_data[:width * height * 4]
-    free(r_data)
-    return (width, height, 'rgba', py_data)
+
+    frames = []
+    # Other formats also have files with many images, but those are pages
+    # (tiff) or sizes (ico).
+    if kivy_imageio_is_animation_format(source):
+        count = CGImageSourceGetCount(source)
+    try:
+        for index in range(count):
+            with nogil:
+                c_load_image_data(source, index, &width, &height, &r_data)
+            if r_data == NULL:
+                # Keep the frames before a damaged one.
+                break
+            frames.append((width, height, 'rgba', r_data[:width * height * 4]))
+            free(r_data)
+    finally:
+        CFRelease(source)
+    if not frames:
+        raise ValueError("No image to load at {}".format(_url))
+    return frames
 
 
-cdef void c_load_image_data(char *_url, char *_data, size_t datalen, size_t *width, size_t
-        *height, char **r_data) nogil:
-    # load an image from the _url with CoreGraphics, and output an RGBA string.
-    cdef CFURLRef url = NULL
-    cdef CGImageSourceRef myImageSourceRef
-    cdef CFDataRef dataref = NULL
+cdef CGImageSourceRef c_create_image_source(bytes _url, bytes _data):
+    cdef CFTypeRef origin
+    cdef CGImageSourceRef source = NULL
 
+    if _data is not None:
+        # The copy belongs to CoreFoundation, which frees it when it's done.
+        origin = CFDataCreate(NULL, _data, len(_data))
+        if origin != NULL:
+            source = CGImageSourceCreateWithData(<CFDataRef>origin, NULL)
+    else:
+        origin = CFURLCreateFromFileSystemRepresentation(
+            NULL, _url, len(_url), False)
+        if origin != NULL:
+            source = CGImageSourceCreateWithURL(<CFURLRef>origin, NULL)
+    if origin != NULL:
+        CFRelease(origin)
+    return source
+
+
+cdef void c_load_image_data(
+        CGImageSourceRef myImageSourceRef, size_t index, size_t *width,
+        size_t *height, char **r_data) noexcept nogil:
+    # load an image of the source with CoreGraphics, and output an RGBA string.
     width[0] = height[0] = 0
     r_data[0] = NULL
 
-    if _data != NULL:
-        dataref = CFDataCreateWithBytesNoCopy(
-            NULL, <const unsigned char*>_data, datalen, NULL)
-        myImageSourceRef = CGImageSourceCreateWithData(dataref, NULL)
-        if not myImageSourceRef:
-            CFRelease(dataref)
-            return
-    else:
-        url = CFURLCreateFromFileSystemRepresentation(NULL, <unsigned char *>_url, datalen, 0)
-        myImageSourceRef = CGImageSourceCreateWithURL(url, NULL)
-        if not myImageSourceRef:
-            CFRelease(url)
-            return
-    cdef CGImageRef myImageRef = CGImageSourceCreateImageAtIndex(myImageSourceRef, 0, NULL)
+    cdef CGImageRef myImageRef = CGImageSourceCreateImageAtIndex(
+        myImageSourceRef, index, NULL)
+    if myImageRef == NULL:
+        return
     width[0] = CGImageGetWidth(myImageRef)
     height[0] = CGImageGetHeight(myImageRef)
-    if myImageRef == NULL:
-        CFRelease(myImageSourceRef)
-        return
     cdef CGRect rect = CGRectMake(0, 0, width[0], height[0])
     cdef CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB()
     cdef vImage_Buffer src
@@ -217,7 +231,6 @@ cdef void c_load_image_data(char *_url, char *_data, size_t datalen, size_t *wid
     dest.width = src.width = width[0]
     dest.rowBytes = src.rowBytes = width[0] * 4
     src.data = calloc(width[0] * 4, height[0])
-    dest.data = r_data[0] = <char *>calloc(width[0] * 4, height[0])
 
     # endianness:  kCGBitmapByteOrder32Little = (2 << 12)
     # (2 << 12) | kCGImageAlphaPremultipliedLast)
@@ -230,15 +243,32 @@ cdef void c_load_image_data(char *_url, char *_data, size_t datalen, size_t *wid
 
     # convert to RGBA using Accelerate framework
     cdef unsigned char *pmap = [2, 1, 0, 3]
-    vImagePermuteChannels_ARGB8888(&src, &dest, pmap, 0)
+    if c_is_drawn(myImageRef, <char *>src.data, width[0] * height[0] * 4):
+        dest.data = r_data[0] = <char *>calloc(width[0] * 4, height[0])
+        vImagePermuteChannels_ARGB8888(&src, &dest, pmap, 0)
 
     # release everything
-    CGImageRelease(<CGImageRef>myImageSourceRef)
     CFRelease(myImageRef)
     CGContextRelease(myBitmapContext)
     CGColorSpaceRelease(space)
     free(src.data)
     #free(dest.data)  # this part is freed by the caller.
+
+
+cdef bool c_is_drawn(
+        CGImageRef image, const char *pixels, size_t length) noexcept nogil:
+    # ImageIO also returns an image for a damaged frame, but doesn't draw
+    # anything then. A transparent frame looks the same, but its data exists.
+    if pixels == NULL:
+        return False
+    if pixels[0] != 0 or memcmp(pixels, pixels + 1, length - 1) != 0:
+        return True
+    cdef CFDataRef data = CGDataProviderCopyData(CGImageGetDataProvider(image))
+    if data == NULL:
+        return False
+    CFRelease(data)
+    return True
+
 
 def save_image_rgba(filename, width, height, data, flipped):
     # compatibility, could be removed i guess
@@ -358,14 +388,10 @@ class ImageLoaderImageIO(ImageLoaderBase):
         # FIXME: if the filename is unicode, the loader is failing.
         if self._inline:
             data = filename.read()
-            ret = load_image_data(None, data)
+            frames = load_image_data(None, data)
         else:
-            ret = load_image_data(filename.encode('utf-8'))
-        if ret is None:
-            Logger.warning('Image: Unable to load image <%s>' % filename)
-            raise Exception('Unable to load image')
-        w, h, imgtype, data = ret
-        return [ImageData(w, h, imgtype, data, source=filename)]
+            frames = load_image_data(filename.encode('utf-8'))
+        return [ImageData(*frame, source=filename) for frame in frames]
 
     @staticmethod
     def can_save(fmt, is_bytesio_like):

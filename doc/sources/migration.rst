@@ -1318,19 +1318,22 @@ can remove it.
 Image
 =====
 
-*Playing animated webp files*
+*Playing animated gif and webp files*
 
 **Behavior Changes**
 
 - Kivy 2.x.x couldn't play an animated ``webp`` file with its default
-  providers. In Kivy 3.x.x the ``pil`` provider plays it, if Pillow is
-  installed.
-- The ``sdl3`` and ``imageio`` (macOS and iOS) providers come first, but only
-  load the first frame. Kivy logs a warning when that happens.
+  providers. In Kivy 3.x.x the ``imageio`` provider (macOS and iOS) plays it,
+  and so does the ``pil`` provider, if Pillow is installed.
+- On platforms without ``imageio``, the ``sdl3`` provider comes before ``pil``,
+  but only loads the first frame. Kivy logs a warning when that happens.
+- The ``imageio`` provider plays animated ``gif`` files as well, so they no
+  longer need Pillow on macOS and iOS.
 
 **Migration Impact**
 
-To play the animation, request the ``pil`` provider for the image:
+To play an animated ``webp`` file on every platform, request the ``pil``
+provider for the image:
 
 .. code-block:: kv
 

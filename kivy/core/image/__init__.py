@@ -281,9 +281,10 @@ the zip, a ``ValueError`` will be raised immediately.
 Animated webp files
 ~~~~~~~~~~~~~~~~~~~
 
-The ``sdl3`` and ``imageio`` providers only load the first frame of an animated
-``webp`` file, and both come before ``pil`` in the default order. To play the
-animation, install Pillow and request its provider::
+On macOS and iOS, animated ``webp`` files play with the default ``imageio``
+provider. On other platforms, the ``sdl3`` provider comes before ``pil`` in the
+default order, but only loads the first frame. To play the animation there,
+install Pillow and request its provider::
 
     from kivy.core.image import Image as CoreImage
     anim = CoreImage('anim.webp', image_provider='pil')
@@ -957,9 +958,9 @@ class ImageLoader(object):
             result._cache_key_suffix = _build_cache_key_suffix(
                 image_provider, kwargs.get('render_size')
             )
-            # SDL3 and ImageIO only load the first frame of an animated webp.
+            # SDL3 only loads the first frame of an animated webp.
             if (ext == 'webp' and len(result._data) == 1 and
-                    result._provider_name != 'pil' and
+                    result._provider_name not in ('imageio', 'pil') and
                     _is_animated_webp(filename, rawdata, start)):
                 Logger.warning(
                     f'Image: {result._provider_name} only loads the first '

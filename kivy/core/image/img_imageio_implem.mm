@@ -82,3 +82,14 @@ void KivyImageIOProvider::load_supported_source_extensions()
         }
     }
 }
+
+/*
+* Formats of animated images
+*/
+
+bool kivy_imageio_is_animation_format(CGImageSourceRef source)
+{
+    CFStringRef type = CGImageSourceGetType(source);
+    return type != NULL && (CFEqual(type, CFSTR("com.compuserve.gif")) ||
+                            CFEqual(type, CFSTR("org.webmproject.webp")));
+}
