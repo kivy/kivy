@@ -12,7 +12,7 @@ from unittest import mock
 import pytest
 
 from kivy.base import EventLoop
-from kivy.clock import Clock
+from kivy.clock import ClockBase
 from kivy.tests.common import requires_graphics
 
 
@@ -44,9 +44,10 @@ class FakeSDLWindow:
 
 
 class Android:
-    def __init__(self, window, sdl):
+    def __init__(self, window):
         self.window = window
-        self.sdl = sdl
+        self.sdl = FakeSDLWindow()
+        self.clock = ClockBase()
         self.has_focus = True
         self.shown = []  # the arguments of each show_keyboard()
 
@@ -63,12 +64,12 @@ class Android:
 
     def tick(self, count=3):
         for _ in range(count):
-            Clock.tick()
+            self.clock.tick()
 
     def wait_until_shown(self, times=1):
         end = monotonic() + 10
         while len(self.shown) < times and monotonic() < end:
-            Clock.tick()
+            self.clock.tick()
 
 
 @pytest.fixture
@@ -78,9 +79,7 @@ def android():
     if not isinstance(Window, window_sdl3.WindowSDL):
         pytest.skip('needs the SDL3 window provider')
 
-    # an earlier test may have left a keyboard requested
-    Window.release_keyboard()
-    android = Android(Window, FakeSDLWindow())
+    android = Android(Window)
     platform = types.ModuleType('kivy.mobile._platform.android')
     platform.has_window_focus = lambda: android.has_focus
     platform.show_keyboard = android.show_keyboard
@@ -90,15 +89,19 @@ def android():
         'kivy.mobile._platform.android': platform,
     }
     mode = Window.softinput_mode
-    # Window is shared by all tests, so only swap its SDL window here
+    # Window and Clock are shared by all tests. Earlier tests may have left
+    # their own SDL window in it, a requested keyboard, or scheduled events.
     with mock.patch.dict(sys.modules, modules), \
             mock.patch.object(window_sdl3, 'platform', 'android'), \
+            mock.patch.object(window_sdl3, 'Clock', android.clock), \
             mock.patch.object(Window, '_win', android.sdl), \
             mock.patch.object(Window, 'allow_vkeyboard', False), \
             mock.patch.object(EventLoop, 'quit', False):
-        yield android
         Window.release_keyboard()
         android.tick()
+        android.sdl.hidden = 0
+        yield android
+        Window.release_keyboard()
     Window.softinput_mode = mode
 
 
