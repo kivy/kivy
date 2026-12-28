@@ -62,11 +62,22 @@ when you create it, or in a kv rule::
 
     SampleApp().run()
 
-The widget takes the keyboard as soon as it is created, unless its
-:attr:`~FocusBehavior.keyboard_mode` is 'managed'. If several widgets that share
-a keyboard are created in this way, the last one has the focus.
+The widget takes the keyboard as soon as it is created, even if it is not
+visible yet, unless its :attr:`~FocusBehavior.keyboard_mode` is 'managed'. If
+several widgets that share a keyboard are created in this way, the last one has
+the focus.
 
-If you are using a :class:`~kivy.uix.popup`, you can use the 'on_open' event.
+If the widget is disabled or its :attr:`~FocusBehavior.is_focusable` is False,
+*focus* is set back to False. On mobile, :attr:`~FocusBehavior.is_focusable`
+is False by default, except for the :class:`~kivy.uix.textinput.TextInput`.
+
+If you create a widget before it is shown, for example in a
+:class:`~kivy.uix.popup.Popup` that you open later, set its *focus* when it is
+shown instead. For a popup, you can use the 'on_open' event.
+
+If you create the widget when a button is clicked, use the 'on_release' event
+of the button. With 'on_press', the widget loses the focus again when the touch
+ends.
 
 For an overview of behaviors, please refer to the :mod:`~kivy.uix.behaviors`
 documentation.
@@ -81,6 +92,9 @@ handlers of the widget losing it run before the change is complete. Do not set
 the :attr:`~FocusBehavior.focus` of a widget from such a handler, as two
 widgets would then be taking the same keyboard at once, which raises an
 exception.
+
+This also applies to creating a widget with *focus* set to True in such a
+handler, as the widget takes the keyboard as soon as it is created.
 
 To move to another widget when enter is pressed, use the `on_text_validate`
 event of the :class:`~kivy.uix.textinput.TextInput`, and keep `on_focus` for
@@ -259,8 +273,9 @@ class FocusBehavior(object):
     have its focus, so focusing one will automatically unfocus the other
     instance holding its focus.
 
-    Do not set the focus of a widget from an `on_focus` handler of a widget
-    that is losing it, see :ref:`focus-moving`.
+    Do not set the focus of a widget, or create a widget with the focus, from
+    an `on_focus` handler of a widget that is losing it, see
+    :ref:`focus-moving`.
 
     When using a software keyboard, please refer to the
     :attr:`~kivy.core.window.WindowBase.softinput_mode` property to determine
@@ -268,6 +283,11 @@ class FocusBehavior(object):
 
     :attr:`focus` is a :class:`~kivy.properties.BooleanProperty` and defaults
     to False.
+
+    .. versionchanged:: 3.0.0
+        The widget also takes the keyboard if *focus* is set to True by a
+        keyword argument, or by the kv rule of its class when it is created in
+        Python.
     '''
 
     focused = focus

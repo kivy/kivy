@@ -286,6 +286,26 @@ that created ``.tex`` files have been removed. Neither has worked on Python 3.
 Use a format that Kivy can load, such as PNG, instead. The ETC1 and PVRTC
 formats in :class:`~kivy.graphics.texture.Texture` are unchanged.
 
+
+*Widgets created with* ``focus=True`` *take the keyboard*
+
+In Kivy 2.x.x, setting `focus` to `True` had no real effect if it was done by a
+keyword argument, as in ``TextInput(focus=True)``, or by the kv rule of a class
+that you create in Python. The widget did not get the keyboard, and clicking on
+it did not help.
+
+In Kivy 3.x.x, the widget takes the keyboard as soon as it is created, even if
+it is not visible yet.
+
+**Migration Impact**
+
+- If you create several such widgets, for example one on each screen, the last
+  one has the focus. On mobile, this can also open the on-screen keyboard when
+  the app starts. Remove `focus` from the widgets that should not have it at
+  the start, and set it when they are shown.
+- Do not create such a widget from an `on_focus` handler of a widget that is
+  losing the focus, as this raises an exception. See :ref:`focus-moving`.
+
 ==============
 ButtonBehavior
 ==============
