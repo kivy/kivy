@@ -100,6 +100,7 @@ SDLK_F12 = 1073741893
 SDLK_F13 = 1073741894
 SDLK_F14 = 1073741895
 SDLK_F15 = 1073741896
+SDLK_AC_BACK = 1073742106
 
 
 class SDL3MotionEvent(MotionEvent):
@@ -209,13 +210,14 @@ class WindowSDL(WindowBase):
             self.key_map[127] = 8
         elif platform == 'android':
             # map android back button to escape
-            self.key_map[1073742094] = 27
+            self.key_map[SDLK_AC_BACK] = 27
 
         self.bind(minimum_width=self._set_minimum_size,
                   minimum_height=self._set_minimum_size)
 
         self.bind(allow_screensaver=self._set_allow_screensaver)
         self.bind(always_on_top=self._set_always_on_top)
+        self.bind(custom_titlebar=self._update_titlebar_drag_area)
 
     def get_window_info(self):
         return self._win.get_window_info()
@@ -322,7 +324,8 @@ class WindowSDL(WindowBase):
             state = (Config.get('graphics', 'window_state')
                      if self._is_desktop else None)
             self.system_size = self._win.setup_window(
-                pos[0], pos[1], w, h, self.borderless,
+                pos[0], pos[1], w, h,
+                self.borderless or self.custom_titlebar,
                 self.fullscreen, resizable, state,
                 self.get_gl_backend_name())
 
@@ -905,9 +908,16 @@ class WindowSDL(WindowBase):
         if not self.custom_titlebar:
             Logger.warning("Window: Window.custom_titlebar not set to True… "
                            "can't set custom titlebar")
-            return
+            return False
         self.titlebar_widget = titlebar_widget
-        return self._win.set_custom_titlebar(self.titlebar_widget) == 0
+        return bool(self._win.set_custom_titlebar(self.titlebar_widget))
+
+    def _update_titlebar_drag_area(self, *args):
+        # The widget is kept, so that turning custom_titlebar back on makes
+        # it draggable again.
+        if self.titlebar_widget is not None:
+            self._win.set_custom_titlebar(
+                self.titlebar_widget if self.custom_titlebar else None)
 
     def get_system_theme(self):
         return self._win.get_system_theme()

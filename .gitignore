@@ -95,3 +95,7 @@ kivy/core/system_tray/_system_tray_sdl3.c
 kivy/core/image/_img_sdl3.cpp
 wheelhouse/
 /.vscode
+kivy/binary_deps/angle/
+kivy/binary_deps/licenses/
+# Generate-windows-wheels (.ci/windows_ci.ps1): wheels before delvewheel
+dist-raw/

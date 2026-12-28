@@ -18,6 +18,7 @@ from collections import OrderedDict
 from os import walk, environ, makedirs
 from os.path import join, dirname, exists, basename, isdir, relpath
 import os
+import shutil
 from copy import deepcopy
 from kivy.utils import pi_version
 import sys
@@ -81,21 +82,6 @@ def pkgconfig(*packages, **kw):
             continue
         kw.setdefault(flag, []).append(token[2:].decode('utf-8'))
     return kw
-
-
-def get_isolated_env_paths():
-    try:
-        # sdl3_dev is installed before setup.py is run, when installing from
-        # source due to pyproject.toml. However, it is installed to a
-        # pip isolated env, which we need to add to compiler
-        import kivy_deps.sdl3_dev as sdl3_dev
-    except ImportError:
-        return [], []
-
-    root = os.path.abspath(join(sdl3_dev.__path__[0], '../../../..'))
-    includes = [join(root, 'Include')] if isdir(join(root, 'Include')) else []
-    libs = [join(root, 'libs')] if isdir(join(root, 'libs')) else []
-    return includes, libs
 
 
 def check_c_source_compiles(code, include_dirs=None):
@@ -172,6 +158,19 @@ if environ.get('KIVY_CROSS_PLATFORM'):
 # If the user has specified a KIVY_DEPS_ROOT, use that as the root for
 # (ATM only SDL) dependencies. Otherwise, use the default locations.
 KIVY_DEPS_ROOT = os.environ.get('KIVY_DEPS_ROOT', None)
+
+# Windows builds take SDL3, ANGLE and ThorVG from KIVY_DEPS_ROOT, as the
+# wheels on PyPI do. KivyBuildExt stops with this message before compiling
+# anything without it (an sdist doesn't need it).
+WINDOWS_NO_DEPS_MSG = (
+    'Building Kivy on Windows needs its native dependencies (SDL3, '
+    'ANGLE, ThorVG) in a folder named by KIVY_DEPS_ROOT.' + os.linesep +
+    'Build them with tools/build_windows_dependencies.sh from Kivy\'s git '
+    'repository (in Git Bash, in an MSVC developer environment), then set '
+    'KIVY_DEPS_ROOT to the kivy-dependencies folder it creates.' +
+    os.linesep +
+    'Kivy wheels on PyPI already include them: "pip install kivy" '
+    'uses a wheel when one exists for your Python.')
 
 # if KIVY_DEPS_ROOT is None and platform is linux or darwin show a warning
 # message, because using a system provided SDL3 is not recommended.
@@ -412,6 +411,15 @@ class KivyBuildExt(build_ext, object):
         config_py += 'DEBUG = {0}\n'.format(debug)
         config_pxi += 'DEF PLATFORM = "{0}"\n'.format(platform)
         config_py += 'PLATFORM = "{0}"\n'.format(platform)
+        # Windows: where the extensions' DLLs (SDL3 and friends) are, for a
+        # build that isn't repaired into a wheel with them (in place,
+        # editable, or pip installing the sdist). kivy/__init__.py adds it
+        # to the DLL search path, like the rpath on Linux and macOS.
+        windows_deps_bin = ''
+        if platform == 'win32' and KIVY_DEPS_ROOT:
+            windows_deps_bin = os.path.abspath(
+                join(KIVY_DEPS_ROOT, 'dist', 'bin'))
+        config_py += 'WINDOWS_DEPS_BIN = {0!r}\n'.format(windows_deps_bin)
         for fn, content in (
                 (config_h_fn, config_h), (config_pxi_fn, config_pxi),
                 (config_py_fn, config_py)):
@@ -429,6 +437,48 @@ class KivyBuildExt(build_ext, object):
                 e.extra_link_args += ['-lm']
 
         super().build_extensions()
+
+    def run(self):
+        # Here, not in finalize_options: egg_info (and so an sdist)
+        # finalizes build_ext too, without compiling anything.
+        if (platform == 'win32' and not KIVY_DEPS_ROOT
+                and not environ.get('READTHEDOCS')):
+            raise SystemExit(WINDOWS_NO_DEPS_MSG)
+        super().run()
+        self.copy_windows_binary_deps()
+
+    def copy_windows_binary_deps(self):
+        # Windows: ANGLE and the native dependencies' licenses ship in the
+        # wheel in a fixed folder, kivy/binary_deps (kivy.kivy_binary_deps_dir).
+        # Nothing links against ANGLE: the sdl3 window loads it by absolute
+        # path for angle_sdl3. The DLLs that the extensions do link against
+        # (SDL3 and friends) are added by delvewheel when the wheel is
+        # repaired. Both are copied here, not listed as package data, so an
+        # sdist never carries them.
+        if platform != 'win32' or not KIVY_DEPS_ROOT:
+            return
+        if self.inplace or getattr(self, 'editable_mode', False):
+            root = src_path
+        else:
+            root = self.build_lib
+        dst_root = join(root, 'kivy', 'binary_deps')
+
+        angle_src = join(KIVY_DEPS_ROOT, 'dist', 'angle')
+        if isdir(angle_src):
+            angle_dst = join(dst_root, 'angle')
+            if not isdir(angle_dst):
+                makedirs(angle_dst)
+            for name in ('libEGL.dll', 'libGLESv2.dll', 'LICENSE'):
+                if exists(join(angle_src, name)):
+                    shutil.copy(join(angle_src, name), join(angle_dst, name))
+            print('Copied ANGLE from {} to {}'.format(angle_src, angle_dst))
+
+        licenses_src = join(KIVY_DEPS_ROOT, 'dist', 'licenses')
+        if isdir(licenses_src):
+            licenses_dst = join(dst_root, 'licenses')
+            shutil.copytree(licenses_src, licenses_dst, dirs_exist_ok=True)
+            print('Copied licenses from {} to {}'.format(
+                licenses_src, licenses_dst))
 
     def update_if_changed(self, fn, content):
         need_update = True
@@ -730,12 +780,10 @@ def merge(d1, *args):
 
 
 def determine_base_flags():
-    includes, libs = get_isolated_env_paths()
-
     flags = {
         'libraries': [],
-        'include_dirs': [join(src_path, 'kivy', 'include')] + includes,
-        'library_dirs': [] + libs,
+        'include_dirs': [join(src_path, 'kivy', 'include')],
+        'library_dirs': [],
         'extra_link_args': [],
         'extra_compile_args': []}
     if platform.startswith('freebsd'):
@@ -874,9 +922,9 @@ def determine_thorvg_flags():
       rewrite paths to ``@loader_path/../.dylibs/`` in the repaired
       wheel.
     * **Windows** - static: ``thorvg.lib`` normalised by
-      ``tools/build_thorvg.sh``. Kivy's Windows wheel pipeline does not
-      run a wheel-repair step, so dynamic linking would force a separate
-      ``kivy_deps.thorvg`` package - out of scope for this PR.
+      ``tools/build_thorvg.sh`` (run by
+      ``tools/build_windows_dependencies.sh``), linked into the extension,
+      so delvewheel has one DLL fewer to carry.
     * **Android** - static: ``libthorvg.a`` produced by
       ``tools/build_thorvg.sh`` (``THORVG_ANDROID=<abi>``) directly - not
       a python-for-android recipe. Same no-wheel-repair-step rationale as
@@ -1188,8 +1236,6 @@ def determine_sdl3():
 
     kivy_sdl3_path = environ.get('KIVY_SDL3_PATH', default_sdl3_path)
 
-    includes, _ = get_isolated_env_paths()
-
     # no pkgconfig info, or we want to use a specific sdl3 path, so perform
     # manual configuration
     flags['libraries'] = ['SDL3', 'SDL3_ttf', 'SDL3_image', 'SDL3_mixer']
@@ -1199,7 +1245,7 @@ def determine_sdl3():
     if not sdl3_paths:
         # Try to find sdl3 in default locations if we don't have a custom path
         sdl3_paths = []
-        for include in includes + [
+        for include in [
             join(sys.prefix, 'include'),
             '/usr/local/include',
             '/usr/include',
@@ -1216,10 +1262,11 @@ def determine_sdl3():
         sdl3_paths if sdl3_paths else
         ['/usr/local/lib/'])
 
-    if kivy_sdl3_path:
+    if kivy_sdl3_path and platform != 'win32':
         # If we have a custom path, we need to add the rpath to the linker
         # so that the libraries can be found and loaded without having to
-        # set LD_LIBRARY_PATH every time.
+        # set LD_LIBRARY_PATH every time. Windows loads the DLLs via
+        # PATH / add_dll_directory / delvewheel instead.
         flags["extra_link_args"] = [
             f"-Wl,-rpath,{l_path}"
             for l_path in sdl3_paths

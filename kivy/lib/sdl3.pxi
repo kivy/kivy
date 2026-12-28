@@ -492,6 +492,7 @@ cdef extern from "SDL.h":
     cdef char *SDL_HINT_VIDEO_WIN_D3DCOMPILER
     cdef char *SDL_HINT_VIDEO_FORCE_EGL
     cdef char *SDL_HINT_OPENGL_ES_DRIVER
+    cdef char *SDL_HINT_EGL_LIBRARY
     cdef char *SDL_HINT_ANDROID_TRAP_BACK_BUTTON
     cdef char *SDL_HINT_WINDOWS_DPI_AWARENESS
 
@@ -552,9 +553,12 @@ cdef extern from "SDL.h":
     cdef Uint8 SDL_SetEventEnabled(Uint32 type, bint enabled)
     cdef int SDL_PollEvent(SDL_Event * event) nogil
     cdef void SDL_SetEventFilter(SDL_EventFilter filter, void* userdata)
+    cdef SDL_IOStream * SDL_IOFromFile(const char *file, const char *mode)
     cdef SDL_IOStream * SDL_IOFromMem(void *mem, int size)
+    cdef void SDL_INIT_INTERFACE(SDL_IOStreamInterface *iface)
     cdef SDL_IOStream * SDL_OpenIO(const SDL_IOStreamInterface *iface, void *userdata)
-    cdef void SDL_CloseIO(SDL_IOStream *area)
+    cdef size_t SDL_WriteIO(SDL_IOStream *context, const void *ptr, size_t size)
+    cdef bint SDL_CloseIO(SDL_IOStream *context)
     cdef int SDL_GetRendererInfo(SDL_Renderer *renderer, SDL_RendererInfo *info)
     cdef int SDL_RenderSetViewport(SDL_Renderer * renderer, SDL_Rect * rect)
     cdef int SDL_GetCurrentDisplayMode(int displayIndex, SDL_DisplayMode * mode)

@@ -103,8 +103,12 @@ class Cache(object):
 
         limit = cat['limit']
 
-        if limit is not None and len(Cache._objects[category]) >= limit:
-            Cache._purge_oldest(category)
+        if limit is not None:
+            objects = Cache._objects[category]
+            # replacing an existing key does not grow the category
+            new_size = len(objects) + (key not in objects)
+            if new_size > limit:
+                Cache._purge_oldest(category)
 
         Cache._objects[category][key] = {
             'object': obj,
