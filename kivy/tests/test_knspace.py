@@ -245,3 +245,23 @@ BoxLayout:
         self.assertEqual(w.ids.second.ids.child.text, 'Hello')
         self.assertEqual(w.ids.first.knspace.child_label.text, 'Goodbye3')
         self.assertEqual(w.ids.second.knspace.child_label.text, 'Hello')
+
+    def test_clear_callbacks_when_none(self):
+        from kivy.event import EventDispatcher
+        from kivy.properties import ObjectProperty
+        from kivy.uix.behaviors.knspace import KNSpaceBehavior, knspace
+
+        class DummyWidget(KNSpaceBehavior, EventDispatcher):
+            parent = ObjectProperty(None, allownone=True)
+
+        w = DummyWidget()
+        self.assertIs(w.knspace, knspace)
+        w._KNSpaceBehavior__callbacks = None
+
+        w._KNSpaceBehavior__knspace_clear_callbacks()
+
+        self.assertEqual(
+            {name for _, name, _ in w._KNSpaceBehavior__callbacks},
+            {'knspace_key', 'parent'},
+        )
+        self.assertIs(w.knspace, knspace)
