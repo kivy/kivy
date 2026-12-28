@@ -258,16 +258,16 @@ def test_asyncimage_remove_from_cache_passes_image_provider(monkeypatch):
 
     plain = uix_image.AsyncImage.__new__(uix_image.AsyncImage)
     plain._found_source = 'img/a.webp'
-    plain.image_provider = None
+    plain._found_provider = None
     plain.remove_from_cache()
 
     scoped = uix_image.AsyncImage.__new__(uix_image.AsyncImage)
     scoped._found_source = 'img/a.webp'
-    scoped.image_provider = 'pil'
+    scoped._found_provider = 'pil'
     scoped.remove_from_cache()
 
     assert calls == [
-        ('img/a.webp', {}),
+        ('img/a.webp', {'image_provider': None}),
         ('img/a.webp', {'image_provider': 'pil'}),
     ]
 
