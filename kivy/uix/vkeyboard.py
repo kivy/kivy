@@ -291,7 +291,7 @@ class VKeyboard(Scatter):
     '''
 
     key_disabled_background_normal = StringProperty(
-        'atlas://data/images/defaulttheme/vkeyboard_key_normal')
+        'atlas://data/images/defaulttheme/vkeyboard_disabled_key_normal')
     '''Filename of the key background image for use when no touches are active
     on the widget and vkeyboard is disabled.
 
@@ -406,7 +406,7 @@ class VKeyboard(Scatter):
             self.active_keys_layer = Canvas()
 
     def on_disabled(self, instance, value):
-        self.refresh_keys()
+        self.refresh()
 
     def _update_layout_mode(self, *l):
         # update mode according to capslock and shift key

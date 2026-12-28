@@ -27,3 +27,22 @@ class VKeyboardAttributesTestCase(unittest.TestCase):
             and n.attr.startswith('key_background')
         }
         self.assertEqual(used - declared, set())
+
+
+class VKeyboardDisabledTestCase(unittest.TestCase):
+    def setUp(self):
+        from kivy.uix.vkeyboard import VKeyboard
+        self.vkeyboard = VKeyboard()
+        self.vkeyboard.refresh(True)
+
+    def test_toggling_disabled_keeps_one_label_per_key(self):
+        count = len(self.vkeyboard.children)
+        self.assertGreater(count, 0)
+        for disabled in (True, False, True, False):
+            self.vkeyboard.disabled = disabled
+            self.assertEqual(len(self.vkeyboard.children), count)
+
+    def test_disabled_keys_use_disabled_image_by_default(self):
+        self.assertEqual(
+            self.vkeyboard.key_disabled_background_normal,
+            'atlas://data/images/defaulttheme/vkeyboard_disabled_key_normal')
