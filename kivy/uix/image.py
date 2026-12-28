@@ -597,5 +597,10 @@ class AsyncImage(Image):
 
     def remove_from_cache(self):
         if self._found_source:
-            Loader.remove_from_cache(self._found_source)
+            if self.image_provider:
+                Loader.remove_from_cache(
+                    self._found_source, image_provider=self.image_provider
+                )
+            else:
+                Loader.remove_from_cache(self._found_source)
         super().remove_from_cache()
