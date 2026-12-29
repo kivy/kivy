@@ -33,6 +33,30 @@ def test_fullscreen_exit_order(resize_on_exit):
         window._win.resize_window.assert_not_called()
 
 
+@requires_graphics
+def test_fullscreen_exit_timeout():
+    from kivy.core.window.window_sdl3 import WindowBase, WindowSDL
+
+    window = mock.Mock(spec=WindowSDL, initialized=True, fullscreen=False,
+                       _fake_fullscreen=False, _pause_loop=False)
+    window._win = mock.Mock(window_size=[1920, 1080])
+    window._win.wait_fullscreen_exit.return_value = False
+    window.system_size = (640, 420)
+    with mock.patch.object(WindowBase, 'create_window'):
+        WindowSDL.create_window(window)
+
+    # The exit has not finished: keep the size, and follow the real one.
+    window._win.resize_window.assert_not_called()
+    assert window._size == [1920, 1080]
+
+    # It is applied once, when SDL reports that the exit is complete.
+    window._win.wait_fullscreen_exit.return_value = True
+    for _ in range(2):
+        window._win.poll.side_effect = [('windowleavefullscreen',), False]
+        WindowSDL.mainloop(window)
+    window._win.resize_window.assert_called_once_with(640, 420)
+
+
 @pytest.mark.skipif(sys.platform != 'win32', reason='Windows fullscreen')
 @pytest.mark.parametrize('resize_on_exit', [False, True])
 @requires_graphics
