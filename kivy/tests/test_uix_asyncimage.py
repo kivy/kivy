@@ -127,6 +127,38 @@ class AsyncImageTestCase(GraphicUnitTest):
         remove(source)
         rmtree(temp_dir)
 
+    def test_reload_with_changed_image_provider(self):
+        from kivy.core.image import ImageLoader
+        from kivy.resources import resource_find
+        from kivy.uix.image import AsyncImage
+
+        if 'pil' not in ImageLoader.loaders_by_name:
+            self.skipTest('PIL image provider not available')
+
+        def wait_for_load(image):
+            if not image._coreimage.loaded:
+                event = Event()
+                image.bind(on_load=lambda *args: event.set())
+                self.wait_for_event_or_timeout(event)
+
+        temp_dir = mkdtemp()
+        try:
+            source = join(temp_dir, 'source.png')
+            copyfile(resource_find('data/logo/kivy-icon-16.png'), source)
+            first = AsyncImage(image_provider='pil', source=source)
+            wait_for_load(first)
+            self.assertEqual(first.texture_size, [16, 16])
+            image = AsyncImage(source=source, image_provider='pil')
+            wait_for_load(image)
+            self.assertEqual(image.texture_size, [16, 16])
+
+            copyfile(resource_find('data/logo/kivy-icon-32.png'), source)
+            image.reload()
+            wait_for_load(image)
+            self.assertEqual(image.texture_size, [32, 32])
+        finally:
+            rmtree(temp_dir)
+
     def check_removed_from_cache(self, clear, **kwargs):
         from kivy.resources import resource_find
         from kivy.uix.image import AsyncImage

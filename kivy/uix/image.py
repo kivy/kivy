@@ -534,7 +534,12 @@ class AsyncImage(Image):
         global Loader
         if not Loader:
             from kivy.loader import Loader
+        # Setting source starts the request, so set the provider first.
+        if 'image_provider' in kwargs:
+            provider = kwargs.pop('image_provider')
+            kwargs = {'image_provider': provider, **kwargs}
         self.fbind('source', self._load_source)
+        self.fbind('image_provider', self._load_source)
         super().__init__(**kwargs)
 
     def _load_source(self, *args):
@@ -552,6 +557,11 @@ class AsyncImage(Image):
         # that the image is cached with.
         self._found_source = source
         self._found_provider = self.image_provider
+        if self._coreimage:
+            # A request that is replaced here must not report its result.
+            self._coreimage.unbind(
+                on_load=self._on_source_load, on_error=self._on_source_error
+            )
         self._coreimage = image = Loader.image(
             source,
             nocache=self.nocache,
