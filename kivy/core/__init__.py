@@ -30,7 +30,25 @@ from kivy.logger import Logger
 
 
 class CoreCriticalException(Exception):
-    pass
+    '''Raised when Kivy can't run without a core provider that failed, such as
+    when no window could be created because OpenGL isn't available.
+
+    An application can catch it to tell the user what is wrong::
+
+        from kivy.core import CoreCriticalException
+
+        try:
+            MyApp().run()
+        except CoreCriticalException as e:
+            show_native_message(str(e))
+
+    .. versionchanged:: 3.0.0
+        Raised by :meth:`~kivy.base.EventLoopBase.ensure_window`.
+    '''
+
+
+# Why no provider of a category could be used, set by core_select_lib()
+_provider_errors = {}
 
 
 def _is_strict_mode():
@@ -355,6 +373,8 @@ def core_select_lib(category, llist, create_instance=False,
     err = '\n'.join(['{} - {}: {}\n{}'.format(opt, e.__class__.__name__, e,
                                               ''.join(traceback.format_tb(tb))) for
                      opt, e, tb in errs])
+    _provider_errors[category] = ', '.join(
+        '{}: {}'.format(opt, e) for opt, e, tb in errs)
     Logger.critical(
         '{0}: Unable to find any valuable {0} provider. Please enable '
         'debug logging (e.g. add -d if running from the command line, or '
