@@ -429,7 +429,10 @@ class Animation(EventDispatcher):
         transition = self._transition
         calculate = self._calculate
         for uid in list(widgets.keys()):
-            anim = widgets[uid]
+            anim = widgets.get(uid)
+            if anim is None:
+                # canceled by a handler of one of the widgets before this one
+                continue
             widget = anim['widget']
 
             if isinstance(widget, WeakProxy):
@@ -455,17 +458,20 @@ class Animation(EventDispatcher):
                 progress = 1
             t = transition(progress)
 
-            # apply progression on widget
-            for key, values in anim['properties'].items():
-                a, b = values
-                value = calculate(a, b, t)
-                setattr(widget, key, value)
+            # apply progression on widget. Setting a property can call a handler
+            # that removes the properties after it, or ends this run.
+            properties = anim['properties']
+            for key, (a, b) in tuple(properties.items()):
+                if key in properties:
+                    setattr(widget, key, calculate(a, b, t))
+                if widgets.get(uid) is not anim:
+                    break
+            else:
+                self.dispatch('on_progress', widget, progress)
 
-            self.dispatch('on_progress', widget, progress)
-
-            # time to stop ? on_progress may have stopped or restarted us
-            if progress >= 1. and widgets.get(uid) is anim:
-                self.stop(widget)
+                # time to stop ? on_progress may have stopped or restarted us
+                if progress >= 1. and widgets.get(uid) is anim:
+                    self.stop(widget)
 
     def _calculate(self, a, b, t):
         _calculate = self._calculate
