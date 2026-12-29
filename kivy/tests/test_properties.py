@@ -2,6 +2,7 @@
 Test properties attached to a widget
 '''
 
+import copy
 import unittest
 import pytest
 from kivy.event import EventDispatcher
@@ -1371,6 +1372,51 @@ def test_listproperty_is_none():
     l2.link_eagerly(wid)
     l2.set(wid, None)
     assert l2.get(wid) is None
+
+
+@pytest.mark.parametrize('name', ['items', 'mapping', 'pos'])
+def test_deepcopy_observable_values(name):
+    from kivy.properties import (
+        DictProperty, ListProperty, NumericProperty, ReferenceListProperty)
+
+    class Widget(EventDispatcher):
+        items = ListProperty([1, [2]])
+        mapping = DictProperty({'a': [1]})
+        x = NumericProperty(3)
+        y = NumericProperty(4)
+        pos = ReferenceListProperty(x, y)
+
+    wid = Widget()
+    value = getattr(wid, name)
+    dispatched = []
+    wid.fbind(name, lambda *args: dispatched.append(args))
+
+    copied = copy.deepcopy({'value': value})['value']
+    assert copied == value
+    assert type(copied) is (dict if name == 'mapping' else list)
+    if name != 'pos':
+        # nested values are copied too
+        copied['a' if name == 'mapping' else 1].append(5)
+        assert copied != value
+    copied.clear()
+    assert value
+    assert not dispatched
+
+
+def test_deepcopy_observable_values_containing_themselves():
+    from kivy.properties import DictProperty, ListProperty
+
+    class Widget(EventDispatcher):
+        items = ListProperty()
+        mapping = DictProperty()
+
+    wid = Widget()
+    wid.items.append(wid.items)
+    wid.mapping['self'] = wid.mapping
+    items = copy.deepcopy(wid.items)
+    assert items[0] is items
+    mapping = copy.deepcopy(wid.mapping)
+    assert mapping['self'] is mapping
 
 
 def test_numeric_property_dp(kivy_metrics):
