@@ -529,6 +529,7 @@ class AsyncImage(Image):
 
     def __init__(self, **kwargs):
         self._found_source = None
+        self._found_provider = None
         self._coreimage = None
         global Loader
         if not Loader:
@@ -547,13 +548,16 @@ class AsyncImage(Image):
                 Logger.error('AsyncImage: Not found <%s>' % self.source)
                 self._clear_core_image()
                 return
+        # image_provider can change after the load has started, so keep the one
+        # that the image is cached with.
         self._found_source = source
+        self._found_provider = self.image_provider
         self._coreimage = image = Loader.image(
             source,
             nocache=self.nocache,
             mipmap=self.mipmap,
             anim_delay=self.anim_delay,
-            image_provider=self.image_provider
+            image_provider=self._found_provider
         )
         image.bind(
             on_load=self._on_source_load,
@@ -597,5 +601,7 @@ class AsyncImage(Image):
 
     def remove_from_cache(self):
         if self._found_source:
-            Loader.remove_from_cache(self._found_source)
+            Loader.remove_from_cache(
+                self._found_source, image_provider=self._found_provider
+            )
         super().remove_from_cache()

@@ -41,6 +41,7 @@ from kivy.clock import Clock
 from kivy.cache import Cache
 from kivy.core.image import ImageLoader, Image
 from kivy.config import Config
+from kivy.resources import _provider_uri_re
 from kivy.utils import platform, path_to_str
 
 from collections import deque
@@ -55,20 +56,27 @@ import mimetypes
 Cache.register('kv.loader', limit=500, timeout=60)
 
 
-def _loader_cache_key(filename):
+def _loader_cache_key(filename, image_provider=None):
     # Build a normalized ``kv.loader`` cache/identity key for ``filename``.
 
     # Local filesystem paths are normalized (separators, redundant
     # ``.``/``..`` segments and case on case-insensitive platforms) so that
     # different spellings of the same file share a single loader entry and are
-    # not fetched twice. URLs and URIs (anything containing ``://`` or starting
-    # with ``data:``) are returned verbatim, since ``normpath`` would mangle
-    # their scheme separators.
+    # not fetched twice. URLs and URIs (anything containing ``://``, starting
+    # with ``data:``, or matching ``@image_provider:...``) are kept verbatim,
+    # since ``normpath`` would mangle their scheme separators. When an explicit
+    # ``image_provider`` is given, include it so different providers do not
+    # share one ``kv.loader`` entry.
     if not filename:
         return filename
-    if '://' in filename or filename.startswith('data:'):
-        return filename
-    return normcase(normpath(filename))
+    if ('://' in filename or filename.startswith('data:')
+            or _provider_uri_re.match(filename)):
+        key = filename
+    else:
+        key = normcase(normpath(filename))
+    if image_provider:
+        key = f'{key}|provider={image_provider.lower()}'
+    return key
 
 
 class _LoadError:
@@ -509,7 +517,7 @@ class LoaderBase(object):
         # while keeping the raw filename as the source that is actually loaded
         # (URLs and case-sensitive paths must not be rewritten).
         filename = path_to_str(filename)
-        key = _loader_cache_key(filename)
+        key = _loader_cache_key(filename, kwargs.get('image_provider'))
         data = Cache.get('kv.loader', key)
         if data not in (None, False):
             # found image, if data is not here, need to reload.
@@ -540,8 +548,11 @@ class LoaderBase(object):
 
         return client
 
-    def remove_from_cache(self, filename):
-        Cache.remove('kv.loader', _loader_cache_key(path_to_str(filename)))
+    def remove_from_cache(self, filename, image_provider=None):
+        Cache.remove(
+            'kv.loader',
+            _loader_cache_key(path_to_str(filename), image_provider),
+        )
 
 #
 # Loader implementation
