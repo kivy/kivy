@@ -1329,6 +1329,8 @@ Image
   but only loads the first frame. Kivy logs a warning when that happens.
 - The ``imageio`` provider plays animated ``gif`` files as well, so they no
   longer need Pillow on macOS and iOS.
+- The ``imageio`` provider only loads the first frame if all frames need more
+  than 512 MB of memory. Kivy logs a warning when that happens.
 
 **Migration Impact**
 

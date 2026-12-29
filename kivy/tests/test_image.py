@@ -337,6 +337,33 @@ class TestImageIOFrames:
         data[position:position + 3] = b'\xff' * 3
         self._assert_frames(load(bytes(data), 'webp'), images[:2])
 
+    @pytest.mark.parametrize('ext', ['gif', 'webp'])
+    def test_memory_limit(self, load, images, ext, monkeypatch):
+        """If the frames need too much memory, only the first one is loaded."""
+        from kivy.core.image import img_imageio
+
+        warnings = []
+        monkeypatch.setattr(img_imageio.Logger, 'warning', warnings.append)
+        data = self._to_bytes(images, ext)
+        size = len(images) * 4 * 4 * 4
+
+        monkeypatch.setattr(img_imageio, 'MAX_ANIMATION_SIZE', size)
+        self._assert_frames(load(data, ext), images)
+        assert not warnings
+
+        monkeypatch.setattr(img_imageio, 'MAX_ANIMATION_SIZE', size - 1)
+        image = load(data, ext)
+        self._assert_frames(image, images[:1])
+        warning, = warnings
+        assert f'<{image.filename}>' in warning
+        assert '3 frames' in warning
+
+        # There is no limit for an image with one frame.
+        monkeypatch.setattr(img_imageio, 'MAX_ANIMATION_SIZE', 0)
+        data = self._to_bytes(images[:1], ext)
+        self._assert_frames(load(data, ext), images[:1])
+        assert len(warnings) == 1
+
     def test_pages_are_not_frames(self, load, images):
         data = self._to_bytes(images, 'tiff')
         self._assert_frames(load(data, 'tiff'), images[:1])

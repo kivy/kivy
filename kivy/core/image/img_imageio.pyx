@@ -20,6 +20,7 @@ from io import BytesIO
 
 from kivy.core.image import (
     ImageLoaderBase, ImageData, ImageLoader, _is_animated_webp)
+from kivy.logger import Logger
 
 from libcpp cimport bool
 from libc.stdlib cimport free
@@ -164,8 +165,24 @@ cdef extern from "img_imageio_implem.mm":
 
     bool kivy_imageio_is_gif(CGImageSourceRef source) nogil
 
+# All frames of an animation are in memory at once, and they aren't compressed
+# there. If they need more bytes than this, only the first frame is loaded.
+MAX_ANIMATION_SIZE = 512 * 1024 * 1024
 
-def load_image_data(bytes _url, bytes _data=None):
+
+def is_too_large(count, width, height, name):
+    size = count * width * height * 4
+    if count == 1 or size <= MAX_ANIMATION_SIZE:
+        return False
+    Logger.warning(
+        f'Image: imageio only loads the first frame of the animation <{name}>, '
+        f'because all {count} frames need {size // 1024 ** 2} MB of memory. To '
+        "play it anyway, use image_provider='pil', which needs Pillow."
+    )
+    return True
+
+
+def load_image_data(bytes _url, bytes _data=None, name=None):
     # Return a list of (width, height, format, pixels), one for each frame.
     cdef size_t width, height, index, count = 1
     cdef char *r_data = NULL
@@ -187,6 +204,8 @@ def load_image_data(bytes _url, bytes _data=None):
                 break
             frames.append((width, height, 'rgba', r_data[:width * height * 4]))
             free(r_data)
+            if index == 0 and is_too_large(count, width, height, name):
+                break
     finally:
         CFRelease(source)
     if not frames:
@@ -194,7 +213,7 @@ def load_image_data(bytes _url, bytes _data=None):
     return frames
 
 
-def load_animated_webp(bytes _data):
+def load_animated_webp(bytes _data, name=None):
     # Return a list of frames like load_image_data().
     # ImageIO can load them too, but it decodes all earlier frames again for
     # each frame. So give it one frame after the other, and draw them over
@@ -209,13 +228,17 @@ def load_animated_webp(bytes _data):
     cdef char *corner
     cdef CGImageSourceRef source
 
+    images = list(split_animated_webp(_data))
+    if is_too_large(len(images), canvas_width, canvas_height, name):
+        del images[1:]
+
     frames = []
     length = stride * canvas_height
     canvas = <char *>calloc(length, 1)
     if canvas == NULL:
         raise MemoryError()
     try:
-        for x, y, flags, image in split_animated_webp(_data):
+        for x, y, flags, image in images:
             source = c_create_image_source(None, image)
             if source == NULL:
                 break
@@ -490,14 +513,14 @@ class ImageLoaderImageIO(ImageLoaderBase):
         if self._inline:
             data = filename.read()
             if _is_animated_webp(None, BytesIO(data), 0):
-                frames = load_animated_webp(data)
+                frames = load_animated_webp(data, self.filename)
             else:
-                frames = load_image_data(None, data)
+                frames = load_image_data(None, data, self.filename)
         elif _is_animated_webp(filename, None, None):
             with open(filename, 'rb') as file:
-                frames = load_animated_webp(file.read())
+                frames = load_animated_webp(file.read(), filename)
         else:
-            frames = load_image_data(filename.encode('utf-8'))
+            frames = load_image_data(filename.encode('utf-8'), None, filename)
         return [ImageData(*frame, source=filename) for frame in frames]
 
     @staticmethod

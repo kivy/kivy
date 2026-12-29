@@ -295,6 +295,10 @@ In KV language::
         source: 'anim.webp'
         image_provider: 'pil'
 
+The ``imageio`` provider keeps all frames of ``gif`` and ``webp`` files in
+memory. If they need more than 512 MB, like 65 frames of 1920x1080, it only
+loads the first one.
+
 If only the first frame was loaded, Kivy logs a warning.
 
 '''
