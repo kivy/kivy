@@ -121,7 +121,8 @@ class UtilsTest(unittest.TestCase):
         self.assertEqual(get_color_from_hex('0f0'), [0, 1, 0, 1])
 
     def test_get_color_from_hex_invalid(self):
-        for s in ('#ff', '#fffff', '#fffffff', '#ggg', '#gggggg', ''):
+        for s in ('#ff', '#fffff', '#fffffff', '#ggg', '#gggggg', '',
+                  '#ff00f ', '#1_2345', '##ff0000'):
             with self.subTest(s=s):
                 with self.assertRaises(ValueError):
                     get_color_from_hex(s)
