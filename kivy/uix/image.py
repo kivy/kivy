@@ -616,7 +616,9 @@ class AsyncImage(Image):
 
     def _clear_core_image(self):
         if self._coreimage:
-            self._coreimage.unbind(on_load=self._on_source_load)
+            self._coreimage.unbind(
+                on_load=self._on_source_load, on_error=self._on_source_error
+            )
         super()._clear_core_image()
         self._found_source = None
         self._load_pending = False
