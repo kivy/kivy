@@ -1296,7 +1296,15 @@ class Image(EventDispatcher):
         '''Return True if this Image instance has animation available.
 
         .. versionadded:: 1.0.8
+
+        .. versionchanged:: 3.0.0
+            Available before the first access to :attr:`texture`.
         '''
+        loader = self._image
+        if not self._iteration_done and isinstance(loader, ImageLoaderBase):
+            # The loader has one entry per frame, even for lazy zip
+            # sequences. Reading textures here would upload them.
+            return len(loader._data) > 1
         return self._anim_available
 
     @property

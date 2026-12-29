@@ -407,6 +407,23 @@ class TestProviderExtensionSupport:
 class TestCoreImageProviderProperty:
     """Tests for provider-related properties on CoreImage instances."""
 
+    @pytest.mark.parametrize("animated", [True, False])
+    def test_anim_available_before_texture(self, tmp_path, animated):
+        from kivy.core.image import Image as CoreImage
+
+        PILImage = pytest.importorskip("PIL.Image")
+        if "pil" not in CoreImage.available_providers():
+            pytest.skip("The PIL image provider is not enabled")
+        path = tmp_path / "frames.gif"
+        first = PILImage.new("RGB", (4, 4), "red")
+        extra = [PILImage.new("RGB", (4, 4), "blue")] if animated else []
+        first.save(path, save_all=True, append_images=extra)
+
+        img = CoreImage.load(path, image_provider="pil")
+        assert img.anim_available is animated
+        assert img.image._textures is None
+        assert img._anim_ev is None
+
     @pytest.fixture
     def test_image_path(self):
         """Path to test image."""
@@ -599,6 +616,7 @@ class TestZipLazyLoading:
         img = CoreImage(multi_frame_zip_path, anim_delay=-1, nocache=True)
         assert img.width > 0
         assert img.height > 0
+        assert img.anim_available
         assert len(img.image.textures) == 3
         assert "frame_0.png" in decoded
         assert "frame_1.png" not in decoded
