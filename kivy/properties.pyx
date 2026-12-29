@@ -1017,6 +1017,8 @@ cdef class ListProperty(Property):
             >>> print(my_list, widget.my_list)
             [1, 5, {'hi': 'bye'}, 10] [1, 5, {'hi': 'bye'}]
 
+    A deep copy of the property's value, made with :func:`copy.deepcopy`, is a
+    plain `list` that is not connected to the property.
     '''
     def __init__(self, defaultvalue=0, **kw):
         defaultvalue = [] if defaultvalue == 0 else defaultvalue
@@ -1133,6 +1135,9 @@ cdef class DictProperty(Property):
         Similar to :class:`ListProperty`, when assigning a dict to a
         :class:`DictProperty`, the dict stored in the property is a shallow copy of the
         dict and not the original dict. See :class:`ListProperty` for details.
+
+    A deep copy of the property's value, made with :func:`copy.deepcopy`, is a
+    plain `dict` that is not connected to the property.
     '''
     def __init__(self, defaultvalue=0, rebind=False, **kw):
         defaultvalue = {} if defaultvalue == 0 else defaultvalue
