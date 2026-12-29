@@ -123,6 +123,8 @@ jobs:
       - name: Check symbols
         run: |
           if [ "${{ matrix.platform }}" = android ]; then
-            export NM="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+            # From any NDK. The runner's newest one didn't have it here.
+            NM=$(ls "$ANDROID_HOME"/ndk/*/toolchains/llvm/prebuilt/*/bin/llvm-nm | tail -n 1)
+            export NM
           fi
           python .ci/check_skia_symbols.py wheelhouse/*.whl
