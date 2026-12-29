@@ -1729,3 +1729,70 @@ def test_object_init_error():  # the above 3 test rely on this
     with pytest.raises(TypeError) as cm:
         TestCls(name='foo')
     assert str(cm.value).startswith("object.__init__() takes")
+
+
+@pytest.fixture
+def bool_config():
+    from kivy.config import ConfigParser
+
+    config = ConfigParser()
+    config.adddefaultsection('section')
+    return config
+
+
+def _create_flag(config, default, val_type=bool):
+    from kivy.properties import ConfigParserProperty
+
+    class Obj(EventDispatcher):
+        flag = ConfigParserProperty(
+            default, 'section', 'key', config, val_type=val_type)
+
+    return Obj()
+
+
+@pytest.mark.parametrize('value, stored', [(True, '1'), (False, '0')])
+def test_configparser_property_saves_bool_as_number(
+        bool_config, value, stored):
+    bool_config.set('section', 'key', '' if value else '1')
+    obj = _create_flag(bool_config, None)
+    assert obj.flag is not value
+    values = []
+    obj.fbind('flag', lambda instance, val: values.append(val))
+
+    obj.flag = value
+
+    assert obj.flag is value
+    assert values == [value]
+    assert bool_config.get('section', 'key') == stored
+
+
+@pytest.mark.parametrize('present', ['1', 'True', None])
+def test_configparser_property_bool_when_linked(bool_config, present):
+    if present is not None:
+        bool_config.set('section', 'key', present)
+
+    obj = _create_flag(bool_config, True)
+
+    assert obj.flag is True
+    assert bool_config.get('section', 'key') == '1'
+
+
+def test_configparser_property_bool_set_config(bool_config):
+    obj = _create_flag(None, True)
+    assert obj.flag is True
+
+    obj.property('flag').set_config(bool_config)
+
+    assert obj.flag is True
+    assert bool_config.get('section', 'key') == '1'
+
+
+def test_configparser_property_custom_val_type_saves_bool(bool_config):
+    """Only `bool` is saved as a number, a callable may not accept '1'."""
+    obj = _create_flag(
+        bool_config, False, val_type=lambda x: x in ('True', True))
+
+    obj.flag = True
+
+    assert obj.flag is True
+    assert bool_config.get('section', 'key') == 'True'

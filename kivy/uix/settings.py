@@ -365,11 +365,38 @@ class SettingBoolean(SettingItem):
 
     :attr:`values` is a :class:`~kivy.properties.ListProperty` and defaults to
     ['0', '1']
+
+    .. versionchanged:: 3.0.0
+        If the stored value is not in :attr:`values`, but is another way to
+        write one of them, e.g. "True" for "1", the switch now shows its state.
     '''
 
+    def _find_value(self, value):
+        '''Return the index in :attr:`values` of the value, or of one with the
+        same meaning. Return None if there is no such value.
+        '''
+        if value in self.values:
+            return self.values.index(value)
+        states = ConfigParser.BOOLEAN_STATES
+        state = states.get(str(value).lower())
+        if state is None:
+            return None
+        for index, other in enumerate(self.values):
+            if states.get(str(other).lower()) is state:
+                return index
+        return None
+
+    def _is_activated(self, value, values):
+        # both arguments are only needed to update the switch from kv
+        return bool(self._find_value(value))
+
+    def _set_activated(self, activated):
+        # don't rewrite a value which already has the state of the switch
+        if activated != self._is_activated(self.value, self.values):
+            self.value = self.values[int(activated)]
+
     def _can_show_value(self, value):
-        # a ConfigParserProperty with a bool stores e.g. 'True' instead of '1'
-        return value in self.values
+        return self._find_value(value) is not None
 
 
 class SettingString(SettingItem):
