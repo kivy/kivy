@@ -376,6 +376,10 @@ class TransitionBase(EventDispatcher):
         self.screen_in.dispatch('on_pre_enter')
         self.screen_out.dispatch('on_pre_leave')
 
+        if self._anim is None:
+            # one of these events switched again, which stopped this transition
+            return
+
         self.is_active = True
         self._anim.start(self)
         self.dispatch('on_progress', 0)
@@ -954,6 +958,14 @@ class ScreenManager(FloatLayout):
     defaults to None, read-only.
     '''
 
+    # The transition started last. It can still be running after `transition`
+    # has been replaced.
+    _started_transition = None
+
+    def _stop_transition(self):
+        if self._started_transition:
+            self._started_transition.stop()
+
     def _get_screen_names(self):
         return [s.name for s in self.screens]
 
@@ -1044,7 +1056,7 @@ class ScreenManager(FloatLayout):
 
     def on_current(self, instance, value):
         if value is None:
-            self.transition.stop()
+            self._stop_transition()
             self.current_screen = None
             return
 
@@ -1052,13 +1064,14 @@ class ScreenManager(FloatLayout):
         if screen == self.current_screen:
             return
 
-        self.transition.stop()
+        self._stop_transition()
 
         previous_screen = self.current_screen
         self.current_screen = screen
         if previous_screen:
             self.transition.screen_in = screen
             self.transition.screen_out = previous_screen
+            self._started_transition = self.transition
             self.transition.start(self)
         else:
             self.real_add_widget(screen)
@@ -1150,7 +1163,7 @@ class ScreenManager(FloatLayout):
                 'ScreenManager accepts only Screen widget.')
 
         # stop any transition that might be happening already
-        self.transition.stop()
+        self._stop_transition()
 
         # ensure the screen name will be unique
         if screen not in self.screens:
@@ -1186,7 +1199,12 @@ class ScreenManager(FloatLayout):
             transition.unbind(on_complete=remove_old_screen)
         self.transition.bind(on_complete=remove_old_screen)
 
-        self.current = screen.name
+        if self.current == screen.name:
+            # `current` was set to this name before the screen was added, and
+            # was rejected. Setting it again would not call on_current.
+            self.property('current').dispatch(self)
+        else:
+            self.current = screen.name
 
     def _generate_screen_name(self):
         i = 0

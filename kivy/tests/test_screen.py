@@ -93,3 +93,96 @@ def test_switch_to_keeps_a_transition_set_during_it(transition_cls_name):
     scrmgr.transition = following
     running.stop()
     assert scrmgr.transition is following
+
+
+@pytest.mark.parametrize('go_back', (True, False))
+@pytest.mark.parametrize('transition_cls_name', transition_cls_names)
+def test_switching_stops_a_replaced_transition(transition_cls_name, go_back):
+    import kivy.uix.screenmanager as sm
+    transition_cls = getattr(sm, transition_cls_name)
+    scrmgr = sm.ScreenManager(transition=transition_cls())
+    first, second = sm.Screen(name='first'), sm.Screen(name='second')
+    scrmgr.switch_to(first)
+    scrmgr.switch_to(second)
+    replaced = scrmgr.transition
+    assert replaced.is_active
+    scrmgr.transition = sm.SlideTransition()
+    if go_back:
+        expected = first
+        scrmgr.current = 'first'
+    else:
+        expected = sm.Screen(name='third')
+        scrmgr.switch_to(expected)
+    assert not replaced.is_active
+    scrmgr.transition.stop()
+    assert scrmgr.current_screen is expected
+    assert scrmgr.children == [expected]
+
+
+@pytest.mark.parametrize('transition_cls_name', transition_cls_names)
+def test_replacing_the_transition_in_on_pre_enter(transition_cls_name):
+    import kivy.uix.screenmanager as sm
+    transition_cls = getattr(sm, transition_cls_name)
+    scrmgr = sm.ScreenManager(transition=transition_cls())
+    replaced = scrmgr.transition
+    second, third = sm.Screen(name='second'), sm.Screen(name='third')
+
+    def switch_again(screen):
+        scrmgr.transition = sm.NoTransition()
+        scrmgr.switch_to(third)
+
+    second.bind(on_pre_enter=switch_again)
+    scrmgr.switch_to(sm.Screen(name='first'))
+    scrmgr.switch_to(second)
+    assert not replaced.is_active
+    scrmgr.transition.stop()
+    assert scrmgr.screens == [third]
+    assert scrmgr.children == [third]
+
+
+@pytest.mark.parametrize('transition_cls_name', transition_cls_names)
+def test_switch_to_after_current_was_rejected(transition_cls_name):
+    import kivy.uix.screenmanager as sm
+    transition_cls = getattr(sm, transition_cls_name)
+    scrmgr = sm.ScreenManager(transition=transition_cls())
+    scrmgr.switch_to(sm.Screen(name='first'))
+    scrmgr.switch_to(sm.Screen(name='second'))
+    scrmgr.transition.stop()
+    with pytest.raises(sm.ScreenManagerException):
+        scrmgr.current = 'first'
+    screen = sm.Screen(name='first')
+    scrmgr.switch_to(screen)
+    scrmgr.transition.stop()
+    assert scrmgr.current_screen is screen
+    assert scrmgr.screens == [screen]
+    assert scrmgr.children == [screen]
+
+
+@pytest.mark.parametrize('go_back', (True, False))
+@pytest.mark.parametrize('event', ('on_pre_enter', 'on_pre_leave'))
+@pytest.mark.parametrize('transition_cls_name', transition_cls_names)
+def test_switching_again_before_the_transition_starts(
+        transition_cls_name, event, go_back):
+    import kivy.uix.screenmanager as sm
+    transition_cls = getattr(sm, transition_cls_name)
+    scrmgr = sm.ScreenManager()
+    original = scrmgr.transition
+    first, second = sm.Screen(name='first'), sm.Screen(name='second')
+    third = sm.Screen(name='third')
+    expected = first if go_back else third
+
+    def switch_again(screen):
+        screen.unbind(**{event: switch_again})
+        if go_back:
+            scrmgr.current = 'first'
+        else:
+            scrmgr.switch_to(third)
+
+    scrmgr.switch_to(first)
+    source = second if event == 'on_pre_enter' else first
+    source.bind(**{event: switch_again})
+    scrmgr.switch_to(second, transition=transition_cls())
+    assert scrmgr.transition is original
+    original.stop()
+    assert scrmgr.current_screen is expected
+    assert scrmgr.children == [expected]
