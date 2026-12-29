@@ -3,12 +3,14 @@ from os.path import join
 from shutil import copyfile, rmtree
 from tempfile import mkdtemp
 from threading import Event
+from unittest.mock import patch
 from zipfile import ZipFile
 try:
     from urllib import urlretrieve
 except ImportError:
     from urllib.request import urlretrieve
 
+from kivy.cache import Cache
 from kivy.tests.common import GraphicUnitTest, ensure_web_server
 
 
@@ -156,8 +158,6 @@ class AsyncImageTestCase(GraphicUnitTest):
 
         temp_dir = mkdtemp()
         try:
-            # Keyword arguments are applied in order and the load starts when
-            # source is set, so only the second image loads with the provider.
             for name, clear in (
                 ('remove', AsyncImage.remove_from_cache),
                 ('nocache', lambda image: setattr(image, 'nocache', True)),
@@ -172,6 +172,100 @@ class AsyncImageTestCase(GraphicUnitTest):
                     image_provider='pil',
                     source=join(temp_dir, name + '2.png')
                 )
+        finally:
+            rmtree(temp_dir)
+
+    def test_image_provider_is_used_in_any_order(self):
+        from kivy.core.image import ImageLoader
+        from kivy.lang import Builder
+        from kivy.loader import Loader
+        from kivy.resources import resource_find
+        from kivy.uix.image import AsyncImage
+
+        if 'pil' not in ImageLoader.loaders_by_name:
+            self.skipTest('PIL image provider not available')
+
+        source = resource_find('data/logo/kivy-icon-16.png')
+
+        def set_later():
+            image = AsyncImage(source=source)
+            image.image_provider = 'pil'
+            return image
+
+        def from_kv():
+            return Builder.load_string(
+                'AsyncImage:\n'
+                f'    source: {source!r}\n'
+                "    image_provider: 'pil'\n"
+            )
+
+        for create, load_count in (
+            (lambda: AsyncImage(source=source, image_provider='pil'), 1),
+            (lambda: AsyncImage(image_provider='pil', source=source), 1),
+            (set_later, 2),
+            (from_kv, 2),
+        ):
+            Cache.remove('kv.loader')
+            with patch.object(Loader, 'image', wraps=Loader.image) as load:
+                image = create()
+            self.assertEqual(load.call_count, load_count)
+
+            loaded = []
+            event = Event()
+
+            def on_load(image):
+                loaded.append(image._coreimage.image._provider_name)
+                event.set()
+
+            image.bind(on_load=on_load)
+            self.wait_for_event_or_timeout(event)
+            # the load that was replaced must not dispatch on_load as well
+            self.advance_frames(10)
+            self.assertEqual(loaded, ['pil'])
+            self.assertEqual(image.texture_size, [16, 16])
+
+    def test_image_provider_change_reloads_loaded_image(self):
+        from kivy.core.image import ImageLoader
+        from kivy.resources import resource_find
+        from kivy.uix.image import AsyncImage
+
+        if 'pil' not in ImageLoader.loaders_by_name:
+            self.skipTest('PIL image provider not available')
+
+        Cache.remove('kv.loader')
+        event = Event()
+        image = AsyncImage(source=resource_find('data/logo/kivy-icon-16.png'))
+        image.bind(on_load=lambda *args: event.set())
+        self.wait_for_event_or_timeout(event)
+        self.assertTrue(event.is_set())
+
+        event.clear()
+        image.image_provider = 'pil'
+        self.wait_for_event_or_timeout(event)
+        self.assertTrue(event.is_set())
+        self.assertEqual(image._coreimage.image._provider_name, 'pil')
+
+    def test_replaced_source_dispatches_no_events(self):
+        from kivy.resources import resource_find
+        from kivy.uix.image import AsyncImage
+
+        Cache.remove('kv.loader')
+        events = []
+        event = Event()
+        temp_dir = mkdtemp()
+        try:
+            corrupt = join(temp_dir, 'corrupt.png')
+            with open(corrupt, 'wb') as f:
+                f.write(b'not an image')
+
+            image = AsyncImage(source=corrupt)
+            image.bind(on_error=lambda *args: events.append('error'))
+            image.bind(on_load=lambda *args: events.append('load'))
+            image.bind(on_load=lambda *args: event.set())
+            image.source = resource_find('data/logo/kivy-icon-16.png')
+            self.wait_for_event_or_timeout(event)
+            self.advance_frames(10)
+            self.assertEqual(events, ['load'])
         finally:
             rmtree(temp_dir)
 

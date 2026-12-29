@@ -535,6 +535,11 @@ class AsyncImage(Image):
         if not Loader:
             from kivy.loader import Loader
         self.fbind('source', self._load_source)
+        self.fbind('image_provider', self._load_source)
+        if 'image_provider' in kwargs:
+            # Setting source starts the load. Set image_provider before it, so
+            # that the image isn't loaded twice.
+            kwargs = {'image_provider': kwargs.pop('image_provider'), **kwargs}
         super().__init__(**kwargs)
 
     def _load_source(self, *args):
@@ -548,6 +553,8 @@ class AsyncImage(Image):
                 Logger.error('AsyncImage: Not found <%s>' % self.source)
                 self._clear_core_image()
                 return
+        # A previous load may still be running, ignore its result.
+        self._unbind_core_image()
         # image_provider can change after the load has started, so keep the one
         # that the image is cached with.
         self._found_source = source
@@ -586,9 +593,16 @@ class AsyncImage(Image):
         proto = filename.split('://', 1)[0]
         return proto in ('http', 'https', 'ftp', 'smb')
 
-    def _clear_core_image(self):
+    def _unbind_core_image(self):
         if self._coreimage:
-            self._coreimage.unbind(on_load=self._on_source_load)
+            self._coreimage.unbind(
+                on_load=self._on_source_load,
+                on_error=self._on_source_error,
+                on_texture=self._on_tex_change
+            )
+
+    def _clear_core_image(self):
+        self._unbind_core_image()
         super()._clear_core_image()
         self._found_source = None
 
