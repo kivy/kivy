@@ -84,6 +84,8 @@ dev = [
     "responses",
     "ruff>=0.8.3,<1.0.0",
     'tomli; python_version < "3.11"',
+    # For the setup.py test. Same range as in [build-system].
+    "cython>=0.29.1,<=3.2.0",
 ]
 docs = [
     "sphinx==9.1.0"
