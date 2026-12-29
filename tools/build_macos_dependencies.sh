@@ -114,7 +114,7 @@ pushd $MACOS__LIBPNG__FOLDER
           -DCMAKE_INSTALL_PREFIX=../../dist \
           -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
-          -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 \
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
           -DPNG_TESTS=OFF \
           -DPNG_EXECUTABLES=OFF \
           -DPNG_SHARED=OFF \
@@ -133,10 +133,10 @@ popd
 echo "-- Build SDL3 (Universal)"
 pushd $MACOS__SDL3__FOLDER
 if [ "$USE_LEGACY_OPENGL" = "1" ]; then
-        xcodebuild ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=10.15 \
+        xcodebuild ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=11.0 \
                 -project Xcode/SDL/SDL.xcodeproj -target SDL3 -configuration Release
 else
-        xcodebuild ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=10.15 \
+        xcodebuild ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=11.0 \
                 -project Xcode/SDL/SDL.xcodeproj -target SDL3 -configuration Release \
                 GCC_PREPROCESSOR_DEFINITIONS='$(GCC_PREPROCESSOR_DEFINITIONS) SDL_VIDEO_OPENGL=0'
 fi
@@ -145,7 +145,7 @@ popd
 
 echo "-- Build SDL3_mixer (Universal)"
 pushd $MACOS__SDL3_MIXER__FOLDER
-xcodebuild ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=10.15 \
+xcodebuild ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=11.0 \
         FRAMEWORK_SEARCH_PATHS='$(FRAMEWORK_SEARCH_PATHS) '"$FRAMEWORK_SEARCH_PATHS" \
         -project Xcode/SDL_mixer.xcodeproj -target SDL3_mixer -configuration Release
 cp -a Xcode/build/Release/SDL3_mixer.framework ../../dist/Frameworks
@@ -153,7 +153,7 @@ popd
 
 echo "-- Build SDL3_image (Universal)"
 pushd $MACOS__SDL3_IMAGE__FOLDER
-xcodebuild ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=10.15 \
+xcodebuild ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=11.0 \
         FRAMEWORK_SEARCH_PATHS='$(FRAMEWORK_SEARCH_PATHS) '"$FRAMEWORK_SEARCH_PATHS" \
         -project Xcode/SDL_image.xcodeproj -target SDL3_image -configuration Release
 cp -a Xcode/build/Release/SDL3_image.framework ../../dist/Frameworks
@@ -163,7 +163,7 @@ echo "-- Build SDL3_ttf (Universal)"
 pushd $MACOS__SDL3_TTF__FOLDER
 download_externals
 
-xcodebuild ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=10.15 \
+xcodebuild ONLY_ACTIVE_ARCH=NO MACOSX_DEPLOYMENT_TARGET=11.0 \
         -project Xcode/SDL_ttf.xcodeproj -target SDL3_ttf -configuration Release \
         GCC_PREPROCESSOR_DEFINITIONS='$(GCC_PREPROCESSOR_DEFINITIONS) FT_CONFIG_OPTION_USE_PNG=1' \
         FRAMEWORK_SEARCH_PATHS='$(FRAMEWORK_SEARCH_PATHS) '"$FRAMEWORK_SEARCH_PATHS" \
@@ -204,8 +204,8 @@ echo "-- Build ThorVG (Universal, dynamic -> KivyThorVG.framework)"
 # options (loaders, engines, static-vs-shared) in a single place
 # shared by Linux, macOS and Windows CI.
 # CIBW_ENVIRONMENT does not set the target for this earlier native build.
-# Default to the wheel baseline while preserving the app builder's 11.0 override.
-MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-10.15}" \
+# Default to the wheel baseline while an outer setting still wins.
+MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}" \
   THORVG_SHARED=1 bash "$(dirname "$0")/build_thorvg.sh"
 
 bash "$(dirname "$0")/macos_framework_wrapper.sh" \
@@ -213,3 +213,7 @@ bash "$(dirname "$0")/macos_framework_wrapper.sh" \
   "KivyThorVG" \
   "$(pwd)/kivy-dependencies/dist/Frameworks" \
   "$(pwd)/kivy-dependencies/dist/include/thorvg-1"
+
+echo "-- Download Skia (Universal, static)"
+# Skia's libraries need macOS 11.0, which sets the minimum for all of Kivy.
+bash "$(dirname "$0")/fetch_skia.sh" macos-universal2

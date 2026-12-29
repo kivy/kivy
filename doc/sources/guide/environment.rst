@@ -109,7 +109,7 @@ KIVY_SDL3_FRAMEWORKS_SEARCH_PATH
 KIVY_DEPS_ROOT
     If set, during build, Kivy will use this directory as the root one to
     search for its native dependencies (SDL3 and its satellite libraries,
-    ThorVG, and ANGLE on Windows, macOS and iOS). Please note that if
+    ThorVG, Skia, and ANGLE on Windows, macOS and iOS). Please note that if
     `KIVY_SDL3_PATH` or `KIVY_SDL3_FRAMEWORKS_SEARCH_PATH` are set, they will
     be used instead.
 

@@ -9,6 +9,7 @@ It's only built when Skia's static libraries are found. See
 ``tools/fetch_skia.sh``.
 '''
 
-from kivy.lib.skia._skia import MILESTONE, init_icu
+from kivy.lib.skia._skia import (
+    MILESTONE, count_system_families, init_icu)
 
-__all__ = ('MILESTONE', 'init_icu')
+__all__ = ('MILESTONE', 'count_system_families', 'init_icu')

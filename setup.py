@@ -5,7 +5,8 @@
 
 from kivy.tools.packaging.factory import FactoryBuild
 from kivy.tools.packaging.cython_cfg import get_cython_versions, get_cython_msg
-from kivy.tools.packaging.skia_cfg import find_skia, get_skia_flags
+from kivy.tools.packaging.skia_cfg import (
+    SOURCES as SKIA_SOURCES, find_skia, get_skia_flags)
 import kivy
 from setuptools.command.build_ext import build_ext
 from setuptools import Distribution, Extension, find_packages, setup
@@ -1739,7 +1740,8 @@ if c_options['use_skia']:
     sources['lib/skia/_skia.pyx'] = merge(
         base_flags,
         get_skia_flags(platform, skia_dir, expand(src_path, 'lib', 'skia')),
-        {'depends': ['lib/skia/skia_glue.cpp', 'lib/skia/skia_glue.h']})
+        {'depends': ['lib/skia/' + name for name in SKIA_SOURCES + [
+            'skia_glue.h', 'fontconfig_shim.h']]})
 
 # -----------------------------------------------------------------------------
 # extension modules
@@ -1877,6 +1879,7 @@ setup(
             glob_paths('tests/**/*.*') +
             [
                 'setupconfig.py',
+                'lib/skia/LICENSES.txt',
             ] + binary_deps
     },
     data_files=[] if split_examples else list(examples.items()),

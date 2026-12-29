@@ -19,7 +19,7 @@ Using the Kivy SDK
 
 .. note::
 
-    Kivy.app is built with ``MACOSX_DEPLOYMENT_TARGET=10.9``.
+    Kivy.app is built with ``MACOSX_DEPLOYMENT_TARGET=11.0``.
 
 We provide a Kivy DMG with all dependencies bundled in a **virtual environment**,
 including a Python interpreter that can be used as a base to package kivy apps.

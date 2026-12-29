@@ -6,7 +6,8 @@ recursive-include kivy/tools *.png *.txt *.bat *.sh *.py
 recursive-include kivy/tests *.py *.png
 recursive-include kivy/tests/audio_fixtures *
 recursive-include kivy/tests/text_fixtures *
-include kivy/lib/skia/skia_glue.cpp kivy/lib/skia/exports.map
+include kivy/lib/skia/*_glue.cpp kivy/lib/skia/*_shim.cpp kivy/lib/skia/exports.map
+include kivy/lib/skia/LICENSES.txt
 recursive-include kivy *.pyd *.pyx *.c *.pxi *.h *.pxd *.m
 # Copied in at build time on Windows; they belong in wheels only.
 prune kivy/binary_deps/angle

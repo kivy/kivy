@@ -16,6 +16,10 @@ int kivy_skia_milestone(void);
 /* Loads ICU's data. Returns 1 if it worked, 0 if the data wasn't found. */
 int kivy_skia_init_icu(void);
 
+/* How many font families of the system Skia can use. 0 on Linux without
+ * fontconfig. */
+int kivy_skia_count_system_families(void);
+
 #ifdef __cplusplus
 }
 #endif

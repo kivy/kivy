@@ -1647,6 +1647,20 @@ GLEW headers.
 
 See :mod:`kivy.graphics.cgl` for the GL backends.
 
+=====================
+Minimum macOS version
+=====================
+
+*Kivy's macOS wheels need macOS 11 (Big Sur) or newer*
+
+Kivy 2.3 needed macOS 10.15. The wheels now include
+`Skia <https://skia.org>`_, whose libraries need macOS 11.
+
+**Migration Impact**
+
+None on macOS 11 and newer. If you build an app for others, set the oldest
+macOS it supports to 11.0 (``LSMinimumSystemVersion`` in its ``Info.plist``).
+
 .. _migration-windows-deps:
 
 ==========================

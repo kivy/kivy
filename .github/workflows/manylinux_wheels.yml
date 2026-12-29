@@ -37,7 +37,7 @@ jobs:
 
   manylinux_wheel_create:
     env:
-      CIBW_ENVIRONMENT_LINUX: "KIVY_SPLIT_EXAMPLES=1 USE_X11=1 USE_SDL3=1 USE_PANGOFT2=0 KIVY_DEPS_ROOT=$(pwd)/kivy-dependencies LD_LIBRARY_PATH=$(pwd)/kivy-dependencies/dist/lib:$(pwd)/kivy-dependencies/dist/lib64"
+      CIBW_ENVIRONMENT_LINUX: "KIVY_SPLIT_EXAMPLES=1 USE_X11=1 USE_SDL3=1 USE_PANGOFT2=0 USE_SKIA=1 KIVY_DEPS_ROOT=$(pwd)/kivy-dependencies LD_LIBRARY_PATH=$(pwd)/kivy-dependencies/dist/lib:$(pwd)/kivy-dependencies/dist/lib64"
       CIBW_BUILD_VERBOSITY_LINUX: 3
       CIBW_BUILD:  ${{ matrix.cibw_build }}
       CIBW_ARCHS: ${{ matrix.cibw_archs }}
@@ -68,7 +68,7 @@ jobs:
       id: deps-cache
       with:
         path: kivy-dependencies
-        key: ${{ runner.os }}-${{ matrix.cibw_archs }}-deps-cache-${{ hashFiles('./tools/build_linux_dependencies.sh', './tools/build_thorvg.sh', './tools/thorvg-patches/**') }}
+        key: ${{ runner.os }}-${{ matrix.cibw_archs }}-deps-cache-${{ hashFiles('./tools/build_linux_dependencies.sh', './tools/build_thorvg.sh', './tools/thorvg-patches/**', './tools/fetch_skia.sh') }}
     - name: Build dependencies
       if: ${{ steps.deps-cache.outputs.cache-hit != 'true' }}
       run: |
@@ -173,6 +173,21 @@ jobs:
       run: |
         source .ci/ubuntu_ci.sh
         install_kivy_examples_wheel
+    - name: Check that the wheel includes Skia
+      # Not in the repository, where Python would find the source's kivy folder.
+      # The Skia tests are skipped when it's missing.
+      working-directory: ${{ runner.temp }}
+      run: python -c "from kivy.lib import skia; skia.init_icu(); print(skia.MILESTONE)"
+    - name: Load Skia from the wheel without fontconfig
+      # The slim image has no libfontconfig. Skia then has no system fonts, but
+      # it must still load.
+      run: |
+        version=${{ matrix.python }}
+        wheel=$(basename dist/kivy-*-cp${version/./}-*_x86_64.whl)
+        docker run --rm -v "$PWD/dist:/dist:ro" python:$version-slim sh -c "
+          python -m zipfile -e /dist/$wheel /wheel &&
+          cd /wheel/kivy/lib/skia &&
+          python -c 'import _skia; _skia.init_icu(); assert _skia.count_system_families() == 0'"
     - name: Test Kivy
       run: |
         source .ci/ubuntu_ci.sh

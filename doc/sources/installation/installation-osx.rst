@@ -72,7 +72,7 @@ Using The Kivy.app
 
 .. note::
 
-    Kivy.app is built with ``MACOSX_DEPLOYMENT_TARGET=10.9``.
+    Kivy.app is built with ``MACOSX_DEPLOYMENT_TARGET=11.0``.
 
 You can find complete instructions to build and package apps with Kivy.app in the readme
 of the `kivy-sdk-packager repo <https://github.com/kivy/kivy-sdk-packager/tree/master/osx>`_.

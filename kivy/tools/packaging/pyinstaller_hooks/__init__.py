@@ -123,6 +123,12 @@ if 'KIVY_DOC' not in environ:
         if os.path.isdir(_dir):
             datas.append(
                 (_dir, os.path.join('kivy', 'binary_deps', _name)))
+    # Windows: the Unicode data that Skia needs to lay out text. It looks for
+    # it next to its extension.
+    _icu_data = os.path.join(
+        dirname(kivy.__file__), 'lib', 'skia', 'icudtl.dat')
+    if os.path.isfile(_icu_data):
+        datas.append((_icu_data, os.path.join('kivy', 'lib', 'skia')))
 '''List of data to be included by pyinstaller.
 '''
 

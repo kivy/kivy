@@ -1,3 +1,4 @@
+import importlib.util
 import pytest
 import os
 import subprocess
@@ -93,6 +94,21 @@ class PyinstallerBase(object):
 class TestSimpleWidget(PyinstallerBase):
 
     pinstall_path = os.path.join(os.path.dirname(__file__), 'simple_widget')
+
+    @staticmethod
+    def add_skia_env(env):
+        # Kivy may be built without Skia
+        if importlib.util.find_spec('kivy.lib.skia._skia'):
+            env['__KIVY_TEST_SKIA'] = '1'
+        return env
+
+    @classmethod
+    def get_env(cls):
+        return cls.add_skia_env(super().get_env())
+
+    @classmethod
+    def get_run_env(cls):
+        return cls.add_skia_env(super().get_run_env())
 
 
 class TestVideoWidget(PyinstallerBase):

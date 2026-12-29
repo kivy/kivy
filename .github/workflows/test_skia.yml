@@ -1,7 +1,7 @@
 name: Skia wrapper
 
 # Downloads Skia, builds only kivy.lib.skia, and tests it on each desktop
-# platform. The other workflows build Kivy without Skia.
+# platform. The wheel workflows test it as a part of Kivy.
 
 on:
   push:

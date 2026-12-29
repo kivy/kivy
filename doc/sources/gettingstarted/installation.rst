@@ -47,7 +47,7 @@ The easiest way to install Kivy is with ``pip``, which installs Kivy using eithe
 :ref:`pre-compiled wheel<pip-wheel>`, if available, otherwise from source (see below).
 
 Kivy provides :ref:`pre-compiled wheels<kivy-wheel-install>` for the supported Python
-versions on Windows, macOS, Linux, and RPi.
+versions on Windows, macOS, Linux, and RPi. The macOS wheels need macOS 11 or newer.
 
 If no wheels are available ``pip`` will build the package from sources (i.e. on \*BSD).
 
@@ -212,9 +212,9 @@ variable with::
 .. _kivy-source-install-windows-deps:
 
 On **Windows**, ``tools/build_windows_dependencies.sh`` builds SDL3 and its satellite libraries
-(SDL3_image, SDL3_mixer, SDL3_ttf), downloads ANGLE and builds ThorVG. It runs in Git Bash (from
-`Git for Windows <https://gitforwindows.org>`_) inside a Visual Studio developer environment, and
-needs CMake (part of Visual Studio's C++ workload), meson and ninja. From a
+(SDL3_image, SDL3_mixer, SDL3_ttf), downloads ANGLE and Skia, and builds ThorVG. It runs in
+Git Bash (from `Git for Windows <https://gitforwindows.org>`_) inside a Visual Studio developer
+environment, and needs CMake (part of Visual Studio's C++ workload), meson and ninja. From a
 *x64 Native Tools Command Prompt for VS*, in a clone of the Kivy repository::
 
     python -m pip install meson ninja
