@@ -18,6 +18,7 @@ __all__ = ('ImageLoaderImageIO', )
 
 from io import BytesIO
 
+from kivy.config import Config
 from kivy.core.image import (
     ImageLoaderBase, ImageData, ImageLoader, _is_animated_webp)
 from kivy.logger import Logger
@@ -165,19 +166,19 @@ cdef extern from "img_imageio_implem.mm":
 
     bool kivy_imageio_is_gif(CGImageSourceRef source) nogil
 
-# All frames of an animation are in memory at once, and they aren't compressed
-# there. If they need more bytes than this, only the first frame is loaded.
-MAX_ANIMATION_SIZE = 512 * 1024 * 1024
-
 
 def is_too_large(count, width, height, name):
-    size = count * width * height * 4
-    if count == 1 or size <= MAX_ANIMATION_SIZE:
+    # All frames of an animation are in memory at once, and they aren't
+    # compressed there. If they need too much, only the first frame is loaded.
+    limit = Config.getdefaultint('image', 'max_animation_size', 256)
+    size = -(-count * width * height * 4 // 1024 ** 2)  # in MB, rounded up
+    if count == 1 or limit <= 0 or size <= limit:
         return False
     Logger.warning(
         f'Image: imageio only loads the first frame of the animation <{name}>, '
-        f'because all {count} frames need {size // 1024 ** 2} MB of memory. To '
-        "play it anyway, use image_provider='pil', which needs Pillow."
+        f'because all {count} frames need {size} MB of memory. The limit is '
+        f'{limit} MB, see [image] max_animation_size in the configuration. '
+        "image_provider='pil' has no limit, but needs Pillow."
     )
     return True
 

@@ -340,28 +340,41 @@ class TestImageIOFrames:
     @pytest.mark.parametrize('ext', ['gif', 'webp'])
     def test_memory_limit(self, load, images, ext, monkeypatch):
         """If the frames need too much memory, only the first one is loaded."""
+        from kivy.config import Config
         from kivy.core.image import img_imageio
 
         warnings = []
         monkeypatch.setattr(img_imageio.Logger, 'warning', warnings.append)
-        data = self._to_bytes(images, ext)
-        size = len(images) * 4 * 4 * 4
 
-        monkeypatch.setattr(img_imageio, 'MAX_ANIMATION_SIZE', size)
-        self._assert_frames(load(data, ext), images)
+        def set_limit(value):
+            monkeypatch.setitem(Config['image'], 'max_animation_size', value)
+
+        # Four of these frames need exactly 1 MB.
+        images = [image.resize((256, 256), 0) for image in images * 2][:5]
+        four_frames = self._to_bytes(images[:4], ext)
+        five_frames = self._to_bytes(images, ext)
+
+        set_limit('1')
+        self._assert_frames(load(four_frames, ext), images[:4])
         assert not warnings
 
-        monkeypatch.setattr(img_imageio, 'MAX_ANIMATION_SIZE', size - 1)
-        image = load(data, ext)
+        image = load(five_frames, ext)
         self._assert_frames(image, images[:1])
         warning, = warnings
         assert f'<{image.filename}>' in warning
-        assert '3 frames' in warning
+        assert '5 frames need 2 MB' in warning
+        assert 'limit is 1 MB' in warning
+        assert '[image] max_animation_size' in warning
 
-        # There is no limit for an image with one frame.
-        monkeypatch.setattr(img_imageio, 'MAX_ANIMATION_SIZE', 0)
-        data = self._to_bytes(images[:1], ext)
-        self._assert_frames(load(data, ext), images[:1])
+        for value in ('2', '0'):  # 0 is no limit
+            set_limit(value)
+            self._assert_frames(load(five_frames, ext), images)
+
+        # The limit isn't for an image with one frame.
+        set_limit('1')
+        images = [images[0].resize((520, 520))]
+        data = self._to_bytes(images, ext)
+        self._assert_frames(load(data, ext), images)
         assert len(warnings) == 1
 
     def test_pages_are_not_frames(self, load, images):

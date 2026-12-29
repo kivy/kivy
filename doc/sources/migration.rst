@@ -1330,7 +1330,9 @@ Image
 - The ``imageio`` provider plays animated ``gif`` files as well, so they no
   longer need Pillow on macOS and iOS.
 - The ``imageio`` provider only loads the first frame if all frames need more
-  than 512 MB of memory. Kivy logs a warning when that happens.
+  than 256 MB of memory. Kivy logs a warning when that happens. The limit is the
+  new ``max_animation_size`` option in the ``image`` section of
+  :mod:`kivy.config`.
 
 **Migration Impact**
 

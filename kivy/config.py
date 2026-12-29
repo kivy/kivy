@@ -356,6 +356,26 @@ Available configuration tokens
             Please use
             :class:`~kivy.uix.scrollview.ScrollView.effect_cls` instead.
 
+:image:
+
+    `max_animation_size`: int, defaults to 256
+        The maximum memory (in MB) for the frames of an animated image that the
+        ``imageio`` provider loads. On macOS and iOS, this is the default
+        provider for ``gif`` and ``webp`` files.
+
+        The frames aren't compressed in memory, they need 4 bytes for each
+        pixel. If all frames of an image need more than ``max_animation_size``,
+        only the first one is loaded, and Kivy logs a warning. The default is
+        enough for 32 frames of 1920x1080.
+
+        An :class:`~kivy.uix.image.AsyncImage` keeps the frames in memory next
+        to their textures, so it can need about twice as much. Lower
+        ``max_animation_size`` for devices with little memory.
+
+        Set ``max_animation_size`` to ``0`` to remove the limit.
+
+        .. versionadded:: 3.0.0
+
 :svg:
 
     `default_size`: int, defaults to 512
@@ -413,6 +433,7 @@ Available configuration tokens
 
 .. versionadded:: 3.0.0
     `alpha_size` have been added to the `graphics` section.
+    The `image` section has been added with the ``max_animation_size`` option.
     The `svg` section has been added with the ``default_size`` and
     ``max_size`` options.
 
@@ -479,7 +500,7 @@ from kivy.utils import pi_version, platform, path_to_str
 _is_rpi = exists('/opt/vc/include/bcm_host.h')
 
 # Version number of current configuration format
-KIVY_CONFIG_VERSION = 30
+KIVY_CONFIG_VERSION = 31
 
 Config = None
 '''The default Kivy configuration object. This is a :class:`ConfigParser`
@@ -842,6 +863,7 @@ if not environ.get('KIVY_DOC_INCLUDE'):
     Config.adddefaultsection('modules')
     Config.adddefaultsection('network')
     Config.adddefaultsection('svg')
+    Config.adddefaultsection('image')
 
     # Upgrade default configuration until we have the current version
     need_save = False
@@ -1037,6 +1059,9 @@ if not environ.get('KIVY_DOC_INCLUDE'):
 
         elif version == 29:
             Config.setdefault('svg', 'max_size', '4096')
+
+        elif version == 30:
+            Config.setdefault('image', 'max_animation_size', '256')
 
         # WARNING: When adding a new version migration here,
         # don't forget to increment KIVY_CONFIG_VERSION !
