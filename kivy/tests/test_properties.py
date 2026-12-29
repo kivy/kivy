@@ -253,6 +253,27 @@ def test_numericcheck(self, set_name):
     #    pass
 
 
+@pytest.mark.parametrize('name', ['NumericProperty', 'VariableListProperty'])
+def test_error_names_type_of_rejected_number(name):
+    from kivy import properties
+
+    class Number(int):
+        pass
+
+    class Event(EventDispatcher):
+        x = getattr(properties, name)()
+
+    event = Event()
+    default = event.x
+    with pytest.raises(ValueError) as e:
+        event.x = Number(10)
+
+    message = str(e.value)
+    assert message.startswith(
+        f'Event.x has an invalid format (got 10 of type {Number!r})')
+    assert event.x == default
+
+
 @pytest.mark.parametrize('set_name', [True, False])
 def test_listcheck(self, set_name):
     from kivy.properties import ListProperty

@@ -751,10 +751,11 @@ cdef class NumericProperty(Property):
             return self.parse_list(obj, x[0], x[1], ps)
         else:
             raise ValueError(
-                '%s.%s has an invalid format (got %r). Consider using ObjectProperty '
-                'or use errorhandler to convert to a number' % (
+                '%s.%s has an invalid format (got %r of type %s), expected '
+                'int, float, str or a (value, unit) pair. Consider using '
+                'ObjectProperty or use errorhandler to convert to a number' % (
                 obj.__class__.__name__,
-                self.name, x))
+                self.name, x, type.__repr__(tp)))
 
     cdef float parse_str(
             self, EventDispatcher obj, value, NumericPropertyStorage ps) except *:
@@ -1932,9 +1933,10 @@ cdef class VariableListProperty(Property):
             try:
                 original = list(x)
             except Exception as e:
-                raise ValueError('%s.%s has an invalid format (got %r)' % (
+                raise ValueError(
+                    '%s.%s has an invalid format (got %r of type %s)' % (
                     obj.__class__.__name__,
-                    self.name, x)) from e
+                    self.name, x, type.__repr__(tp))) from e
 
             l = len(original)
             if l == 1:
