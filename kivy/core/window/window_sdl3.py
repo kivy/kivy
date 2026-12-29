@@ -152,6 +152,10 @@ class WindowSDL(WindowBase):
 
     _do_resize_ev = None
 
+    # size requested while leaving fullscreen, if the exit did not finish in
+    # time to apply it
+    _fullscreen_exit_size = None
+
     managed_textinput = True
 
     # show_keyboard() gives SDL the text input area, and Android pans the
@@ -348,9 +352,28 @@ class WindowSDL(WindowBase):
                 self._focus = False
         else:
             w, h = self.system_size
-            self._win.resize_window(w, h)
+            # Compare before leaving fullscreen, when SDL restores the
+            # windowed size. Only override it for an explicit resize.
+            size_requested = [w, h] != self._win.window_size
+            if size_requested or self.fullscreen is True:
+                # Replaced by the new request.
+                self._fullscreen_exit_size = None
+            if self.fullscreen is not True:
+                self._win.set_fullscreen_mode(self.fullscreen)
+                if size_requested and not self._win.wait_fullscreen_exit():
+                    # SDL ignores a resize until the exit completes. Follow
+                    # the real size until then.
+                    self._fullscreen_exit_size = w, h
+                    self._size = self._win.window_size
+                    size_requested = False
+            if size_requested:
+                self._win.resize_window(w, h)
             self._win.set_border_state(self.borderless or self.custom_titlebar)
-            self._win.set_fullscreen_mode(self.fullscreen)
+            if self.fullscreen is True:
+                self._win.set_fullscreen_mode(True)
+                # Desktop fullscreen can ignore a resize without sending
+                # a resize event to correct the requested size.
+                self._size = self._win.window_size
 
         super(WindowSDL, self).create_window()
         # set mouse visibility
@@ -631,6 +654,12 @@ class WindowSDL(WindowBase):
             elif action == 'windowpixelsizechanged':
                 Logger.info("WindowSDL: Window pixel size changed")
                 self._update_density()
+
+            elif action == 'windowleavefullscreen':
+                size = self._fullscreen_exit_size
+                if size and self._win.wait_fullscreen_exit():
+                    self._fullscreen_exit_size = None
+                    self._win.resize_window(*size)
 
             elif action == 'windowdisplayscalechanged':
                 Logger.info("WindowSDL: Window display scale changed")
