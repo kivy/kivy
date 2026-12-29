@@ -91,7 +91,8 @@ class ModalView(AnchorLayout):
             Fired before the ModalView is opened. When this event is fired
             ModalView is not yet added to window.
         `on_open`:
-            Fired when the ModalView is opened.
+            Fired when the ModalView finishes opening. If the view is
+            dismissed during the opening animation, this event is not fired.
         `on_pre_dismiss`:
             Fired before the ModalView is closed.
         `on_dismiss`:
@@ -186,6 +187,8 @@ class ModalView(AnchorLayout):
 
     _is_open = BooleanProperty(False)
 
+    _opening_animation = None
+
     _touch_started_inside = None
 
     __events__ = ('on_pre_open', 'on_open', 'on_pre_dismiss', 'on_dismiss')
@@ -217,12 +220,17 @@ class ModalView(AnchorLayout):
         self.fbind('center', self._align_center)
         self.fbind('size', self._align_center)
         if kwargs.get('animation', True):
-            ani = Animation(_anim_alpha=1., d=self._anim_duration)
-            ani.bind(on_complete=lambda *_args: self.dispatch('on_open'))
-            ani.start(self)
+            self._opening_animation = Animation(
+                _anim_alpha=1., d=self._anim_duration)
+            self._opening_animation.bind(on_complete=self._on_open_complete)
+            self._opening_animation.start(self)
         else:
             self._anim_alpha = 1.
             self.dispatch('on_open')
+
+    def _on_open_complete(self, *_args):
+        self._opening_animation = None
+        self.dispatch('on_open')
 
     def dismiss(self, *_args, **kwargs):
         """ Close the view if it is open.
@@ -245,7 +253,12 @@ class ModalView(AnchorLayout):
         if self.dispatch('on_dismiss') is True:
             if kwargs.get('force', False) is not True:
                 return
-        if kwargs.get('animation', True):
+        if self._opening_animation is not None:
+            self._opening_animation.cancel(self)
+            self._opening_animation = None
+        # Before the first frame, fading to zero would not change the
+        # property and on__anim_alpha would never remove the view.
+        if kwargs.get('animation', True) and self._anim_alpha:
             Animation(_anim_alpha=0., d=self._anim_duration).start(self)
         else:
             self._anim_alpha = 0
