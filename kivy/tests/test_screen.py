@@ -61,3 +61,35 @@ def test_switch_to_restores_the_transition(transition_cls_name):
     scrmgr.switch_to(sm.Screen(name='second'), transition=transition_cls())
     scrmgr.transition.stop()
     assert scrmgr.transition is original
+
+
+@pytest.mark.parametrize('transition_cls_name', transition_cls_names)
+def test_going_back_during_switch_to_keeps_the_screen(transition_cls_name):
+    import kivy.uix.screenmanager as sm
+    transition_cls = getattr(sm, transition_cls_name)
+    scrmgr = sm.ScreenManager(transition=transition_cls())
+    first, second = sm.Screen(name='first'), sm.Screen(name='second')
+    scrmgr.switch_to(first)
+    scrmgr.switch_to(second)
+    assert scrmgr.transition.is_active
+    scrmgr.current = 'first'
+    scrmgr.transition.stop()
+    assert scrmgr.current_screen is first
+    assert first.manager is scrmgr
+    assert scrmgr.screens == [first, second]
+    assert scrmgr.children == [first]
+
+
+@pytest.mark.parametrize('transition_cls_name', transition_cls_names)
+def test_switch_to_keeps_a_transition_set_during_it(transition_cls_name):
+    import kivy.uix.screenmanager as sm
+    transition_cls = getattr(sm, transition_cls_name)
+    scrmgr = sm.ScreenManager(transition=transition_cls())
+    scrmgr.switch_to(sm.Screen(name='first'))
+    scrmgr.switch_to(sm.Screen(name='second'))
+    running = scrmgr.transition
+    assert running.is_active
+    following = sm.NoTransition()
+    scrmgr.transition = following
+    running.stop()
+    assert scrmgr.transition is following

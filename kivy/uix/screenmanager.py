@@ -1135,6 +1135,13 @@ class ScreenManager(FloatLayout):
         current screen.
 
         .. versionadded: 1.8.0
+
+        .. versionchanged:: 3.0.0
+            The previous screen is also removed when the transition is a
+            :class:`ShaderTransition`, such as :class:`FadeTransition`. It is
+            removed before its `on_leave` event, where its
+            :attr:`Screen.manager` is now None, as it already was with
+            :class:`SlideTransition`.
         '''
         assert screen is not None
 
@@ -1170,9 +1177,11 @@ class ScreenManager(FloatLayout):
 
         def remove_old_screen(transition):
             # don't look for it in self.children: a ShaderTransition takes the
-            # old screen out of there as soon as it starts
-            if old_current is not None:
+            # old screen out of there as soon as it starts.
+            # Keep it if it is becoming the current screen again.
+            if old_current is not None and self.current != old_current.name:
                 self.remove_widget(old_current)
+            if specified_transition and self.transition is transition:
                 self.transition = old_transition
             transition.unbind(on_complete=remove_old_screen)
         self.transition.bind(on_complete=remove_old_screen)
