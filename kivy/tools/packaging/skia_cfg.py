@@ -9,7 +9,7 @@ Finds the Skia static libraries and returns the flags that build
 
 import sysconfig
 from os import environ
-from os.path import exists, join
+from os.path import abspath, exists, join
 
 # sysconfig's platform -> the name tools/fetch_skia.sh uses
 PLATFORMS = {
@@ -18,10 +18,24 @@ PLATFORMS = {
     'linux-aarch64': 'linux-arm64',
 }
 
+# The same for Android and iOS, without the version in the middle, such as in
+# android-24-arm64_v8a
+MOBILE_PLATFORMS = {
+    'android-arm64_v8a': 'android-arm64',
+    'android-x86_64': 'android-x64',
+    'ios-arm64-iphoneos': 'ios-arm64',
+    'ios-arm64-iphonesimulator': 'iosSim-arm64',
+    'ios-x86_64-iphonesimulator': 'iosSim-x64',
+}
+
 # The text libraries, each before the ones it uses. They already contain
 # HarfBuzz, ICU and FreeType.
 LIBRARIES = [
     'skparagraph', 'skshaper', 'skunicode_icu', 'skunicode_core', 'skia']
+
+# Chromium's smart pointers, for Windows and Android. Never add
+# allocator_shim: it can replace malloc in the whole process.
+POINTER_LIBRARIES = ['raw_ptr', 'allocator_base', 'allocator_core']
 
 
 def get_skia_platform(platform):
@@ -29,7 +43,8 @@ def get_skia_platform(platform):
     or None if Kivy has no Skia build for it.
     '''
     if platform in ('android', 'ios'):
-        return None
+        name, _, rest = sysconfig.get_platform().partition('-')
+        return MOBILE_PLATFORMS.get(name + '-' + rest.partition('-')[2])
     if platform == 'darwin':
         return 'macos-universal2'
     return PLATFORMS.get(sysconfig.get_platform())
@@ -84,10 +99,7 @@ def get_skia_flags(platform, skia_dir, source_dir):
         # the runtime may cross into Cython code; see skia_glue.h.
         flags['extra_compile_args'] = [
             '/std:c++20', '/utf-8', '/MT', '/GR-']
-        flags['libraries'] += [
-            # Chromium's smart pointers, which Skia uses here. Never add
-            # allocator_shim: it can replace malloc in the whole process.
-            'raw_ptr', 'allocator_base', 'allocator_core',
+        flags['libraries'] += POINTER_LIBRARIES + [
             'user32', 'gdi32', 'ole32', 'advapi32', 'dwrite', 'fontsub',
             'usp10', 'winmm',
         ]
@@ -95,14 +107,34 @@ def get_skia_flags(platform, skia_dir, source_dir):
 
     flags['extra_compile_args'] = [
         '-std=c++20', '-fno-rtti', '-fvisibility=hidden']
-    if platform == 'darwin':
-        flags['define_macros'].append(('SK_BUILD_FOR_MAC', None))
+    if platform in ('darwin', 'ios'):
+        flags['define_macros'].append((
+            'SK_BUILD_FOR_MAC' if platform == 'darwin' else 'SK_BUILD_FOR_IOS',
+            None))
         flags['extra_link_args'] = [
             '-framework', 'CoreFoundation',
             '-framework', 'CoreGraphics',
             '-framework', 'CoreText',
             '-Wl,-dead_strip',
             '-Wl,-exported_symbol,_PyInit__skia',
+        ]
+    elif platform == 'android':
+        icu_data = abspath(join(skia_dir, 'lib', 'icudtl.dat'))
+        flags['define_macros'] += [
+            ('SK_BUILD_FOR_ANDROID', None),
+            ('KIVY_SKIA_ICU_DATA', '"' + icu_data.replace('\\', '/') + '"'),
+        ]
+        flags['libraries'] += POINTER_LIBRARIES + ['android', 'log']
+        flags['extra_link_args'] = [
+            # Not the shared C++ runtime, which other libraries in an app bring
+            # along in versions of their own.
+            '-static-libstdc++',
+            '-Wl,--gc-sections',
+            '-Wl,--version-script=' + join(source_dir, 'exports.map'),
+            # Google Play requires support for 16 KB memory pages.
+            '-Wl,-z,max-page-size=16384',
+            # Report missing symbols now, not when an app loads the extension.
+            '-Wl,-z,defs',
         ]
     else:
         flags['define_macros'] += [

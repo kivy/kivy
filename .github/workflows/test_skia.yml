@@ -1,7 +1,8 @@
 name: Skia wrapper
 
-# Downloads Skia, builds only kivy.lib.skia, and tests it on each desktop
-# platform. The other workflows build Kivy without Skia.
+# Downloads Skia, builds only kivy.lib.skia, and tests it on each platform: on
+# Android in the emulator and on iOS in the simulator. Of the other workflows,
+# only the iOS wheels include Skia.
 
 on:
   push:
@@ -66,3 +67,62 @@ jobs:
           cp .ci/thorvg_wrapper_conftest.py gate_tests/conftest.py
           cp kivy/tests/test_skia.py gate_tests/
           python -m pytest gate_tests -v --confcutdir=gate_tests -p no:cacheprovider
+
+  test_mobile:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            os: ubuntu-latest
+            archs: arm64_v8a x86_64
+            skia: android-arm64 android-x64
+          - platform: ios
+            os: macos-latest
+            archs: arm64_iphoneos arm64_iphonesimulator x86_64_iphonesimulator
+            skia: ios-arm64 iosSim-arm64 iosSim-x64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Install cibuildwheel
+        run: python -m pip install "$(grep cibuildwheel .ci/cicd-requirements.txt)"
+      - name: Let the emulator use hardware acceleration
+        if: matrix.platform == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Download Skia
+        run: |
+          for platform in ${{ matrix.skia }}; do
+            bash tools/fetch_skia.sh "$platform"
+          done
+      - name: Build and test kivy.lib.skia
+        # The tests run where this machine can run the wheel. The others are
+        # only built.
+        env:
+          CIBW_PLATFORM: ${{ matrix.platform }}
+          CIBW_ARCHS: ${{ matrix.archs }}
+          CIBW_BUILD: 'cp314-*'
+          CIBW_ENVIRONMENT_IOS: 'IPHONEOS_DEPLOYMENT_TARGET=16.0'
+          # Nothing to add to the wheel: Skia is linked statically
+          CIBW_REPAIR_WHEEL_COMMAND: ''
+          CIBW_TEST_REQUIRES: pytest
+          CIBW_TEST_SOURCES: kivy/tests/test_skia.py
+          CIBW_TEST_COMMAND: python -m pytest -v kivy/tests/test_skia.py
+        run: |
+          cp .ci/skia_build.py setup.py
+          printf '[build-system]\nrequires = ["cython", "packaging", "setuptools"]\n' > pyproject.toml
+          python -m cibuildwheel --output-dir wheelhouse
+      - name: Check symbols
+        run: |
+          if [ "${{ matrix.platform }}" = android ]; then
+            export NM="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          fi
+          python .ci/check_skia_symbols.py wheelhouse/*.whl

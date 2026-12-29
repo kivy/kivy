@@ -29,7 +29,7 @@ jobs:
         id: cacheiosdeps
         with:
           path: ios-kivy-dependencies
-          key: ios-deps-${{ runner.os }}-${{ hashFiles('tools/build_ios_dependencies.sh', 'tools/build_thorvg.sh', 'tools/thorvg-patches/**') }}
+          key: ios-deps-${{ runner.os }}-${{ hashFiles('tools/build_ios_dependencies.sh', 'tools/build_thorvg.sh', 'tools/thorvg-patches/**', 'tools/fetch_skia.sh') }}
       - name: Install iOS build tools (meson + ninja)
         if: steps.cacheiosdeps.outputs.cache-hit != 'true'
         run: pip install meson ninja
@@ -44,11 +44,14 @@ jobs:
             KIVY_SPLIT_EXAMPLES: 1
         run: |
           export KIVY_DEPS_ROOT=$(pwd)/ios-kivy-dependencies
+          export USE_SKIA=1
           python -m cibuildwheel --output-dir wheelhouse
       - name: Patch iOS wheels to include Kivy dependencies in .framework folder
         run: |
           export KIVY_DEPS_ROOT=$(pwd)/ios-kivy-dependencies
           python ./tools/add-ios-frameworks.py ./wheelhouse
+      - name: Check Skia in the wheels
+        run: python .ci/check_skia_symbols.py wheelhouse/*.whl
       - name: Check distributions
         run: python -m twine check --strict wheelhouse/*.whl
       - name: Upload wheels as artifact

@@ -215,3 +215,10 @@ xcodebuild -create-xcframework \
     -output "../dist/Frameworks/KivyThorVG.xcframework"
 
 popd
+
+echo "-- Download Skia (static)"
+# Linked into kivy.lib.skia, so it needs no framework.
+for _platform in ios-arm64 iosSim-arm64 iosSim-x64; do
+    SKIA_INSTALL_PREFIX="${_REPO_ROOT}/ios-kivy-dependencies/dist/skia" \
+    bash "${_REPO_ROOT}/tools/fetch_skia.sh" "$_platform"
+done

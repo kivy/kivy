@@ -1721,7 +1721,9 @@ if c_options['use_thorvg']:
 # Skia wrapper (kivy.lib.skia._skia). The version is pinned in
 # tools/fetch_skia.sh. Like ThorVG, it's only built when the libraries are
 # found, unless use_skia is set.
-skia_dir = find_skia(platform, KIVY_DEPS_ROOT)
+skia_dir = find_skia(
+    # Android's libraries are in the dist folder here. See plat_options.
+    platform, os.getcwd() if platform == 'android' else KIVY_DEPS_ROOT)
 if c_options['use_skia'] is None:
     c_options['use_skia'] = skia_dir is not None
     if skia_dir:
