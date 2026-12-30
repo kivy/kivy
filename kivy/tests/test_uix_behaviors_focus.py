@@ -3,12 +3,39 @@ FocusBehavior tests
 ===================
 '''
 
+import gc
+import weakref
+
 import pytest
 
 from kivy.clock import Clock
 from kivy.tests.common import GraphicUnitTest
 from kivy.uix.behaviors import FocusBehavior
 from kivy.uix.textinput import TextInput
+from kivy.uix.widget import Widget
+
+
+@pytest.mark.parametrize('link, reverse', [
+    ('focus_next', 'focus_previous'),
+    ('focus_previous', 'focus_next'),
+])
+def test_replace_collected_focus_target(link, reverse):
+    class Field(FocusBehavior, Widget):
+        pass
+
+    field = Field()
+    old = Field()
+    old_ref = weakref.ref(old)
+    # A widget obtained through a KV id is a weak proxy.
+    setattr(field, link, old.proxy_ref)
+    del old
+    gc.collect()
+    assert old_ref() is None
+
+    new = Field()
+    setattr(field, link, new)
+    assert getattr(field, link) is new
+    assert getattr(new, reverse) is field
 
 
 class MoveFocusFromHandlerTest(GraphicUnitTest):
