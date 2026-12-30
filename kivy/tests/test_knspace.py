@@ -249,19 +249,26 @@ BoxLayout:
     def test_clear_callbacks_when_none(self):
         from kivy.event import EventDispatcher
         from kivy.properties import ObjectProperty
-        from kivy.uix.behaviors.knspace import KNSpaceBehavior, knspace
+        from kivy.uix.behaviors.knspace import (
+            KNSpace,
+            KNSpaceBehavior,
+            knspace,
+        )
 
         class DummyWidget(KNSpaceBehavior, EventDispatcher):
             parent = ObjectProperty(None, allownone=True)
 
+        # Fresh widget: __callbacks and __last_knspace are both None.
         w = DummyWidget()
-        self.assertIs(w.knspace, knspace)
-        w._KNSpaceBehavior__callbacks = None
-
         w._KNSpaceBehavior__knspace_clear_callbacks()
-
-        self.assertEqual(
-            {name for _, name, _ in w._KNSpaceBehavior__callbacks},
-            {'knspace_key', 'parent'},
-        )
+        self.assertIsNone(w._KNSpaceBehavior__callbacks)
+        self.assertIsNone(w._KNSpaceBehavior__last_knspace)
         self.assertIs(w.knspace, knspace)
+
+        # Widget with its own KNSpace: _knspace is set and __callbacks is None.
+        custom = KNSpace()
+        w.knspace = custom
+        self.assertIsNone(w._KNSpaceBehavior__callbacks)
+        w._KNSpaceBehavior__knspace_clear_callbacks()
+        self.assertIs(w.knspace, custom)
+        self.assertIsNone(w._KNSpaceBehavior__callbacks)
