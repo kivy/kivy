@@ -403,3 +403,26 @@ class TestCallbacks:
         assert len(processed_queue) == 1
         self._ensure_called_from_thread(processed_queue)
         self._check_queue_values(processed_queue[0], "finish")
+
+    @pytest.mark.timeout(30)
+    def test_ca_file_verifies_server(
+        self, kivy_clock, httpsserver, ca_cert_path
+    ):
+        """A server signed by the CA in `ca_file` is accepted."""
+        httpsserver.expect_request("/get").respond_with_json({"ok": True})
+        _queue = UrlRequestQueue([])
+
+        req = UrlRequest(
+            httpsserver.url_for("/get"),
+            on_success=_queue._on_success,
+            on_error=_queue._on_error,
+            ca_file=ca_cert_path,
+            debug=True,
+        )
+        self.wait_request_is_finished(kivy_clock, req)
+
+        processed_queue = _queue.queue
+        assert len(processed_queue) == 1
+        self._ensure_called_from_thread(processed_queue)
+        self._check_queue_values(processed_queue[0], "success")
+        assert processed_queue[0][2] == ({"ok": True},)

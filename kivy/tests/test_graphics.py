@@ -272,6 +272,17 @@ class BoxShadowTest(GraphicUnitTest):
 
 class VertexInstructionTest(GraphicUnitTest):
 
+    def test_canvas_context_manager(self):
+        from kivy.graphics import Canvas, Rectangle
+
+        canvas = Canvas()
+        with canvas as active:
+            self.assertIs(active, canvas)
+            with canvas.before as before:
+                self.assertIs(before, canvas.before)
+            rect = Rectangle()
+        self.assertIn(rect, canvas.children)
+
     def test_circle(self):
         from kivy.uix.widget import Widget
         from kivy.graphics import Ellipse, Color

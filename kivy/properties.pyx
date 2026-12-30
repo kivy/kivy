@@ -273,6 +273,7 @@ __all__ = ('Property',
 include "include/config.pxi"
 
 
+from copy import deepcopy
 from weakref import ref
 from os import fspath, PathLike
 from pathlib import Path
@@ -910,6 +911,13 @@ class ObservableList(list):
         self.last_op = '', None
         super(ObservableList, self).__init__(*largs[2:])
 
+    def __deepcopy__(self, memo):
+        # The property can't be copied, so return a plain list.
+        copied = memo[id(self)] = []
+        for value in self:
+            copied.append(deepcopy(value, memo))
+        return copied
+
     def __setitem__(self, key, value):
         list.__setitem__(self, key, value)
         self.last_op = '__setitem__', key
@@ -1009,6 +1017,8 @@ cdef class ListProperty(Property):
             >>> print(my_list, widget.my_list)
             [1, 5, {'hi': 'bye'}, 10] [1, 5, {'hi': 'bye'}]
 
+    A deep copy of the property's value, made with :func:`copy.deepcopy`, is a
+    plain `list` that is not connected to the property.
     '''
     def __init__(self, defaultvalue=0, **kw):
         defaultvalue = [] if defaultvalue == 0 else defaultvalue
@@ -1046,6 +1056,13 @@ class ObservableDict(dict):
         self.prop = largs[0]
         self.obj = largs[1]
         super(ObservableDict, self).__init__(*largs[2:])
+
+    def __deepcopy__(self, memo):
+        # The property can't be copied, so return a plain dict.
+        copied = memo[id(self)] = {}
+        for key, value in dict.items(self):
+            copied[deepcopy(key, memo)] = deepcopy(value, memo)
+        return copied
 
     def _weak_return(self, item):
         if isinstance(item, ref):
@@ -1118,6 +1135,9 @@ cdef class DictProperty(Property):
         Similar to :class:`ListProperty`, when assigning a dict to a
         :class:`DictProperty`, the dict stored in the property is a shallow copy of the
         dict and not the original dict. See :class:`ListProperty` for details.
+
+    A deep copy of the property's value, made with :func:`copy.deepcopy`, is a
+    plain `dict` that is not connected to the property.
     '''
     def __init__(self, defaultvalue=0, rebind=False, **kw):
         defaultvalue = {} if defaultvalue == 0 else defaultvalue
