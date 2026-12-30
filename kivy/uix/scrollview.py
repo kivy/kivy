@@ -3100,7 +3100,12 @@ class ScrollView(StencilView):
 
         dsx, dsy = self.convert_distance_to_scroll(dx, dy)
         sxp = min(1, max(0, self.scroll_x - dsx))
-        syp = min(1, max(0, self.scroll_y - dsy))
+        if self._viewport and self._viewport.height <= self.height:
+            # convert_distance_to_scroll returns sy=1 when content fits
+            # vertically, which would jump to the bottom with always_overscroll.
+            syp = 1.0
+        else:
+            syp = min(1, max(0, self.scroll_y - dsy))
 
         # Stop any existing motion before starting new animation
         if self.effect_x:

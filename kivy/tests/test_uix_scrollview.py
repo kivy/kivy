@@ -392,6 +392,68 @@ class ScrollViewTestCase(GraphicUnitTest):
         assert scroll.effect_y.overscroll == 0
         self.assertAlmostEqual(scroll.scroll_y, 1.0, delta=0.01)
 
+    def test_scroll_to_content_shorter_than_viewport(self):
+        # Issue #8717: scroll_to must not jump short content to the bottom
+        # when always_overscroll is enabled (the default).
+        EventLoop.ensure_window()
+        win = EventLoop.window
+        while win.children:
+            win.remove_widget(win.children[0])
+
+        scroll = ScrollView(size_hint=(None, None), size=(400, 400))
+        grid = GridLayout(
+            cols=1,
+            row_force_default=True,
+            row_default_height=70,
+            size_hint_y=None,
+        )
+        grid.bind(minimum_height=grid.setter('height'))
+        scroll.add_widget(grid)
+        win.add_widget(scroll)
+
+        w1 = Widget()
+        grid.add_widget(w1)
+        EventLoop.idle()
+        self.assertAlmostEqual(scroll.scroll_y, 1.0)
+        self.assertAlmostEqual(scroll.g_translate.y, scroll.top - grid.height)
+
+        # Already visible and shorter than the ScrollView: stays at the top.
+        scroll.scroll_to(w1, animate=False)
+        EventLoop.idle()
+        self.assertAlmostEqual(scroll.scroll_y, 1.0)
+        self.assertAlmostEqual(scroll.g_translate.y, scroll.top - grid.height)
+
+        # Overscrolled down while shorter: returns to the top.
+        scroll.scroll_y = 0.0
+        EventLoop.idle()
+        scroll.scroll_to(w1, animate=False)
+        EventLoop.idle()
+        self.assertAlmostEqual(scroll.scroll_y, 1.0)
+        self.assertAlmostEqual(scroll.g_translate.y, scroll.top - grid.height)
+
+        # Equal height boundary: stays at scroll_y=1.0.
+        scroll.height = grid.height
+        EventLoop.idle()
+        scroll.scroll_to(w1, animate=False)
+        EventLoop.idle()
+        self.assertAlmostEqual(scroll.scroll_y, 1.0)
+        scroll.height = 400
+        EventLoop.idle()
+
+        # Content taller than the ScrollView: scrolls down to reveal the item.
+        for _ in range(6):
+            last = Widget()
+            grid.add_widget(last)
+        EventLoop.idle()
+        self.assertGreater(grid.height, scroll.height)
+        scroll.scroll_to(last, animate=False)
+        EventLoop.idle()
+        self.assertLess(scroll.scroll_y, 1.0)
+        pos = scroll.parent.to_widget(*last.to_window(*last.pos))
+        cor = scroll.parent.to_widget(*last.to_window(last.right, last.top))
+        self.assertGreaterEqual(pos[1], scroll.y)
+        self.assertLessEqual(cor[1], scroll.top)
+
 
 if __name__ == '__main__':
     import unittest
