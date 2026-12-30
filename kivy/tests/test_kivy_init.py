@@ -2,7 +2,7 @@ from kivy import (
     kivy_configure, kivy_register_post_configuration, get_includes,
     kivy_usage)
 from unittest.mock import Mock, patch
-from os import environ
+from os import environ, pathsep
 from os.path import dirname, exists, isdir, join
 import subprocess
 import sys
@@ -33,6 +33,39 @@ def test_kivy_usage():
     with patch('kivy.print') as mock_print:
         kivy_usage()
         mock_print.assert_called()
+
+
+@pytest.mark.parametrize('regular_package', (True, False))
+def test_kivy_deps_not_imported(tmp_path, regular_package):
+    """Kivy 2's kivy_deps packages would put old libraries on the DLL search
+    path (and GStreamer 1.18 plugins into a newer GStreamer), so a leftover
+    one is reported at startup, never imported."""
+    names = ('sdl2', 'gstreamer', 'private')
+    body = "raise RuntimeError('imported')\n"
+    deps = tmp_path / 'kivy_deps'
+    for name in names:
+        (deps / name).mkdir(parents=True)
+        (deps / name / '__init__.py').write_text(body)
+    if regular_package:
+        (deps / '__init__.py').write_text(body)
+
+    root = dirname(dirname(dirname(__file__)))
+    env = dict(
+        environ, KIVY_NO_ARGS='1', KIVY_NO_FILELOG='1',
+        KIVY_HOME=str(tmp_path / 'home'),
+        PYTHONPATH=pathsep.join([str(tmp_path), root]))
+    env.pop('KIVY_NO_CONSOLELOG', None)
+    result = subprocess.run(
+        [sys.executable, '-c',
+         "import sys, kivy; print('IMPORTED', "
+         "[m for m in sys.modules if m.startswith('kivy_deps')])"],
+        env=env, capture_output=True, text=True, timeout=120)
+
+    assert result.returncode == 0, result.stderr
+    assert 'IMPORTED []' in result.stdout
+    log = result.stdout + result.stderr
+    for name in names:
+        assert f'Not importing "kivy_deps.{name}"' in log
 
 
 def test_setup_py_accepts_global_options(tmp_path):
