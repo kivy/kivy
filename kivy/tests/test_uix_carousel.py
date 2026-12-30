@@ -55,6 +55,36 @@ def test_remove_widget(loop):
 
 
 @pytest.mark.parametrize(
+    ('n_slides', 'index', 'position'),
+    (
+        (0, 0, 0),
+        (0, 2, 0),
+        (1, 1, 1),
+        (3, 0, 3),
+        (3, 1, 1),
+        (3, 2, 2),
+        (3, 3, 3),
+        (3, 4, 3),
+        (3, -1, 0),
+    )
+)
+def test_add_widget_index(loop, n_slides, index, position):
+    # test issue #8388
+    from kivy.uix.carousel import Carousel
+    from kivy.uix.widget import Widget
+
+    c = Carousel(loop=loop)
+    expected = [Widget() for i in range(n_slides)]
+    for slide in expected:
+        c.add_widget(slide)
+
+    new_slide = Widget()
+    c.add_widget(new_slide, index=index)
+    expected.insert(position, new_slide)
+    assert c.slides == expected
+
+
+@pytest.mark.parametrize(
     ('n_slides', 'index', 'loop',
     'index_of_previous_slide', 'index_of_next_slide'),
     (
