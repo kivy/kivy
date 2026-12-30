@@ -212,6 +212,8 @@ class ModalView(AnchorLayout):
         self._window = Window
         self._is_open = True
         self.dispatch('on_pre_open')
+        if not self._is_open:
+            return
         Window.add_widget(self)
         Window.bind(
             on_resize=self._align_center,

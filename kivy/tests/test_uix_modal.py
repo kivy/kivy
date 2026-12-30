@@ -137,3 +137,22 @@ async def test_veto_during_open(kivy_app):
     assert opened == [modal]
     assert modal.parent is not None
     modal.dismiss(force=True, animation=False)
+
+
+@async_run(app_cls_func=modal_app)
+async def test_dismiss_in_pre_open(kivy_app):
+    modal = kivy_app.root.modal
+    modal._anim_duration = 0
+    opened = []
+    modal.bind(on_pre_open=modal.dismiss, on_open=opened.append)
+
+    modal.open()
+    await kivy_app.wait_clock_frames(2)
+    assert modal.parent is None
+    assert not opened
+
+    modal.unbind(on_pre_open=modal.dismiss)
+    modal.open(animation=False)
+    assert opened == [modal]
+    modal.dismiss(animation=False)
+    assert modal.parent is None
