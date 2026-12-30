@@ -1006,3 +1006,76 @@ class TestStartFromOnComplete:
         assert events == ['start', 'complete', 'start', 'complete']
         assert w.x == pytest.approx(100)
         assert no_animations_being_played()
+
+
+class TestCancelInHandler:
+    # A handler can cancel animations while they are being updated.
+
+    @pytest.mark.parametrize('event', ('x', 'on_progress', 'on_complete'))
+    @pytest.mark.parametrize('cancel', ('cancel', 'stop', 'cancel_all'))
+    def test_other_widget(self, sleep, event, cancel):
+        from kivy.animation import Animation
+        from kivy.uix.widget import Widget
+        a = Animation(x=100, d=.3)
+        w1 = Widget()
+        w2 = Widget()
+
+        def handler(*args):
+            if cancel == 'cancel_all':
+                Animation.cancel_all(w2)
+            else:
+                getattr(a, cancel)(w2)
+
+        a.start(w1)
+        a.start(w2)
+        if event == 'x':
+            w1.bind(x=handler)
+        else:
+            a.bind(**{event: lambda _, w, *args: w is w1 and handler()})
+        sleep(.4)
+        assert w1.x == pytest.approx(100)
+        assert w2.x < 100
+        assert no_animations_being_played()
+
+    @pytest.mark.parametrize('remove', ('cancel_property', 'stop_property'))
+    def test_later_property(self, sleep, remove):
+        from kivy.animation import Animation
+        from kivy.uix.widget import Widget
+        a = Animation(x=100, y=100, d=.3)
+        w = Widget()
+        w.bind(x=lambda *args: getattr(a, remove)(w, 'y'))
+        a.start(w)
+        sleep(.4)
+        assert w.x == pytest.approx(100)
+        assert w.y == 0
+        assert no_animations_being_played()
+
+    @pytest.mark.parametrize('end', ('cancel', 'stop'))
+    def test_whole_run(self, ec_cls, sleep, end):
+        from kivy.animation import Animation
+        from kivy.uix.widget import Widget
+        a = Animation(x=100, y=100, d=.3)
+        ec = ec_cls(a)
+        w = Widget()
+        w.bind(x=lambda *args: getattr(a, end)(w))
+        a.start(w)
+        sleep(.4)
+        # nothing is written, and no progress is sent, after the end
+        assert w.x > 0
+        assert w.y == 0
+        ec.assert_(1, False, end == 'stop')
+        assert no_animations_being_played()
+
+    @pytest.mark.parametrize('end', ('cancel', 'stop'))
+    def test_whole_run_in_the_last_frame(self, sleep, end):
+        from kivy.animation import Animation
+        from kivy.uix.widget import Widget
+        a = Animation(x=100, y=100, d=.3)
+        w = Widget()
+        w.bind(x=lambda _, x: x >= 100 and getattr(a, end)(w))
+        a.start(w)
+        sleep(.4)
+        # the properties after x reach their end values too
+        assert w.x == pytest.approx(100)
+        assert w.y == pytest.approx(100)
+        assert no_animations_being_played()
