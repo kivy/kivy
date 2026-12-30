@@ -13,12 +13,16 @@ import socket
 import threading
 from base64 import b64encode
 from datetime import datetime
+from http.client import HTTPConnection, HTTPSConnection
 from time import sleep
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import quote, urlparse, urlunparse
 
 import pytest
 
+from kivy.logger import Logger
+from kivy.network import urlrequest
 from kivy.network.urlrequest import UrlRequestUrllib as UrlRequest
+from kivy.network.urlrequest import _strip_userinfo
 
 
 # ---------------------------------------------------------------------------
@@ -243,6 +247,46 @@ def test_auth_auto(kivy_clock, httpserver):
 
 
 @pytest.mark.timeout(30)
+def test_auth_auto_percent_encoded(kivy_clock, httpserver):
+    """Percent-encoded userinfo is decoded before building the header.
+
+    Characters such as ``@``, ``:`` or ``/`` must be percent-encoded in
+    the userinfo part of a URL (RFC 3986), e.g. an e-mail address used as
+    the user name. The server must receive the decoded credentials.
+    """
+    user = 'me@example.com'
+    password = 'p@ss:w/rd%'
+    expected = _basic_auth_header(user, password)['Authorization']
+    httpserver.expect_request(
+        '/basic-auth-encoded', headers={'Authorization': expected}
+    ).respond_with_json({'authenticated': True, 'user': user})
+    httpserver.expect_request('/basic-auth-encoded') \
+        .respond_with_data('Unauthorized', status=401)
+    obj = UrlRequestQueue()
+    url = _embed_userinfo(
+        httpserver.url_for('/basic-auth-encoded'),
+        quote(user, safe=''), quote(password, safe='')
+    )
+
+    req = UrlRequest(
+        url,
+        on_success=obj._on_success,
+        on_progress=obj._on_progress,
+        on_error=obj._on_error,
+        on_failure=obj._on_failure,
+        on_redirect=obj._on_redirect,
+        debug=True,
+    )
+    wait_for_terminal_event(kivy_clock, obj.queue)
+    assert req.is_finished
+
+    ensure_called_from_thread(obj.queue)
+    check_progress_then_terminal(obj.queue)
+    assert obj.queue[-1][1] == 'success'
+    assert obj.queue[-1][2] == ({'authenticated': True, 'user': user},)
+
+
+@pytest.mark.timeout(30)
 @pytest.mark.parametrize('scheme', ('http', 'https'))
 def test_ca_file(request, kivy_clock, scheme, ca_cert_path):
     """Passing a `ca_file` should not crash on either scheme, refs #6946."""
@@ -400,6 +444,160 @@ def test_post(kivy_clock, httpserver):
 
 
 @pytest.mark.timeout(30)
+def test_caller_headers_not_modified(kivy_clock, httpserver):
+    """Credentials and cookies must not end up in the caller's dict.
+
+    A dict passed as ``req_headers`` can be reused for another host, which
+    must not receive the credentials of the first one.
+    """
+    httpserver.expect_request('/get').respond_with_data(b'ok')
+    url = httpserver.url_for('/get')
+    headers = {'Accept': 'text/plain'}
+
+    for request_url, cookies in (
+        (_embed_userinfo(url, 'user', 'passwd'), 'session=secret'),
+        (url, None),
+    ):
+        obj = UrlRequestQueue()
+        UrlRequest(
+            request_url,
+            on_success=obj._on_success,
+            on_error=obj._on_error,
+            req_headers=headers,
+            cookies=cookies,
+            user_agent='kivy-test',
+        )
+        wait_for_terminal_event(kivy_clock, obj.queue)
+        assert obj.queue[-1][1] == 'success'
+
+    first, second = (request.headers for request, _ in httpserver.log)
+    expected = _basic_auth_header('user', 'passwd')['Authorization']
+    assert first['Authorization'] == expected
+    assert first['Cookie'] == 'session=secret'
+    assert first['User-Agent'] == 'kivy-test'
+    assert 'Authorization' not in second
+    assert 'Cookie' not in second
+    assert headers == {'Accept': 'text/plain'}
+
+
+@pytest.mark.timeout(30)
+def test_proxy_request_line_has_no_credentials(kivy_clock, httpserver):
+    """Proxies log the request line, so it must not hold the password."""
+    httpserver.expect_request('/get').respond_with_data(b'ok')
+    obj = UrlRequestQueue()
+
+    UrlRequest(
+        'http://user:passwd@example.invalid:8080/get?a=1',
+        on_success=obj._on_success,
+        on_error=obj._on_error,
+        on_failure=obj._on_failure,
+        proxy_host=httpserver.host,
+        proxy_port=httpserver.port,
+    )
+    wait_for_terminal_event(kivy_clock, obj.queue)
+    assert obj.queue[-1][1] == 'success'
+
+    request, _ = httpserver.log[-1]
+    assert request.environ['REQUEST_URI'] == \
+        'http://example.invalid:8080/get?a=1'
+    # The server still has to be able to authenticate the request.
+    expected = _basic_auth_header('user', 'passwd')['Authorization']
+    assert request.headers['Authorization'] == expected
+
+
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize('url, target', (
+    ('http://[::1]/get', ('::1', 80)),
+    ('http://[2001:db8::cafe]/get', ('2001:db8::cafe', 80)),
+    ('http://[::1]:8080/get', ('::1', 8080)),
+))
+def test_ipv6_host(kivy_clock, httpserver, monkeypatch, url, target):
+    """An IPv6 host is used as is, with the default port if none is given."""
+    httpserver.expect_request('/get').respond_with_data(b'ok')
+    targets = []
+
+    class Connection(HTTPConnection):
+        def connect(self):
+            targets.append((self.host, self.port))
+            # Send the request to the test server instead.
+            self.host, self.port = httpserver.host, httpserver.port
+            super().connect()
+
+    monkeypatch.setattr(urlrequest, 'HTTPConnection', Connection)
+    obj = UrlRequestQueue()
+
+    UrlRequest(url, on_success=obj._on_success, on_error=obj._on_error)
+    wait_for_terminal_event(kivy_clock, obj.queue)
+    assert obj.queue[-1][1] == 'success'
+
+    assert targets == [target]
+    request, _ = httpserver.log[-1]
+    assert request.headers['Host'] == urlparse(url).netloc
+
+
+@pytest.mark.timeout(30)
+def test_ipv6_host_through_https_proxy(kivy_clock, monkeypatch):
+    """The proxy tunnel goes to the IPv6 address and the default port."""
+    tunnels = []
+
+    class Connection(HTTPSConnection):
+        def connect(self):
+            tunnels.append((self._tunnel_host, self._tunnel_port))
+            raise OSError('no connection in this test')
+
+    monkeypatch.setattr(urlrequest, 'HTTPSConnection', Connection)
+    obj = UrlRequestQueue()
+
+    UrlRequest(
+        'https://[2001:db8::cafe]/get',
+        on_success=obj._on_success,
+        on_error=obj._on_error,
+        proxy_host='proxy.invalid',
+        proxy_port=3128,
+    )
+    wait_for_terminal_event(kivy_clock, obj.queue)
+    assert obj.queue[-1][1] == 'error'
+    assert tunnels == [('2001:db8::cafe', 443)]
+
+
+@pytest.mark.timeout(30)
+def test_debug_log_has_no_credentials(kivy_clock, httpserver, monkeypatch):
+    """``debug=True`` logs the url without the user name and password."""
+    messages = []
+    monkeypatch.setattr(Logger, 'debug', messages.append)
+    httpserver.expect_request('/get').respond_with_data(b'ok')
+    url = httpserver.url_for('/get')
+    obj = UrlRequestQueue()
+
+    UrlRequest(
+        _embed_userinfo(url, 'user', 'passwd'),
+        on_success=obj._on_success,
+        on_error=obj._on_error,
+        debug=True,
+    )
+    wait_for_terminal_event(kivy_clock, obj.queue)
+
+    assert any(f'Fetch url <{url}>' in message for message in messages)
+    assert not any('passwd' in message for message in messages)
+
+
+@pytest.mark.parametrize('url, expected', (
+    ('http://user:passwd@host:80/a?b=c#d', 'http://host:80/a?b=c#d'),
+    ('http://user@host/', 'http://host/'),
+    ('http://user:p@ss@host/', 'http://host/'),
+    ('http://user:passwd@[::1]:80/', 'http://[::1]:80/'),
+    # An "@" after the host is not a separator.
+    ('http://host/a@b?c=d@e#f@g', 'http://host/a@b?c=d@e#f@g'),
+    ('http://host?c=d@e', 'http://host?c=d@e'),
+    # Used for error messages, so it must accept malformed urls.
+    ('http://user:passwd@[host/', 'http://[host/'),
+    ('', ''),
+))
+def test_strip_userinfo(url, expected):
+    assert _strip_userinfo(url) == expected
+
+
+@pytest.mark.timeout(30)
 def test_decode_json(kivy_clock, httpserver):
     """An ``application/json`` response is auto-parsed into a Python object."""
     httpserver.expect_request('/data').respond_with_json({'a': 1, 'b': [2, 3]})
@@ -441,6 +639,28 @@ def test_decode_disabled(kivy_clock, httpserver):
     # Still a string (utf-8 decoded), but never passed through json.loads.
     assert isinstance(result, str)
     assert json.loads(result) == body
+
+
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize('content_type', [
+    'application/octet-stream',
+    'Application/Octet-Stream; charset=utf-8',
+])
+def test_decode_disabled_binary(kivy_clock, httpserver, content_type):
+    """A binary response can also be valid UTF-8."""
+    body = b'\x00'
+    httpserver.expect_request('/blob', method='POST').respond_with_data(
+        body, content_type=content_type,
+    )
+    obj = UrlRequestQueue()
+    req = UrlRequest(
+        httpserver.url_for('/blob'), method='POST',
+        on_success=obj._on_success, decode=False,
+    )
+    wait_for_terminal_event(kivy_clock, obj.queue)
+    assert req.is_finished
+    assert obj.queue[-1][1] == 'success'
+    assert obj.queue[-1][2] == (body,)
 
 
 @pytest.mark.timeout(30)

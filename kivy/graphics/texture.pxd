@@ -35,6 +35,7 @@ cdef class Texture:
     cdef void reload(self)
     cdef void _reload_propagate(self, Texture texture)
     cdef void allocate(self)
+    cdef void create_empty(self)
 
     cpdef flip_vertical(self)
     cpdef flip_horizontal(self)
@@ -46,4 +47,5 @@ cdef class TextureRegion(Texture):
     cdef int y
     cdef Texture owner
     cdef void reload(self)
+    cdef void create_empty(self)
     cpdef bind(self)

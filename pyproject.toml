@@ -69,7 +69,7 @@ Documentation = "https://kivy.org/doc/stable/"
 tuio = ["oscpy"]
 # resvg-py is pre-1.0, so a minor release can change svg_to_bytes(), which the
 # resvg SVG provider calls.
-resvg = ["resvg-py>=0.5,<0.6", "pillow>=13,<14"]
+resvg = ["resvg-py>=0.6,<0.7", "pillow>=13,<14"]
 dev = [
     # Temporary cap until https://github.com/ionelmc/pytest-benchmark/issues/321
     "pytest>=3.6,<9.2",
@@ -84,6 +84,8 @@ dev = [
     "responses",
     "ruff>=0.8.3,<1.0.0",
     'tomli; python_version < "3.11"',
+    # For the setup.py test. Same range as in [build-system].
+    "cython>=0.29.1,<=3.2.0",
 ]
 docs = [
     "sphinx==9.1.0"
@@ -142,6 +144,11 @@ python_versions = "3.11 - 3.14"
 # The Android app bundles libc++_shared.so separately
 environment = { ANDROID_API_LEVEL = "21" }
 repair-wheel-command = "cp {wheel} {dest_dir}/"
+
+[tool.cibuildwheel.ios]
+# The bundled ANGLE and ThorVG frameworks need iOS 16.0. cibuildwheel's default
+# is 13.0. The wheel tag stays ios_13_0: it does not follow this setting.
+environment = { IPHONEOS_DEPLOYMENT_TARGET = "16.0" }
 
 [tool.coverage.run]
 parallel = true

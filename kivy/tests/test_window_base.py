@@ -1,7 +1,11 @@
+import math
 import os
+import struct
 import sys
 import tempfile
+import threading
 import types
+import zlib
 from itertools import product
 from unittest import mock
 
@@ -28,6 +32,127 @@ class WindowBaseTest(GraphicUnitTest):
             assert not win.trigger_create_window.is_triggered
         finally:
             win.unbind(left=left, top=top)
+
+    def test_custom_titlebar_updates_window_border(self):
+        win = self.Window
+        if type(win).__name__ != 'WindowSDL':
+            pytest.skip('custom_titlebar is only implemented for SDL3')
+        assert not win.custom_titlebar and not win.borderless
+        real_win = win._win
+        win._win = mock.Mock(wraps=real_win)
+        set_border_state = win._win.set_border_state
+        try:
+            win.custom_titlebar = True
+            self.advance_frames(1)
+            set_border_state.assert_called_with(True)
+            win.custom_titlebar = False
+            self.advance_frames(1)
+            set_border_state.assert_called_with(False)
+        finally:
+            win._win = real_win
+            win.custom_titlebar = False
+            real_win.set_border_state(win.borderless)
+
+    def test_custom_titlebar_toggle_updates_drag_area(self):
+        from kivy.uix.widget import Widget
+
+        win = self.Window
+        if type(win).__name__ != 'WindowSDL':
+            pytest.skip('custom_titlebar is only implemented for SDL3')
+        real_win = win._win
+        win._win = mock.Mock(wraps=real_win)
+        set_titlebar = win._win.set_custom_titlebar
+        titlebar = Widget()
+        try:
+            win.custom_titlebar = True
+            set_titlebar.assert_not_called()
+            win.set_custom_titlebar(titlebar)
+            set_titlebar.assert_called_once_with(titlebar)
+            win.custom_titlebar = False
+            set_titlebar.assert_called_with(None)
+            win.custom_titlebar = True
+            set_titlebar.assert_called_with(titlebar)
+        finally:
+            win.custom_titlebar = False
+            win._win = real_win
+            win.titlebar_widget = None
+            real_win.set_border_state(win.borderless)
+
+    def test_set_custom_titlebar_returns_whether_it_worked(self):
+        from kivy.uix.widget import Widget
+
+        win = self.Window
+        if type(win).__name__ != 'WindowSDL':
+            pytest.skip('custom_titlebar is only implemented for SDL3')
+        real_win = win._win
+        titlebar = Widget()
+        try:
+            assert win.set_custom_titlebar(titlebar) is False
+            win.custom_titlebar = True
+            assert win.set_custom_titlebar(titlebar) is True
+            # SDL returns false where the video driver has no hit test.
+            win._win = mock.Mock(wraps=real_win)
+            win._win.set_custom_titlebar.side_effect = lambda widget: 0
+            assert win.set_custom_titlebar(titlebar) is False
+        finally:
+            win._win = real_win
+            win.custom_titlebar = False
+            win.titlebar_widget = None
+            real_win.set_border_state(win.borderless)
+
+    def test_custom_titlebar_drag_area_uses_pixels(self):
+        from kivy.uix.widget import Widget
+
+        if type(self.Window).__name__ != 'WindowSDL':
+            pytest.skip('custom_titlebar is only implemented for SDL3')
+        from kivy.core.window._window_sdl3 import is_titlebar_drag_point
+
+        # SDL reports points, while widgets are placed in pixels.
+        for density in (1., 1.5, 2.):
+            def scaled(*values):
+                return [value * density for value in values]
+
+            titlebar = Widget(pos=scaled(0, 500), size=scaled(400, 40))
+            button = Widget(pos=scaled(300, 500), size=scaled(100, 40))
+            button.draggable = False
+            titlebar.add_widget(button)
+
+            assert is_titlebar_drag_point(titlebar, 200, 520, density)
+            assert not is_titlebar_drag_point(titlebar, 350, 520, density)
+            assert not is_titlebar_drag_point(titlebar, 200, 400, density)
+
+            # The app decides, with a point in the widget's coordinates.
+            for drag in (True, False):
+                titlebar.in_drag_area = mock.Mock(return_value=drag)
+                assert is_titlebar_drag_point(
+                    titlebar, 350, 520, density) is drag
+                titlebar.in_drag_area.assert_called_once_with(
+                    *scaled(350, 520))
+
+    def test_window_is_created_without_border_for_custom_titlebar(self):
+        class SetupCalled(Exception):
+            pass
+
+        win = self.Window
+        if type(win).__name__ != 'WindowSDL':
+            pytest.skip('custom_titlebar is only implemented for SDL3')
+        real_win = win._win
+        win._win = mock.Mock()
+        # Stop before a second window and canvas are created.
+        win._win.setup_window.side_effect = SetupCalled
+        win.initialized = False
+        try:
+            for custom_titlebar in (True, False):
+                win.custom_titlebar = custom_titlebar
+                with pytest.raises(SetupCalled):
+                    win.create_window()
+                borderless = win._win.setup_window.call_args.args[4]
+                assert borderless is custom_titlebar
+        finally:
+            win.custom_titlebar = False
+            win.trigger_create_window.cancel()
+            win.initialized = True
+            win._win = real_win
 
     def test_to_normalized_pos(self):
         win = self.Window
@@ -363,6 +488,29 @@ class WindowOpacityTest(GraphicUnitTest):
             self.Window.opacity = opacity
             self.assertEqual(self.Window.opacity, opacity)
 
+    def test_window_opacity_reports_success_and_failure(self):
+        win = self.Window
+        if type(win).__name__ != 'WindowSDL':
+            self.skipTest('Window.opacity is only implemented for SDL3')
+        opacity = self.get_new_opacity_value()
+        observer = mock.Mock()
+        win.bind(opacity=observer)
+        LoggerHistory.clear_history()
+        try:
+            win.opacity = opacity
+        finally:
+            win.unbind(opacity=observer)
+        # Ask SDL, as some video drivers can't change the opacity.
+        applied = math.isclose(
+            win._win.get_window_opacity(), opacity, abs_tol=1e-5)
+        assert observer.called is applied
+        assert bool(LoggerHistory.history) is not applied
+
+        # Without a window, SDL refuses the change.
+        LoggerHistory.clear_history()
+        assert type(win._win)().set_window_opacity(opacity) is False
+        assert LoggerHistory.history
+
     def test_window_opacity_clamping_positive(self):
         if self.check_opacity_support():
             self.Window.opacity = 1.5
@@ -372,6 +520,124 @@ class WindowOpacityTest(GraphicUnitTest):
         if self.check_opacity_support():
             self.Window.opacity = -1.5
             self.assertEqual(self.Window.opacity, 0.0)
+
+
+class WindowSDLFailureTest(GraphicUnitTest):
+    # SDL3 returns false on failure, where SDL2 returned a negative number.
+
+    def setUp(self):
+        super().setUp()
+        if type(self.Window).__name__ != 'WindowSDL':
+            self.skipTest('Only for the SDL3 window provider')
+
+    def get_messages(self, level, func, *args):
+        from kivy.core.window import _window_sdl3
+        with mock.patch.object(_window_sdl3, 'Logger') as logger:
+            func(*args)
+        return [call.args[0] for call in getattr(logger, level).call_args_list]
+
+    def set_vsync_without_context(self, vsync):
+        # The GL context is only current in the main thread, so SDL refuses
+        # to set the swap interval in another one.
+        messages = []
+        thread = threading.Thread(target=lambda: messages.extend(
+            self.get_messages('debug', self.Window._win.set_vsync, vsync)))
+        thread.start()
+        thread.join()
+        return messages
+
+    def test_vsync_failure_tries_fallback(self):
+        for vsync in (-1, 2):
+            assert self.set_vsync_without_context(vsync)[1:] == [
+                'WindowSDL: requested vsync failed, '
+                'trying fallback to 1: failed']
+
+    def test_vsync_failure_without_fallback(self):
+        for vsync in (0, 1):
+            assert self.set_vsync_without_context(vsync)[1:] == [
+                'WindowSDL: requested vsync failed']
+
+    def test_shape_failure_is_logged(self):
+        from kivy.core.image import ImageLoader
+        from kivy.resources import resource_find
+
+        image = ImageLoader.load(
+            resource_find('data/logo/kivy-icon-32.png'))
+        # Without a window, SDL refuses the shape.
+        storage = type(self.Window._win)()
+        messages = self.get_messages('error', storage.set_shape, image)
+        assert len(messages) == 1
+        assert messages[0].startswith('Window: Setting shape failed: ')
+        assert "b'" not in messages[0]
+
+
+class WindowShapeTest(GraphicUnitTest):
+
+    def setUp(self):
+        super().setUp()
+        if type(self.Window).__name__ != 'WindowSDL':
+            self.skipTest('Only for the SDL3 window provider')
+
+    def set_shape(self, opacity):
+        # Write the PNG here, as the ImageIO provider saves without alpha.
+        def chunk(name, data):
+            return (struct.pack('>I', len(data)) + name + data
+                    + struct.pack('>I', zlib.crc32(name + data)))
+
+        size = 4
+        header = struct.pack('>IIBBBBB', size, size, 8, 6, 0, 0, 0)
+        row = b'\0' + bytes([255, 255, 255, opacity] * size)
+        filename = os.path.join(self.folder.name, f'{opacity}.png')
+        with open(filename, 'wb') as f:
+            f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header)
+                    + chunk(b'IDAT', zlib.compress(row * size))
+                    + chunk(b'IEND', b''))
+        self.Window.shape_image = filename
+
+    def draw_once(self):
+        from kivy.graphics import opengl as gl
+
+        self.Window.dispatch('on_draw')
+        # Stay near the corner: other tests leave a density behind that makes
+        # Window.size larger than the surface. ANGLE on Metal can't read RGB.
+        return tuple(gl.glReadPixels(
+            5, 5, 1, 1, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE))[:3]
+
+    def test_shape_applies_to_the_first_draw(self):
+        from kivy.graphics import Color, Rectangle
+
+        win = self.Window
+        context = win.render_context
+        instructions = list(context.children)
+        shader = context.shader.fs
+        clearcolor = win.clearcolor
+        self.folder = tempfile.TemporaryDirectory()
+        try:
+            win.clearcolor = 0, 0, 0, 1
+            with win.canvas:
+                Color(1, 1, 1, 1)
+                Rectangle(size=win.size)
+            assert self.draw_once() == (255, 255, 255)
+
+            # The test window isn't shaped, so only check the drawing.
+            win._set_fsshader_for_shape()
+            with mock.patch.object(win, '_set_shape') as set_shape:
+                for opacity in (0, 255, 0):
+                    self.set_shape(opacity)
+                    assert self.draw_once() == (opacity,) * 3
+            assert set_shape.call_count == 3
+            # Changing the shape must not pile up instructions.
+            assert len(context.children) == len(instructions) + 1
+        finally:
+            win.shape_image = ''
+            win._shape_binding = None
+            for instruction in list(context.children):
+                if instruction not in instructions:
+                    context.remove(instruction)
+            context.shader.fs = shader
+            win.canvas.clear()
+            win.clearcolor = clearcolor
+            self.folder.cleanup()
 
 
 class WindowNativeHandleTest(GraphicUnitTest):

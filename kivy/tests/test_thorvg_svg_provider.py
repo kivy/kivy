@@ -319,6 +319,18 @@ class TestThorvgSvgLoad:
         assert img2.texture is not None
         assert max(img2.texture.width, img2.texture.height) == 1024
 
+    def test_rectangle_source_uri_with_size_param(
+            self, thorvg, kivy_window, svg_path):
+        """Rectangle resolves its source with resource_find() first."""
+        from kivy.graphics import Canvas, Rectangle
+        # house.svg is 24x24, so the floor decides the size. Do not use 64
+        # here: the texture shown for a missing file is 64x64.
+        house_svg = os.path.join(os.path.dirname(svg_path), 'house.svg')
+        with Canvas():
+            rect = Rectangle(
+                source='@image_provider:thorvg_svg[size=128](%s)' % house_svg)
+        assert rect.texture.size == (128, 128)
+
 
 # ThorVG rejects this markup cleanly.  Do not use truncated SVG markup here:
 # ThorVG can crash the process on unterminated documents.
@@ -412,6 +424,20 @@ class TestThorvgSvgCacheKey:
         a = CoreImage(house_svg)
         b = CoreImage(house_svg)
         assert a.texture is b.texture
+
+    def test_sized_uri_after_context_reload(
+            self, thorvg, kivy_window, house_svg):
+        from kivy.core.image import Image as CoreImage
+        from kivy.graphics.context import get_context
+        from kivy.utils import platform
+
+        if platform == 'macosx':
+            pytest.skip('get_context().reload() fails on macOS CI')
+
+        a = CoreImage(f'@image_provider:thorvg_svg[size=64]({house_svg})')
+        pixels = a.texture.pixels
+        get_context().reload()
+        assert a.texture.pixels == pixels
 
 
 if __name__ == '__main__':

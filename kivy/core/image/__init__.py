@@ -278,6 +278,24 @@ within the zip archive::
 Note that in strict mode, if the specified provider cannot load any image in
 the zip, a ``ValueError`` will be raised immediately.
 
+Animated webp files
+~~~~~~~~~~~~~~~~~~~
+
+The ``sdl3`` and ``imageio`` providers only load the first frame of an animated
+``webp`` file, and both come before ``pil`` in the default order. To play the
+animation, install Pillow and request its provider::
+
+    from kivy.core.image import Image as CoreImage
+    anim = CoreImage('anim.webp', image_provider='pil')
+
+In KV language::
+
+    Image:
+        source: 'anim.webp'
+        image_provider: 'pil'
+
+If only the first frame was loaded, Kivy logs a warning.
+
 '''
 import os
 import re
@@ -286,12 +304,6 @@ from urllib.parse import unquote_to_bytes
 from filetype import guess_extension
 
 __all__ = ('Image', 'ImageLoader', 'ImageData')
-
-# Regex for @image_provider:providername[optional_params](path) URI scheme.
-# Groups: (provider_name, params_string_or_None, path)
-_provider_uri_re = re.compile(
-    r'^@image_provider:(\w+)(?:\[([^\]]*)\])?\((.+)\)$'
-)
 
 
 def _parse_uri_params(params_str):
@@ -325,7 +337,7 @@ from kivy.logger import Logger
 from kivy.cache import Cache
 from kivy.clock import Clock
 from kivy.atlas import Atlas
-from kivy.resources import resource_find
+from kivy.resources import resource_find, _provider_uri_re
 from kivy.utils import platform, path_to_str
 from kivy.setupconfig import USE_SDL3
 import zipfile
@@ -475,6 +487,9 @@ class ImageLoaderBase(object):
     # This must be set by provider implementations. Use
     # Image.available_providers() to query available provider names.
 
+    _reload_filename = None
+    # Where Texture.reload() finds the image, if that isn't `filename`.
+
     def __init__(self, filename, **kwargs):
         self._mipmap = kwargs.get('mipmap', False)
         self.keep_data = kwargs.get('keep_data', False)
@@ -514,17 +529,18 @@ class ImageLoaderBase(object):
 
     def _get_texture(self, count, imagedata_provider):
         fname = self.filename
-        base_uid = f'{fname}|{self._mipmap:d}|{count:d}'
-        uid = f'{base_uid}{self._cache_key_suffix}'
+        options = f'{self._mipmap:d}|{count:d}{self._cache_key_suffix}'
+        uid = f'{fname}|{options}'
         texture = Cache.get('kv.texture', uid)
 
         if texture is None:
             imagedata = imagedata_provider()
             if imagedata is None:
                 return None
-            source = (f"{'zip|' if fname.endswith('.zip') else ''}"
-                      f"{self._nocache}|")
-            imagedata.source = f'{source}{base_uid}'
+            # Texture.reload() loads the image again with these values
+            imagedata.source = (
+                f"{'zip|' if fname.endswith('.zip') else ''}{self._nocache}|"
+                f'{self._reload_filename or fname}|{options}')
             texture = Texture.create_from_data(
                 imagedata, mipmap=self._mipmap)
             if not self._nocache:
@@ -608,6 +624,25 @@ def _is_ignored_zip_entry(zfilename):
         return True
     name = zfilename.rsplit('/', 1)[-1]
     return not name or name.startswith('.')
+
+
+def _is_animated_webp(filename, rawdata, start):
+    # `rawdata` is None for a file, `start` for a stream that can't seek.
+    if rawdata is None:
+        try:
+            with open(filename, 'rb') as f:
+                header = f.read(21)
+        except OSError:
+            return False
+    elif start is None:
+        return False
+    else:
+        rawdata.seek(start)
+        header = rawdata.read(21)
+    # The animation flag is in the VP8X chunk, always the first one:
+    # https://developers.google.com/speed/webp/docs/riff_container
+    return (len(header) == 21 and header[:4] == b'RIFF' and
+            header[8:16] == b'WEBPVP8X' and bool(header[20] & 0x02))
 
 
 def _copy_imagedata(src):
@@ -922,6 +957,15 @@ class ImageLoader(object):
             result._cache_key_suffix = _build_cache_key_suffix(
                 image_provider, kwargs.get('render_size')
             )
+            # SDL3 and ImageIO only load the first frame of an animated webp.
+            if (ext == 'webp' and len(result._data) == 1 and
+                    result._provider_name != 'pil' and
+                    _is_animated_webp(filename, rawdata, start)):
+                Logger.warning(
+                    f'Image: {result._provider_name} only loads the first '
+                    f'frame of the animated webp <{filename}>. To play it, '
+                    "use image_provider='pil', which needs Pillow."
+                )
         return result
 
     @staticmethod
@@ -1486,6 +1530,10 @@ class Image(EventDispatcher):
         .. versionchanged:: 3.0.0
             `filename` may be a :class:`os.PathLike` (e.g. :class:`pathlib.Path`)
             in addition to a ``str`` or a BytesIO-like object.
+
+            An exception is raised if the image can't be written, for example
+            because the folder doesn't exist or the disk is full. Before,
+            most image providers returned True.
 
         '''
         # Coerce os.PathLike -> str (BytesIO-like objects pass through).

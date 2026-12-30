@@ -217,6 +217,9 @@ cdef class Fbo(RenderContext):
 
         # apply any changes if needed
         self._texture.bind()
+        if self._texture.id == 0:
+            # its image is still being downloaded
+            self._texture.create_empty()
 
         # create framebuffer
         cgl.glGenFramebuffers(1, &f_id)
@@ -269,7 +272,7 @@ cdef class Fbo(RenderContext):
 
         # attach the framebuffer to our texture
         cgl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                self._texture._target, self._texture._id, 0)
+                self._texture._target, self._texture.id, 0)
 
         # check the status of the framebuffer
         status = cgl.glCheckFramebufferStatus(GL_FRAMEBUFFER)
@@ -396,6 +399,10 @@ cdef class Fbo(RenderContext):
         # handled by us.
         self.create_fbo()
         self.flag_update()
+        if self._texture._proxyimage is not None:
+            # The image is still being downloaded. This is called again when
+            # it's there.
+            return
         # notify observers
         for callback in self.observers[:]:
             method = callback()

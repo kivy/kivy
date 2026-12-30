@@ -551,6 +551,12 @@ class TextInput(FocusBehavior, Widget):
         self._long_touch_ev = None
         self._do_blink_cursor_ev = Clock.create_trigger(
             self._do_blink_cursor, .5, interval=True)
+        self._trigger_cursor_reset = Clock.create_trigger(
+            self._reset_cursor_blink)
+        self._trigger_show_handles = Clock.create_trigger(
+            self._show_handles, .05)
+        self._trigger_update_cutbuffer = Clock.create_trigger(
+            self._update_cutbuffer)
         self._refresh_line_options_ev = None
         self._scroll_distance_x = 0
         self._scroll_distance_y = 0
@@ -596,15 +602,6 @@ class TextInput(FocusBehavior, Widget):
         fbind('base_direction', refresh_line_options)
         fbind('text_language', refresh_line_options)
 
-        def handle_readonly(instance, value):
-            if value and (not _is_desktop or not self.allow_copy):
-                self.is_focusable = False
-            if (not (value or self.disabled) or _is_desktop and
-                    self._keyboard_mode == 'system'):
-                self._editable = True
-            else:
-                self._editable = False
-
         fbind('padding', update_text_options)
         fbind('tab_width', update_text_options)
         fbind('font_size', update_text_options)
@@ -615,18 +612,11 @@ class TextInput(FocusBehavior, Widget):
 
         fbind('pos', trigger_update_graphics)
         fbind('halign', trigger_update_graphics)
-        fbind('readonly', handle_readonly)
+        fbind('readonly', self._handle_readonly)
         fbind('focus', self._on_textinput_focused)
-        handle_readonly(self, self.readonly)
 
         handles = self._trigger_position_handles = Clock.create_trigger(
             self._position_handles)
-        self._trigger_show_handles = Clock.create_trigger(
-            self._show_handles, .05)
-        self._trigger_cursor_reset = Clock.create_trigger(
-            self._reset_cursor_blink)
-        self._trigger_update_cutbuffer = Clock.create_trigger(
-            self._update_cutbuffer)
         refresh_line_options()
         self._trigger_refresh_text()
 
@@ -638,6 +628,24 @@ class TextInput(FocusBehavior, Widget):
 
         if platform == 'linux':
             self._ensure_clipboard()
+
+        if self.focus and self._editable:
+            # focus was set by a keyword argument or a kv rule before the
+            # binding above, so the cursor doesn't blink yet
+            self._trigger_cursor_reset()
+
+    def _init_focusable(self):
+        self._handle_readonly(self, self.readonly)
+        super()._init_focusable()
+
+    def _handle_readonly(self, instance, value):
+        if value and (not _is_desktop or not self.allow_copy):
+            self.is_focusable = False
+        if (not (value or self.disabled) or _is_desktop and
+                self._keyboard_mode == 'system'):
+            self._editable = True
+        else:
+            self._editable = False
 
     def on_text_validate(self):
         pass
@@ -677,13 +685,8 @@ class TextInput(FocusBehavior, Widget):
         offset = 0
         row = int(self.cursor_row)
         col = int(self.cursor_col)
-        lines = self._lines
-        if col and row < len(lines):
-            offset = self._get_text_width(
-                lines[row][:col],
-                self.tab_width,
-                self._label_cached
-            )
+        if col and row < len(self._lines):
+            offset = self._get_col_offset(row, col)
         return offset
 
     def get_cursor_from_index(self, index):
@@ -812,13 +815,7 @@ class TextInput(FocusBehavior, Widget):
 
         if len_str > 1 or substring == u'\n' or\
             (substring == u' ' and _lines_flags[row] != FL_IS_LINEBREAK) or\
-            (row + 1 < len(_lines) and
-             _lines_flags[row + 1] != FL_IS_LINEBREAK) or\
-            (self._get_text_width(
-                new_text,
-                self.tab_width,
-                self._label_cached) > (self.width - self.padding[0] -
-                                       self.padding[2])):
+                self._is_wrap_needed(row, new_text):
             # Avoid refreshing text on every keystroke.
             # Allows for faster typing of text when the amount of text in
             # TextInput gets large.
@@ -837,6 +834,15 @@ class TextInput(FocusBehavior, Widget):
         self.cursor = self.get_cursor_from_index(cindex + len_str)
         # handle undo and redo
         self._set_unredo_insert(cindex, cindex + len_str, substring, from_undo)
+
+    def _is_wrap_needed(self, row, text):
+        # Whether the line has to be wrapped again after the text of the row
+        # changed
+        flags = self._lines_flags
+        if row + 1 < len(flags) and flags[row + 1] != FL_IS_LINEBREAK:
+            return True
+        width = self._get_text_width(text, self.tab_width, self._label_cached)
+        return width > self.width - self.padding[0] - self.padding[2]
 
     def _get_line_from_cursor(self, start, new_text, lines=None,
                               lines_flags=None):
@@ -1405,10 +1411,6 @@ class TextInput(FocusBehavior, Widget):
             len(lines) - 1
         ))
 
-        get_text_width = self._get_text_width
-        tab_width = self.tab_width
-        label_cached = self._label_cached
-
         # Offset for horizontal text alignment
         xoff = 0
         halign = self.halign
@@ -1427,17 +1429,17 @@ class TextInput(FocusBehavior, Widget):
                 0, int(viewport_width - self._get_row_width(cursor_y))
             )
 
-        for i in range(0, len(lines[cursor_y])):
-            line_y = lines[cursor_y]
-
+        offset = 0
+        for i, next_offset in enumerate(self._get_col_offsets(cursor_y)):
             if cursor_x + scroll_x < (
                 xoff
-                + get_text_width(line_y[:i], tab_width, label_cached)
-                + get_text_width(line_y[i], tab_width, label_cached) * 0.6
+                + offset
+                + (next_offset - offset) * 0.6
                 + padding_left
             ):
                 cursor_x = i
                 break
+            offset = next_offset
         else:
             cursor_x = len(lines[cursor_y])
 
@@ -2110,6 +2112,16 @@ class TextInput(FocusBehavior, Widget):
     def _update_cutbuffer(self, *args):
         CutBuffer.set_cutbuffer(self.selection_text)
 
+    def _get_col_offset(self, row, col):
+        """Return the width of the text before the column in the row"""
+        return self._get_text_width(
+            self._lines[row][:col], self.tab_width, self._label_cached)
+
+    def _get_col_offsets(self, row):
+        """Return the widths of the text up to and including each column"""
+        return (self._get_col_offset(row, col + 1)
+                for col in range(len(self._lines[row])))
+
     def _get_text_width(self, text, tab_width, _label_cached):
         """Return the width of a text, according to the current line options"""
         kw = self._get_line_options()
@@ -2153,7 +2165,8 @@ class TextInput(FocusBehavior, Widget):
     def _reset_cursor_blink(self, *args):
         self._do_blink_cursor_ev.cancel()
         self._cursor_blink = False
-        self._do_blink_cursor_ev()
+        if self.focus:  # it can be lost after this was triggered
+            self._do_blink_cursor_ev()
 
     def on_cursor(self, instance, value):
         """
@@ -2222,22 +2235,18 @@ class TextInput(FocusBehavior, Widget):
             cursor = None
         else:
             cursor = self.cursor_index()
-            _lines, self._lines_flags = self._split_smart(text)
-        _lines_labels = []
-        _line_rects = []
-        _create_label = self._create_line_label
-
-        for x in _lines:
-            lbl = _create_label(x)
-            _lines_labels.append(lbl)
-            _line_rects.append(Rectangle(size=lbl.size))
+            _lines, _lines_flags = self._split_smart(text)
+            self._lines_flags = _lines_flags
+        _lines_labels = self._create_lines_labels(_lines, _lines_flags)
+        _line_rects = [Rectangle(size=lbl.size) for lbl in _lines_labels]
 
         if mode == 'all':
             self._lines_labels = _lines_labels
             self._lines_rects = _line_rects
             self._lines[:] = _lines
         elif mode == 'del':
-            if finish > start:
+            # a single row was already changed, unless it has to be wrapped now
+            if finish > start or len(_lines) > 1:
                 self._insert_lines(start, finish + 1, len_lines,
                                    _lines_flags, _lines, _lines_labels,
                                    _line_rects)
@@ -2511,11 +2520,7 @@ class TextInput(FocusBehavior, Widget):
         # local references to avoid dot lookups later
         padding_left, padding_top, padding_right, padding_bottom = self.padding
         rects = self._lines_rects
-        label_cached = self._label_cached
-        lines = self._lines
-        tab_width = self.tab_width
         top = self.top
-        get_text_width = self._get_text_width
         get_cursor_from_index = self.get_cursor_from_index
         draw_selection = self._draw_selection
         canvas_add = self.canvas.add
@@ -2550,10 +2555,6 @@ class TextInput(FocusBehavior, Widget):
                 line_num,
                 (selection_start_col, selection_start_row),
                 (selection_end_col, selection_end_row),
-                lines,
-                get_text_width,
-                tab_width,
-                label_cached,
                 width_minus_padding,
                 padding_left,
                 padding_right,
@@ -2570,10 +2571,6 @@ class TextInput(FocusBehavior, Widget):
         line_num,
         selection_start,
         selection_end,
-        lines,
-        get_text_width,
-        tab_width,
-        label_cached,
         width_minus_padding,
         padding_left,
         padding_right,
@@ -2594,21 +2591,12 @@ class TextInput(FocusBehavior, Widget):
         end = x + w
 
         if line_num == selection_start_row:
-            line = lines[line_num]
             beg -= self.scroll_x
-            beg += get_text_width(
-                line[:selection_start_col],
-                tab_width,
-                label_cached
-            )
+            beg += self._get_col_offset(line_num, selection_start_col)
 
         if line_num == selection_end_row:
-            line = lines[line_num]
-            end = (x - self.scroll_x) + get_text_width(
-                line[:selection_end_col],
-                tab_width,
-                label_cached
-            )
+            end = (x - self.scroll_x) + self._get_col_offset(
+                line_num, selection_end_col)
 
         beg = boundary(beg, x, x + width_minus_padding)
         end = boundary(end, x, x + width_minus_padding)
@@ -2712,6 +2700,10 @@ class TextInput(FocusBehavior, Widget):
             }
             self._label_cached = Label(**kw)
         return self._line_options
+
+    def _create_lines_labels(self, lines, lines_flags, hint=False):
+        # Create the labels of some consecutive lines
+        return [self._create_line_label(line, hint=hint) for line in lines]
 
     def _create_line_label(self, text, hint=False):
         # Create a label from a text, using line options
@@ -3197,14 +3189,10 @@ class TextInput(FocusBehavior, Widget):
 
     def _refresh_hint_text(self):
         _lines, self._hint_text_flags = self._split_smart(self.hint_text)
-        _hint_text_labels = []
-        _hint_text_rects = []
-        _create_label = self._create_line_label
-
-        for x in _lines:
-            lbl = _create_label(x, hint=True)
-            _hint_text_labels.append(lbl)
-            _hint_text_rects.append(Rectangle(size=lbl.size))
+        _hint_text_labels = self._create_lines_labels(
+            _lines, self._hint_text_flags, hint=True)
+        _hint_text_rects = [
+            Rectangle(size=lbl.size) for lbl in _hint_text_labels]
 
         self._hint_text_lines[:] = _lines
         self._hint_text_labels = _hint_text_labels

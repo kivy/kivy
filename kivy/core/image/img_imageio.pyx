@@ -19,10 +19,8 @@ __all__ = ('ImageLoaderImageIO', )
 from kivy.logger import Logger
 from kivy.core.image import ImageLoaderBase, ImageData, ImageLoader
 
-from array import array
 from libcpp cimport bool
-from libc.stdlib cimport malloc, free
-from libc.string cimport memcpy
+from libc.stdlib cimport free
 
 ctypedef unsigned long size_t
 ctypedef signed long CFIndex
@@ -61,26 +59,28 @@ cdef extern from "CoreFoundation/CFBase.h" nogil:
 
 cdef extern from "CoreFoundation/CFURL.h" nogil:
     ctypedef void *CFURLRef
-    ctypedef int CFURLPathStyle
-    int kCFURLPOSIXPathStyle
     CFURLRef CFURLCreateFromFileSystemRepresentation(
             CFAllocatorRef, unsigned char *, CFIndex, bool)
-    CFURLRef CFURLCreateWithFileSystemPath(CFAllocatorRef allocator,
-            CFStringRef filePath, CFURLPathStyle pathStyle, int isDirectory)
 
 cdef extern from "CoreFoundation/CFDictionary.h":
     ctypedef void *CFDictionaryRef
 
 cdef extern from "CoreFoundation/CoreFoundation.h" nogil:
+    CFDataRef CFDataCreate(
+                CFAllocatorRef, const unsigned char *, CFIndex length)
     CFDataRef CFDataCreateWithBytesNoCopy(
                 CFAllocatorRef, const unsigned char *, int length,
                 CFAllocatorRef)
+    ctypedef void *CFMutableDataRef
+    CFMutableDataRef CFDataCreateMutable(CFAllocatorRef, CFIndex capacity)
+    CFIndex CFDataGetLength(CFDataRef)
 
 cdef extern from "CoreGraphics/CGImage.h" nogil:
     ctypedef void *CGImageRef
     void CGImageRelease(CGImageRef image)
     size_t CGImageGetWidth(CGImageRef)
     size_t CGImageGetHeight(CGImageRef)
+    int kCGImageAlphaNone
     int kCGImageAlphaNoneSkipLast
     int kCGImageAlphaNoneSkipFirst
     int kCGImageAlphaFirst
@@ -94,9 +94,19 @@ cdef extern from "CoreGraphics/CGColorSpace.h" nogil:
     CGColorSpaceRef CGColorSpaceCreateDeviceRGB()
     void CGColorSpaceRelease(CGColorSpaceRef cs)
 
-cdef extern from "CoreGraphics/CGAffineTransform.h" nogil:
-    ctypedef void *CGAffineTransform
-    CGAffineTransform CGAffineTransformMake(float a, float b, float c, float d, float tx, float ty)
+cdef extern from "CoreGraphics/CGImage.h" nogil:
+    ctypedef void *CGDataProviderRef
+    ctypedef unsigned int CGBitmapInfo
+    ctypedef int CGColorRenderingIntent
+    CGColorRenderingIntent kCGRenderingIntentDefault
+    CGDataProviderRef CGDataProviderCreateWithCFData(CFDataRef data)
+    void CGDataProviderRelease(CGDataProviderRef provider)
+    CGImageRef CGImageCreate(
+        size_t width, size_t height, size_t bitsPerComponent,
+        size_t bitsPerPixel, size_t bytesPerRow, CGColorSpaceRef space,
+        CGBitmapInfo bitmapInfo, CGDataProviderRef provider,
+        const double *decode, bool shouldInterpolate,
+        CGColorRenderingIntent intent)
 
 cdef extern from "CoreGraphics/CGContext.h" nogil:
     ctypedef void *CGContextRef
@@ -105,10 +115,8 @@ cdef extern from "CoreGraphics/CGContext.h" nogil:
     int kCGBlendModeCopy
     int kCGBlendModeNormal
     void CGContextSetBlendMode(CGContextRef, int)
-    void CGContextConcatCTM(CGContextRef fc, CGAffineTransform matrix)
 
 cdef extern from "CoreGraphics/CGBitmapContext.h" nogil:
-    CGImageRef CGBitmapContextCreateImage(CGColorSpaceRef)
     CGContextRef CGBitmapContextCreate(
        void *data, size_t width, size_t height, size_t bitsPerComponent,
        size_t bytesPerRow, CGColorSpaceRef colorspace, unsigned int bitmapInfo)
@@ -124,8 +132,8 @@ cdef extern from "ImageIO/CGImageSource.h" nogil:
 
 cdef extern from "ImageIO/CGImageDestination.h" nogil:
     ctypedef void *CGImageDestinationRef
-    CGImageDestinationRef CGImageDestinationCreateWithURL(
-        CFURLRef, CFStringRef, size_t, CFDictionaryRef)
+    CGImageDestinationRef CGImageDestinationCreateWithData(
+        CFMutableDataRef, CFStringRef, size_t, CFDictionaryRef)
     void CGImageDestinationAddImage(CGImageDestinationRef idst,
         CGImageRef image, CFDictionaryRef properties)
     int CGImageDestinationFinalize(CGImageDestinationRef idst)
@@ -253,74 +261,66 @@ def save_image(filenm, width, height, fmt, data, flipped):
     if filename.endswith(b'.jpg') or filename.endswith(b'.jpeg'):
         fileformat = b'public.jpeg'
 
-    cdef char *source = NULL
-    if type(data) is array:
-        data = data.tostring()
-    bsource = <bytes>data[:len(data)]
-    source = <char *> bsource
-
     cdef int fmt_length = 3
+    cdef int alpha_info = kCGImageAlphaNone
     if fmt == 'rgba':
         fmt_length = 4
-    cdef char *pixels = <char *>malloc(int(width * height * fmt_length))
-    memcpy(pixels, <void *>source, int(width * height * fmt_length))
+        if fileformat == b'public.jpeg':
+            # JPEG has no alpha channel: keep the colors, ignore the alpha.
+            alpha_info = kCGImageAlphaNoneSkipLast
+        else:
+            alpha_info = kCGImageAlphaLast
 
+    cdef bytes pixels = bytes(data)
+    cdef int row_length = fmt_length * width
+    if flipped:
+        pixels = b''.join([
+            pixels[row * row_length:(row + 1) * row_length]
+            for row in reversed(range(height))])
+
+    # Create the image directly from the pixels. A CGBitmapContext supports
+    # neither straight (not premultiplied) alpha nor 24 bits per pixel.
     cdef CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB()
-    cdef CGContextRef bitmapContext = CGBitmapContextCreate(
-        pixels, width, height,
+    cdef CFDataRef pixelData = CFDataCreate(
+        NULL, <const unsigned char *><char *>pixels, len(pixels))
+    cdef CGDataProviderRef provider = CGDataProviderCreateWithCFData(pixelData)
+    cdef CGImageRef cgImage = CGImageCreate(
+        width, height,
         8, # bitsPerComponent
-        fmt_length * width, # bytesPerRow
+        8 * fmt_length, # bitsPerPixel
+        row_length, # bytesPerRow
         colorSpace,
-        kCGImageAlphaNoneSkipLast)
+        <CGBitmapInfo>alpha_info,
+        provider, NULL, False, kCGRenderingIntentDefault)
 
-    cdef CGImageRef cgImage = CGBitmapContextCreateImage(bitmapContext)
-    cdef char *cfilename = <char *>filename
-
-    cdef CFStringRef sfilename = CFStringCreateWithCString(NULL,
-            cfilename, kCFStringEncodingUTF8)
-    cdef CFURLRef url = CFURLCreateWithFileSystemPath(NULL,
-            sfilename, kCFURLPOSIXPathStyle, 0)
     cdef CFStringRef ctype = CFStringCreateWithCString(NULL,
             fileformat, kCFStringEncodingUTF8)
 
-    cdef CGImageDestinationRef dest = CGImageDestinationCreateWithURL(url,
-            ctype, 1, NULL)
+    # ImageIO doesn't notice if only a part of a file is written. So the file
+    # is created in memory first.
+    cdef CFMutableDataRef encoded = CFDataCreateMutable(NULL, 0)
+    cdef CGImageDestinationRef dest = CGImageDestinationCreateWithData(
+        encoded, ctype, 1, NULL)
+    cdef bytes result = None
 
-    # copy the image into a transformed context
-    cdef CGContextRef flippedContext
-    cdef CGImageRef newImageRef
-
-    if flipped:
-        flippedContext = CGBitmapContextCreate(
-                                    NULL, width, height,
-                                    8, # bitsPerComponent
-                                    fmt_length * width, # bytesPerRow
-                                    colorSpace,
-                                    kCGImageAlphaNoneSkipLast)
-
-        CGContextConcatCTM(flippedContext, CGAffineTransformMake(1.0, 0.0,
-                                                                0.0, -1.0,
-                                                                0.0, height))
-
-        CGContextDrawImage(flippedContext,
-                            CGRectMake(0, 0, width, height),
-                            cgImage)
-
-        newImageRef = CGBitmapContextCreateImage(flippedContext)
-        CGImageDestinationAddImage(dest, newImageRef, NULL)
-        CGImageDestinationFinalize(dest)
-        CFRelease(newImageRef)
-        CFRelease(flippedContext)
-    else:
+    if dest != NULL:
         CGImageDestinationAddImage(dest, cgImage, NULL)
-        CGImageDestinationFinalize(dest)
+        if CGImageDestinationFinalize(dest):
+            result = (<char *>CFDataGetBytePtr(encoded))[:CFDataGetLength(encoded)]
+        CFRelease(dest)
 
     # Release everything
-    CFRelease(cgImage)
-    CFRelease(bitmapContext)
-    CFRelease(colorSpace)
-    free(pixels)
+    CFRelease(encoded)
+    CFRelease(ctype)
+    CGImageRelease(cgImage)
+    CGDataProviderRelease(provider)
+    CFRelease(pixelData)
+    CGColorSpaceRelease(colorSpace)
 
+    if result is None:
+        raise OSError(f'Unable to save image: {filenm}')
+    with open(filenm, 'wb') as file:
+        file.write(result)
 
 
 cdef class _ImageIOInterface:

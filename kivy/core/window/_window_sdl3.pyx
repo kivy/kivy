@@ -398,18 +398,7 @@ cdef class _WindowSDL3Storage:
         # vsync
         vsync = Config.get('graphics', 'vsync')
         if self.sdl_manages_egl_context and vsync and vsync != 'none':
-            vsync = Config.getint('graphics', 'vsync')
-
-            Logger.debug(f'WindowSDL: setting vsync interval=={vsync}')
-            res = SDL_GL_SetSwapInterval(vsync)
-
-            if res == -1:
-                status = ''
-                if vsync not in (0, 1):
-                    res = SDL_GL_SetSwapInterval(1)
-                    status = ', trying fallback to 1: ' + ('failed' if res == -1 else 'succeeded')
-
-                Logger.debug('WindowSDL: requested vsync failed' + status)
+            self.set_vsync(Config.getint('graphics', 'vsync'))
 
         # Open all available joysticks
         cdef int joy_i
@@ -424,13 +413,21 @@ cdef class _WindowSDL3Storage:
         SDL_SetEventEnabled(SDL_EVENT_DROP_TEXT, True)
         SDL_SetEventEnabled(SDL_EVENT_DROP_BEGIN, True)
         SDL_SetEventEnabled(SDL_EVENT_DROP_COMPLETE, True)
-        cdef int w, h
-        SDL_GetWindowSize(self.win, &w, &h)
-
-        # At this point, the window is fully initialized, so we can show it.
+        # On Windows, a hidden fullscreen window can still report the
+        # requested windowed size until SDL shows it.
         SDL_ShowWindow(self.win)
+        return self.window_size
 
-        return w, h
+    def set_vsync(self, vsync):
+        Logger.debug(f'WindowSDL: setting vsync interval=={vsync}')
+
+        if not SDL_GL_SetSwapInterval(vsync):
+            status = ''
+            if vsync not in (0, 1):
+                res = SDL_GL_SetSwapInterval(1)
+                status = ', trying fallback to 1: ' + ('succeeded' if res else 'failed')
+
+            Logger.debug('WindowSDL: requested vsync failed' + status)
 
     def _set_cursor_state(self, value):
         if value:
@@ -480,7 +477,8 @@ cdef class _WindowSDL3Storage:
         SDL_RaiseWindow(self.win)
 
     def _resize_fullscreen(self, w, h):
-        cdef SDL_DisplayMode* mode
+        cdef const SDL_DisplayMode *mode
+        cdef SDL_DisplayMode closest
 
         if USE_IOS or USE_ANDROID:
             # Changing the fullscreen size on iOS and Android is not supported
@@ -489,11 +487,15 @@ cdef class _WindowSDL3Storage:
             return
 
         mode = SDL_GetWindowFullscreenMode(self.win)
-        mode.w = w
-        mode.h = h
-        SDL_SetWindowFullscreenMode(self.win, mode)
+        if mode == NULL:
+            # Desktop fullscreen follows the display size and has no
+            # exclusive display mode to resize.
+            return
 
-        return mode.w, mode.h
+        if SDL_GetClosestFullscreenDisplayMode(
+                mode.displayID, w, h, mode.refresh_rate, True, &closest):
+            if SDL_SetWindowFullscreenMode(self.win, &closest):
+                return closest.w, closest.h
 
     def _resize_windowed(self, w, h):
         SDL_SetWindowSize(self.win, w, h)
@@ -552,6 +554,15 @@ cdef class _WindowSDL3Storage:
 
         SDL_SetWindowFullscreen(self.win, mode)
 
+    def wait_fullscreen_exit(self):
+        # X11, Wayland and macOS can leave fullscreen asynchronously.
+        # A resize requested before the transition finishes can be lost.
+        # SDL stops waiting after a while (100 ms on X11, 2.5 s on macOS), so
+        # return False if the window is still fullscreen.
+        if SDL_GetWindowFlags(self.win) & SDL_WINDOW_FULLSCREEN:
+            SDL_SyncWindow(self.win)
+        return not (SDL_GetWindowFlags(self.win) & SDL_WINDOW_FULLSCREEN)
+
     def set_window_title(self, title):
         SDL_SetWindowTitle(self.win, <bytes>title.encode('utf-8'))
 
@@ -584,7 +595,7 @@ cdef class _WindowSDL3Storage:
         SDL_SetWindowPosition(self.win, x, y)
 
     def set_window_opacity(self, opacity):
-        if SDL_SetWindowOpacity(self.win, opacity):
+        if not SDL_SetWindowOpacity(self.win, opacity):
             message = (<bytes>SDL_GetError()).decode('utf-8', 'replace')
             Logger.error(f'WindowSDL: Setting opacity to {opacity} failed - '
                          f'{message}')
@@ -768,7 +779,6 @@ cdef class _WindowSDL3Storage:
         return _pitch
 
     cpdef set_shape(self, shape_image):
-        cdef char* error = NULL
         cdef SDL_PixelFormat _format
         cdef int _pitch
 
@@ -793,8 +803,8 @@ cdef class _WindowSDL3Storage:
             _pitch,
         )
             
-        if SDL_SetWindowShape(self.win, self.shape_surface) is False:
-            error = SDL_GetError()
+        if not SDL_SetWindowShape(self.win, self.shape_surface):
+            error = (<bytes>SDL_GetError()).decode('utf-8', 'replace')
             Logger.error(
                 'Window: Setting shape failed: %s' % error
             )
@@ -1048,6 +1058,8 @@ cdef class _WindowSDL3Storage:
                 action = ('windowdisplaychanged', event.window.data1)
             elif event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
                 action = ('windowpixelsizechanged',)
+            elif event.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+                action = ('windowleavefullscreen',)
             elif event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
                 action = (
                     'windowdisplayscalechanged',
@@ -1141,6 +1153,9 @@ cdef class _WindowSDL3Storage:
         return x - wx, y - wy
 
     def set_custom_titlebar(self, titlebar_widget):
+        if titlebar_widget is None:
+            # Without this, SDL keeps dragging the window by the old widget.
+            return SDL_SetWindowHitTest(self.win, NULL, NULL)
         SDL_SetWindowBordered(self.win, False)
         return SDL_SetWindowHitTest(self.win, <SDL_HitTest>custom_titlebar_handler_callback,<void *>titlebar_widget)
 
@@ -1183,6 +1198,27 @@ cdef class _WindowSDL3Storage:
         return w, h
 
 
+def is_titlebar_drag_point(titlebar_widget, x, y, density):
+    """Whether the window can be dragged by the point (x, y) of the titlebar.
+
+    The point is in SDL's window coordinates, but with the origin at the
+    bottom left.
+    """
+    # Widgets are placed in pixels. SDL returns 0 if it has no density.
+    x *= density or 1.
+    y *= density or 1.
+    if not titlebar_widget.collide_point(x, y):
+        return False
+    in_drag_area = getattr(titlebar_widget, 'in_drag_area', None)
+    if callable(in_drag_area):
+        return bool(in_drag_area(x, y))
+    for child in titlebar_widget.walk():
+        drag = getattr(child, 'draggable', None)
+        if drag is not None and not drag and child.collide_point(x, y):
+            return False
+    return True
+
+
 cdef SDL_HitTestResult custom_titlebar_handler_callback(SDL_Window* win, const SDL_Point* pts, void* data) with gil:
 
     cdef int border = max(
@@ -1209,21 +1245,9 @@ cdef SDL_HitTestResult custom_titlebar_handler_callback(SDL_Window* win, const S
             return SDL_HITTEST_RESIZE_BOTTOMRIGHT
         elif w - pts.x  > border > h - pts.y:
             return SDL_HITTEST_RESIZE_BOTTOM
-    widget = <object> data
-    if widget.collide_point(pts.x, h - pts.y):
-        in_drag_area = getattr(widget, 'in_drag_area', None)
-        if callable(in_drag_area):
-            if in_drag_area(pts.x, h - pts.y):
-                return SDL_HITTEST_DRAGGABLE
-            else:
-                return SDL_HitTestResult.SDL_HITTEST_NORMAL
-        for child in widget.walk():
-            drag = getattr(child, 'draggable', None)
-            if drag is not None and not drag and child.collide_point(pts.x, h - pts.y):
-                return SDL_HitTestResult.SDL_HITTEST_NORMAL
+    if is_titlebar_drag_point(
+            <object> data, pts.x, h - pts.y, SDL_GetWindowPixelDensity(win)):
         return SDL_HITTEST_DRAGGABLE
-
-
     return SDL_HitTestResult.SDL_HITTEST_NORMAL
 # Based on the example at
 # http://content.gpwiki.org/index.php/OpenGL:Tutorials:Taking_a_Screenshot

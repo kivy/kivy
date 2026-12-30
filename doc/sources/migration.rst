@@ -60,6 +60,26 @@ in its inner layout so their size and position hints take effect. Use
 widgets. Continue to call ``add_widget`` and ``remove_widget`` on the plane itself.
 
 
+Errors when saving an image
+---------------------------
+
+:meth:`Image.save() <kivy.core.image.Image.save>` now raises an exception if the
+image can't be written, for example because the folder doesn't exist or the disk
+is full. In Kivy 2.x.x it returned ``True`` in these cases, unless Pillow was used
+to save the image. The same goes for
+:meth:`Texture.save() <kivy.graphics.texture.Texture.save>` and
+:meth:`Widget.export_to_png() <kivy.uix.widget.Widget.export_to_png>`.
+
+If your app should carry on without the image, catch the exception:
+
+.. code-block:: python
+
+    try:
+        widget.export_to_png(filename)
+    except OSError as error:
+        print(f'The image was not saved: {error}')
+
+
 Removals
 --------
 
@@ -265,6 +285,26 @@ In Kivy 3.x.x, the ``tex`` image provider and the ``texturecompress.py`` tool
 that created ``.tex`` files have been removed. Neither has worked on Python 3.
 Use a format that Kivy can load, such as PNG, instead. The ETC1 and PVRTC
 formats in :class:`~kivy.graphics.texture.Texture` are unchanged.
+
+
+*Widgets created with* ``focus=True`` *take the keyboard*
+
+In Kivy 2.x.x, setting `focus` to `True` had no real effect if it was done by a
+keyword argument, as in ``TextInput(focus=True)``, or by the kv rule of a class
+that you create in Python. The widget did not get the keyboard, and clicking on
+it did not help.
+
+In Kivy 3.x.x, the widget takes the keyboard as soon as it is created, even if
+it is not visible yet.
+
+**Migration Impact**
+
+- If you create several such widgets, for example one on each screen, the last
+  one has the focus. On mobile, this can also open the on-screen keyboard when
+  the app starts. Remove `focus` from the widgets that should not have it at
+  the start, and set it when they are shown.
+- Do not create such a widget from an `on_focus` handler of a widget that is
+  losing the focus, as this raises an exception. See :ref:`focus-moving`.
 
 ==============
 ButtonBehavior
@@ -1294,6 +1334,30 @@ Spelling
 No code changes are needed. Apps that installed PyObjC only for spelling
 can remove it.
 
+=====
+Image
+=====
+
+*Playing animated webp files*
+
+**Behavior Changes**
+
+- Kivy 2.x.x couldn't play an animated ``webp`` file with its default
+  providers. In Kivy 3.x.x the ``pil`` provider plays it, if Pillow is
+  installed.
+- The ``sdl3`` and ``imageio`` (macOS and iOS) providers come first, but only
+  load the first frame. Kivy logs a warning when that happens.
+
+**Migration Impact**
+
+To play the animation, request the ``pil`` provider for the image:
+
+.. code-block:: kv
+
+    Image:
+        source: 'anim.webp'
+        image_provider: 'pil'
+
 ===
 SVG
 ===
@@ -2001,9 +2065,9 @@ respect the silent switch and mix with music from other apps:
     import kivy
 
 The device now opens when the first ``sdl3`` sound is created, rather than
-when Kivy checks which formats ``sdl3`` supports, so an app that only plays
-files handled by ``avplayer`` keeps iOS's default category. See
-:ref:`environment` for all values.
+when Kivy checks which formats ``sdl3`` supports. If an ``avplayer`` sound
+is created first, it sets the same category, so the category doesn't depend
+on which provider is used first. See :ref:`environment` for all values.
 
 *New on_eos and on_error events, and pausing*
 
@@ -2237,8 +2301,16 @@ wasn't.
   speed but keeps the pitch, and is limited to 0.5-2.
 - :meth:`~kivy.core.audio_output.Sound.stop` rewinds to the start. In
   Kivy 2.x.x the next ``play()`` continued from where the sound stopped.
-- If AVFoundation can't play a file (for example Ogg on iOS), ``play()``
-  logs a warning and the sound stays stopped.
+- If AVFoundation can't open a file (for example Ogg on iOS), the next
+  provider is tried, as for every provider. If it opens the file but can't
+  play it, ``on_error`` is dispatched.
+- :meth:`~kivy.core.audio_output.Sound.pause` and
+  :meth:`~kivy.core.audio_output.Sound.resume` work, and ``on_eos`` is
+  dispatched at the end.
+- ``play()``, ``pause()`` and the other playback calls return at once;
+  AVFoundation carries them out on a background thread a few tens of
+  milliseconds later. :attr:`~kivy.core.audio_output.Sound.state` changes
+  at once.
 
 **Migration Impact**
 
