@@ -716,8 +716,14 @@ class TabbedPanel(GridLayout):
         tab = self._current_tab
         if tab not in self.tab_list:
             self._switch_to_first_tab()
-        elif not tab.activated:
+        elif self._needs_loading(tab):
             self.switch_to(tab)
+
+    def _needs_loading(self, tab):
+        # the content can be set after the tab was selected, as in a kv rule
+        content = tab.content
+        return not tab.activated or (
+            content is not None and content.parent is not self.content)
 
     def _switch_to_first_tab(self, *args):
         ltl = len(self.tab_list) - 1
@@ -731,7 +737,7 @@ class TabbedPanel(GridLayout):
         tab = self._current_tab
         if tab not in self.tab_list:
             tab = self.default_tab
-        if tab and (tab is self.default_tab or not tab.activated):
+        if tab and (tab is self.default_tab or self._needs_loading(tab)):
             self.switch_to(tab)
 
     def _reposition_tabs(self, *args):

@@ -190,6 +190,51 @@ def test_current_tab_in_kv_class_rule(kivy_clock, do_default_tab):
     assert [tab for tab in panel.tab_list if tab.activated] == [second]
 
 
+@pytest.mark.parametrize("target", ["one", "two"])
+@pytest.mark.parametrize("do_default_tab", [False, True])
+def test_current_tab_in_kv_with_header_content(
+        kivy_clock, do_default_tab, target):
+    from kivy.lang import Builder
+
+    root = Builder.load_string(dedent(f"""
+        #:import Label kivy.uix.label.Label
+        FloatLayout:
+            TabbedPanel:
+                do_default_tab: {do_default_tab}
+                current_tab: {target}
+                TabbedPanelHeader:
+                    id: one
+                    content: Label(text="one")
+                TabbedPanelHeader:
+                    id: two
+                    content: Label(text="two")
+    """))
+    panel = root.children[0]
+
+    kivy_clock.tick()
+
+    assert panel.current_tab is root.ids[target].__self__
+    assert _shown(panel) == [target]
+
+
+@pytest.mark.parametrize("do_default_tab", [False, True])
+def test_set_content_after_switch_to_before_first_frame(
+        kivy_clock, do_default_tab):
+    from kivy.uix.label import Label
+    from kivy.uix.tabbedpanel import TabbedPanel, TabbedPanelHeader
+
+    panel = TabbedPanel(do_default_tab=do_default_tab)
+    tab = TabbedPanelHeader()
+    panel.add_widget(tab)
+    panel.switch_to(tab)
+    tab.content = Label(text="content")
+
+    kivy_clock.tick()
+
+    assert panel.current_tab is tab
+    assert _shown(panel) == ["content"]
+
+
 def test_remove_current_tab_before_first_frame(panel, kivy_clock):
     second, first = panel.tab_list
     panel.current_tab = second
