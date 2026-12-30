@@ -410,9 +410,11 @@ class KNSpaceBehavior(object):
 
     def __knspace_clear_callbacks(self, *largs):
         callbacks = self.__callbacks
+        if callbacks is None:
+            return
         last = self.__last_knspace
         self.__last_knspace = self.__callbacks = None
-        for obj, name, uid in callbacks or []:
+        for obj, name, uid in callbacks:
             obj.unbind_uid(name, uid)
 
         assert self._knspace is None
