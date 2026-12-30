@@ -144,16 +144,25 @@ class PageLayout(Layout):
             touch.ud['page'] = 'next'
             touch.grab(self)
             return True
-        return page.on_touch_down(touch)
+
+        # This page also gets the move and up events of the touch, even if
+        # another page becomes the current one in the meantime.
+        touch.ud[self] = page
+        return page.dispatch('on_touch_down', touch)
+
+    def _dispatch_to_touched_page(self, event, touch):
+        page = touch.ud.get(self)
+        if self.disabled or page not in self.children:
+            return
+        return page.dispatch(event, touch)
 
     def on_touch_move(self, touch):
         if touch.grab_current != self:
-            return
+            return self._dispatch_to_touched_page('on_touch_move', touch)
 
         p = self.page
         border = self.border
         half_border = border / 2.
-        page = self.children[-p - 1]
         if touch.ud['page'] == 'previous':
             # move next page up to right edge
             if p < len(self.children) - 1:
@@ -198,8 +207,6 @@ class PageLayout(Layout):
                     self.right + half_border * (touch.sx - touch.osx),
                     self.right - half_border)
 
-        return page.on_touch_move(touch)
-
     def on_touch_up(self, touch):
         if touch.grab_current == self:
             if (
@@ -216,9 +223,9 @@ class PageLayout(Layout):
                 self._trigger_layout()
 
             touch.ungrab(self)
+            return
 
-        if len(self.children) > 1:
-            return self.children[-self.page + 1].on_touch_up(touch)
+        return self._dispatch_to_touched_page('on_touch_up', touch)
 
 
 if __name__ == '__main__':
