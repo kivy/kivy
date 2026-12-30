@@ -801,8 +801,7 @@ class UrlRequestRequests(UrlRequestBase):
             data=body,
             headers=headers,
             timeout=timeout,
-            verify=verify,
-            cert=ca_file,
+            verify=ca_file if verify and ca_file else verify,
             **kwargs
         )
 
