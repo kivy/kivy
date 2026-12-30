@@ -253,8 +253,31 @@ def test_numericcheck(self, set_name):
     #    pass
 
 
-@pytest.mark.parametrize('name', ['NumericProperty', 'VariableListProperty'])
-def test_error_names_type_of_rejected_number(name):
+@pytest.mark.parametrize(
+    'name, as_list, guidance',
+    [
+        pytest.param(
+            'NumericProperty', False,
+            'expected a plain int or float, a str, or a (value, unit) pair. '
+            'Convert other number types with int() or float() first, '
+            'or use ObjectProperty.',
+            id='numeric',
+        ),
+        pytest.param(
+            'VariableListProperty', False,
+            'expected a plain int or float, a str, or a list or tuple of these. '
+            'Convert other number types with int() or float() first.',
+            id='variable-list-value',
+        ),
+        pytest.param(
+            'VariableListProperty', True,
+            'expected a plain int or float, a str, or a (value, unit) pair. '
+            'Convert other number types with int() or float() first.',
+            id='variable-list-item',
+        ),
+    ],
+)
+def test_error_names_type_of_rejected_number(name, as_list, guidance):
     from kivy import properties
 
     class Number(int):
@@ -265,12 +288,14 @@ def test_error_names_type_of_rejected_number(name):
 
     event = Event()
     default = event.x
+    number = Number(10)
     with pytest.raises(ValueError) as e:
-        event.x = Number(10)
+        event.x = [number, 5] if as_list else number
 
-    message = str(e.value)
-    assert message.startswith(
-        f'Event.x has an invalid format (got 10 of type {Number!r})')
+    assert str(e.value) == (
+        f'Event.x has an invalid format (got value 10, of type {Number!r}), '
+        f'{guidance}'
+    )
     assert event.x == default
 
 
