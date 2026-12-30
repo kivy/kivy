@@ -41,3 +41,11 @@ def test_ensure_window_raises_without_provider_error(no_window):
     with pytest.raises(
             core.CoreCriticalException, match='^Unable to get a Window$'):
         EventLoop.ensure_window()
+
+
+def test_kv_set_directive_raises_core_critical(no_window):
+    from kivy.lang import Builder
+    with pytest.raises(core.CoreCriticalException):
+        Builder.load_string(
+            '#:import EventLoop kivy.base.EventLoop\n'
+            '#:set x EventLoop.ensure_window()\n')
