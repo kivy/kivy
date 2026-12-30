@@ -7,8 +7,10 @@ generated WAV file on, unless ``KIVY_TEST_AUDIO_REQUIRE`` names
 ``gstplayer``; see ``kivy/tests/audio_common.py``.
 '''
 
+import ctypes
 import gc
 import math
+import os
 import socket
 import struct
 import threading
@@ -83,6 +85,60 @@ def _pump(clock, seconds, until=None):
             return True
         time.sleep(0.01)
     return False
+
+
+def test_loads_when_the_source_starts_first(provider, tone, monkeypatch):
+    '''GStreamer issue 5450: the source delivers the stream while the thread
+    changing the pipeline's state hasn't brought decodebin3 to PAUSED yet.
+
+    uridecodebin3 notifies current-uri between the two, on that thread, so
+    a handler that sleeps makes the source win the race. The handlers are
+    GLib's own functions: set_state() holds the GIL, so a Python handler
+    could deadlock with GStreamer's threads.
+    '''
+    from kivy.core.audio_output import SoundLoadError, audio_gstplayer
+    from kivy.lib.gstplayer import _gstplayer
+    try:
+        provider(source=tone).unload()
+    except SoundLoadError as e:
+        skip_or_fail('gstplayer', 'GStreamer cannot play here: %s' % e)
+    glib, gobject = _glib_libraries(_gstplayer.get_runtime_info()[1])
+    connect = gobject.g_signal_connect_data
+    connect.restype = ctypes.c_ulong
+    connect.argtypes = (ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p,
+                        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int)
+    swapped = 2     # the handler's first argument is the user data
+    calls = ctypes.c_int(0)
+
+    class HeldPlayer(_gstplayer.GstPlayer):
+        def build(self):
+            super().build()
+            for handler, data in (
+                    (glib.g_atomic_int_inc, ctypes.addressof(calls)),
+                    (glib.g_usleep, 200000)):
+                assert connect(
+                    self.pipeline_address, b'deep-notify::current-uri',
+                    ctypes.cast(handler, ctypes.c_void_p), data, None,
+                    swapped)
+
+    monkeypatch.setattr(audio_gstplayer, 'GstPlayer', HeldPlayer)
+    sound = provider(source=tone)
+    try:
+        if not calls.value:
+            pytest.skip("this GStreamer doesn't notify current-uri there")
+        assert sound.length == pytest.approx(1, abs=0.1)
+    finally:
+        sound.unload()
+
+
+def _glib_libraries(gst_path):
+    '''GLib and GObject, as loaded with the GStreamer at `gst_path`.'''
+    directory, name = os.path.split(gst_path)
+    libs = []
+    for lib in 'glib', 'gobject':
+        lib_name = name.replace('gstreamer-1.0', lib + '-2.0')
+        libs.append(ctypes.CDLL(os.path.join(directory, lib_name)))
+    return libs
 
 
 def test_polls_only_while_playing(load, kivy_clock):
