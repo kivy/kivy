@@ -193,6 +193,7 @@ is tried.
 
 __all__ = ('Sound', 'SoundLoader', 'SoundLoadError')
 
+import os
 import re
 import time
 import traceback
@@ -222,6 +223,28 @@ class SoundLoadError(Exception):
 
     .. versionadded:: 3.0.0
     '''
+
+
+_AUDIO_CATEGORIES = {
+    'ambient': 'AVAudioSessionCategoryAmbient',
+    'soloambient': 'AVAudioSessionCategorySoloAmbient',
+    'playback': 'AVAudioSessionCategoryPlayback',
+    'playandrecord': 'AVAudioSessionCategoryPlayAndRecord',
+}
+
+
+def _audio_category():
+    # The iOS audio session category KIVY_AUDIO_CATEGORY names, or None
+    # for the default.
+    category = os.environ.get('KIVY_AUDIO_CATEGORY')
+    if not category:
+        return None
+    name = _AUDIO_CATEGORIES.get(category.lower())
+    if name is None:
+        Logger.warning(
+            'Audio: Ignoring unknown KIVY_AUDIO_CATEGORY {!r}, expected one '
+            'of {}'.format(category, ', '.join(_AUDIO_CATEGORIES)))
+    return name
 
 
 _URL_RE = re.compile(r'^([A-Za-z][A-Za-z0-9+.-]*)://')
