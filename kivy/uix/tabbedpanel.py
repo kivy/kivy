@@ -350,11 +350,6 @@ class TabbedPanel(GridLayout):
     '''Links to the currently selected or active tab. Set it to one of the
     panel's tabs to switch to that tab, as with :meth:`switch_to`.
 
-    .. note::
-        A new panel can select its initial tab as late as its first frame,
-        which replaces a tab set before that, for example in a kv rule. Use
-        the ``Clock`` to set it after that.
-
     .. versionadded:: 1.4.0
 
     .. versionchanged:: 3.0.0
@@ -535,10 +530,13 @@ class TabbedPanel(GridLayout):
 
         self.fbind('size', self._reposition_tabs)
         if not self.do_default_tab:
-            Clock.schedule_once(self._switch_to_first_tab)
+            Clock.schedule_once(self._select_initial_tab)
             return
+        # a kv rule of a subclass can already have selected a tab
+        tab = self._current_tab
+        selected = tab in self.tab_list
         self._setup_default_tab()
-        self.switch_to(self.default_tab)
+        self.switch_to(tab if selected else self.default_tab)
 
     def switch_to(self, header, do_scroll=False):
         '''Switch to a specific panel header.
@@ -713,6 +711,14 @@ class TabbedPanel(GridLayout):
             Clock.schedule_once(self._load_default_tab_content)
         self._current_tab = default_tab
 
+    def _select_initial_tab(self, dt):
+        # keep a tab that was selected before the first frame
+        tab = self._current_tab
+        if tab not in self.tab_list:
+            self._switch_to_first_tab()
+        elif not tab.activated:
+            self.switch_to(tab)
+
     def _switch_to_first_tab(self, *args):
         ltl = len(self.tab_list) - 1
         if ltl > -1:
@@ -721,8 +727,12 @@ class TabbedPanel(GridLayout):
             self.switch_to(dt)
 
     def _load_default_tab_content(self, dt):
-        if self.default_tab:
-            self.switch_to(self.default_tab)
+        # keep a tab that was selected in the meantime
+        tab = self._current_tab
+        if tab not in self.tab_list:
+            tab = self.default_tab
+        if tab and (tab is self.default_tab or not tab.activated):
+            self.switch_to(tab)
 
     def _reposition_tabs(self, *args):
         ev = self._update_tabs_ev
