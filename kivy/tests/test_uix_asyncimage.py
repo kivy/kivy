@@ -127,6 +127,54 @@ class AsyncImageTestCase(GraphicUnitTest):
         remove(source)
         rmtree(temp_dir)
 
+    def check_removed_from_cache(self, clear, **kwargs):
+        from kivy.resources import resource_find
+        from kivy.uix.image import AsyncImage
+
+        def load():
+            event = Event()
+            image = AsyncImage(**kwargs)
+            image.bind(on_load=lambda *args: event.set())
+            self.wait_for_event_or_timeout(event)
+            return image
+
+        source = kwargs['source']
+        copyfile(resource_find('data/logo/kivy-icon-16.png'), source)
+        image = load()
+        self.assertEqual(image.texture_size, [16, 16])
+
+        copyfile(resource_find('data/logo/kivy-icon-32.png'), source)
+        clear(image)
+        self.assertEqual(load().texture_size, [32, 32])
+
+    def test_remove_from_cache_with_image_provider(self):
+        from kivy.core.image import ImageLoader
+        from kivy.uix.image import AsyncImage
+
+        if 'pil' not in ImageLoader.loaders_by_name:
+            self.skipTest('PIL image provider not available')
+
+        temp_dir = mkdtemp()
+        try:
+            # Keyword arguments are applied in order and the load starts when
+            # source is set, so only the second image loads with the provider.
+            for name, clear in (
+                ('remove', AsyncImage.remove_from_cache),
+                ('nocache', lambda image: setattr(image, 'nocache', True)),
+            ):
+                self.check_removed_from_cache(
+                    clear,
+                    source=join(temp_dir, name + '1.png'),
+                    image_provider='pil'
+                )
+                self.check_removed_from_cache(
+                    clear,
+                    image_provider='pil',
+                    source=join(temp_dir, name + '2.png')
+                )
+        finally:
+            rmtree(temp_dir)
+
     def test_local_corrupt_image_dispatches_on_error(self):
         from kivy.uix.image import AsyncImage
 
@@ -190,6 +238,24 @@ class AsyncImageTestCase(GraphicUnitTest):
         self.wait_for_event_or_timeout(event)
         self.assertTrue(event.is_set(), 'on_error was not dispatched')
         self.assertEqual(len(errors), 1)
+
+    def test_remote_corrupt_image_dispatches_on_error(self):
+        from kivy.uix.image import AsyncImage
+
+        event = Event()
+        errors = []
+        image = AsyncImage()
+        image.bind(
+            on_error=lambda inst, err: (errors.append(err), event.set()),
+        )
+        # load a Python file as png
+        image.source = (
+            'http://localhost:8000/widgets/sequenced_images/main.py#.png'
+        )
+        self.wait_for_event_or_timeout(event)
+        self.assertTrue(event.is_set(), 'on_error was not dispatched')
+        self.assertEqual(len(errors), 1)
+        self.assertIn('Unable to load image', str(errors[0]))
 
     def test_failed_source_can_be_requested_again(self):
         from kivy.uix.image import AsyncImage

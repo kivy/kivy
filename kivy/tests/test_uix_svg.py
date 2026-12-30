@@ -20,6 +20,8 @@ The file is split into three layers:
 '''
 
 import unittest
+from unittest.mock import patch
+
 from kivy.tests.common import GraphicUnitTest, requires_graphics
 
 # ---------------------------------------------------------------------------
@@ -538,6 +540,39 @@ class TestAsyncSvgWidgetIntegration(_SvgLoaderIsolation, GraphicUnitTest):
         w._on_download_error(_FakeRequest(), ConnectionError('timeout'))
         self.assertEqual(w.status, 'error')
         self.assertTrue(errors)
+
+    def test_download_errors_do_not_contain_credentials(self):
+        from kivy.uix.svg import AsyncSvgWidget
+
+        class _FakeRequest:
+            url = 'http://user:passwd@example.com/icon.svg'
+            resp_status = 401
+
+        class _FailingLoader:
+            def load_data(self, data):
+                return None
+
+        for callback, arg in (
+            ('_on_download_failure', None),
+            ('_on_download_error', ConnectionError('timeout')),
+            ('_on_download_success', b'not an svg'),
+        ):
+            with self.subTest(callback=callback):
+                errors = []
+                w = AsyncSvgWidget(size=(64, 64), size_hint=(None, None))
+                w.bind(on_error=lambda inst, msg: errors.append(msg))
+                w._pending_source = _FakeRequest.url
+                with (
+                    patch('kivy.uix.svg._get_svg_loader', _FailingLoader),
+                    patch('kivy.uix.svg.Logger.error') as log_error,
+                ):
+                    getattr(w, callback)(_FakeRequest(), arg)
+                self.assertEqual(w.status, 'error')
+                messages = errors + [log_error.call_args.args[0]]
+                self.assertEqual(len(messages), 2)
+                for message in messages:
+                    self.assertIn('http://example.com/icon.svg', message)
+                    self.assertNotIn('passwd', message)
 
 
 if __name__ == '__main__':

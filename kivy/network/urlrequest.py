@@ -57,13 +57,14 @@ If you want a synchronous request, you can call the wait() method.
 '''
 
 import os
+import re
 from base64 import b64encode
 from collections import deque
 from http.client import HTTPConnection
 from json import loads
 from threading import Event, Thread
 from time import sleep
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import unquote, urlparse, urlunparse
 
 import requests
 from kivy.clock import Clock
@@ -84,6 +85,13 @@ except ImportError:
 
 # list to save UrlRequest and prevent GC on un-referenced objects
 g_requests = []
+
+
+def _strip_userinfo(url):
+    '''Return `url` without its ``user:password@`` part, for places where the
+    credentials must not appear, such as logs. Accepts malformed urls.
+    '''
+    return re.sub(r'^([^/?#]*//)[^/?#]*@', r'\1', url)
 
 
 class UrlRequestBase(Thread):
@@ -158,7 +166,8 @@ class UrlRequestBase(Thread):
         `method`: str, defaults to 'GET' (or 'POST' if ``body`` is specified)
             The HTTP method to use.
         `decode`: bool, defaults to True
-            If False, skip decoding of the response.
+            If False, skip automatic JSON parsing and keep
+            ``application/octet-stream`` responses as bytes.
         `debug`: bool, defaults to False
             If True, it will use the Logger.debug to print information
             about url access/progression/errors.
@@ -249,7 +258,9 @@ class UrlRequestBase(Thread):
         q = self._queue.appendleft
         url = self.url
         req_body = self.req_body
-        req_headers = self.req_headers or {}
+        # Copy, so that the credentials and cookies added for this request
+        # don't leak into the next one if the caller reuses the dict.
+        req_headers = dict(self.req_headers or {})
 
         user_agent = self._user_agent
         cookies = self._cookies
@@ -300,7 +311,7 @@ class UrlRequestBase(Thread):
 
         if self._debug:
             Logger.debug('UrlRequest: {0} Fetch url <{1}>'.format(
-                id(self), url))
+                id(self), _strip_userinfo(url)))
             Logger.debug('UrlRequest: {0} - body: {1}'.format(
                 id(self), body))
             Logger.debug('UrlRequest: {0} - headers: {1}'.format(
@@ -335,8 +346,15 @@ class UrlRequestBase(Thread):
                 trigger()
         else:
             result = self.get_response(resp)
+            # A binary payload can be valid UTF-8. Preserve it when the
+            # caller opts out, without changing how text and JSON are read.
+            raw_binary = False
+            if not self.decode:
+                content_type = self.get_content_type(resp) or ''
+                media_type = content_type.partition(';')[0].strip().lower()
+                raw_binary = media_type == 'application/octet-stream'
             try:
-                if isinstance(result, bytes):
+                if isinstance(result, bytes) and not raw_binary:
                     result = result.decode('utf-8')
             except UnicodeDecodeError:
                 # if it's an image? decoding would not work
@@ -460,6 +478,7 @@ class UrlRequestBase(Thread):
             elif result == 'killed':
                 if self._debug:
                     Logger.debug('UrlRequest: Cancelled by user')
+                self._is_finished = True
                 if self.on_cancel:
                     func = self.on_cancel()
                     if func:
@@ -478,7 +497,7 @@ class UrlRequestBase(Thread):
     @property
     def is_finished(self):
         '''Return True if the request has finished, whether it's a
-        success or a failure.
+        success, failure, error, or cancellation.
         '''
         return self._is_finished
 
@@ -518,8 +537,8 @@ class UrlRequestBase(Thread):
         return self._chunk_size
 
     def wait(self, delay=0.5):
-        '''Wait for the request to finish (until :attr:`resp_status` is not
-        None)
+        '''Wait for the request to receive a response or finish (until
+        :attr:`resp_status` is not None or :attr:`is_finished` is True).
 
         .. note::
             This method is intended to be used in the main thread, and the
@@ -527,8 +546,13 @@ class UrlRequestBase(Thread):
             from which you're calling.
 
         .. versionadded:: 1.1.0
+
+        .. versionchanged:: 3.0.0
+            Also returns when :attr:`is_finished` is True (for example after
+            an error, cancellation, or an HTTP failure without
+            :attr:`resp_status`).
         '''
-        while self.resp_status is None:
+        while self.resp_status is None and not self.is_finished:
             self._dispatch_result(delay)
             sleep(delay)
 
@@ -601,12 +625,13 @@ class UrlRequestUrllib(UrlRequestBase):
         userpass = None
 
         # append user + pass to hostname if specified
+        # urlparse() keeps the userinfo percent-encoded, so decode it first
         if parse.username and parse.password:
             userpass = {
                 "Authorization": "Basic {}".format(b64encode(
                     "{}:{}".format(
-                        parse.username,
-                        parse.password
+                        unquote(parse.username),
+                        unquote(parse.password)
                     ).encode('utf-8')
                 ).decode('utf-8'))
             }
@@ -644,6 +669,12 @@ class UrlRequestUrllib(UrlRequestBase):
         # translate scheme to connection class
         cls = self._get_connection_for_scheme(parse.scheme)
 
+        # Without a port, http.client looks for one after the last ":" of
+        # the host, which breaks IPv6 addresses ("::1" would become host ":"
+        # and port 1), so always pass the port.
+        if port is None:
+            port = cls.default_port
+
         # reconstruct path to pass on the request
         path = parse.path
         if parse.params:
@@ -679,7 +710,8 @@ class UrlRequestUrllib(UrlRequestBase):
             if parse.scheme == 'https':
                 req.set_tunnel(host, port, self._proxy_headers)
             else:
-                path = urlunparse(parse)
+                # The credentials are sent in the Authorization header.
+                path = _strip_userinfo(urlunparse(parse))
         else:
             req = cls(host, port, **args)
 
@@ -769,8 +801,7 @@ class UrlRequestRequests(UrlRequestBase):
             data=body,
             headers=headers,
             timeout=timeout,
-            verify=verify,
-            cert=ca_file,
+            verify=ca_file if verify and ca_file else verify,
             **kwargs
         )
 

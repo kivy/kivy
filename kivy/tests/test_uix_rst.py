@@ -79,3 +79,34 @@ def test_numbered_list_styles(bullets, first, expected):
     rest = first.replace(first.strip('().'), '#')
     text = '%s one\n%s two\n%s three\n' % (first, rest, rest)
     assert bullets(text) == expected
+
+
+def test_definition_with_several_paragraphs(kivy_init):
+    """https://github.com/kivy/kivy/issues/6261"""
+    from kivy.clock import Clock
+    from kivy.uix.rst import RstDocument, RstParagraph, RstTerm
+
+    doc = RstDocument(size=(800, 600))
+    doc.text = dedent('''
+        first term
+          one
+
+          two
+
+          three
+
+        second term
+          four
+    ''')
+    doc.render()
+    for _ in range(10):
+        Clock.tick()
+
+    widgets = [w for w in doc.walk(restrict=True)
+               if isinstance(w, (RstTerm, RstParagraph))]
+    first, one, two, three, second, four = widgets
+    # every paragraph of a definition is indented like the first one
+    assert first.x < one.x == two.x == three.x == four.x
+    # and everything is stacked from top to bottom
+    for above, below in zip(widgets, widgets[1:]):
+        assert below.top <= above.y

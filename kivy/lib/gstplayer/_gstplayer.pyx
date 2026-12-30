@@ -757,11 +757,62 @@ cdef class GstPlayer:
         g_object_set(self.pipeline, b'uri', <char *>buri, NULL)
         self.bus = gst_element_get_bus(self.pipeline)
 
+    @property
+    def pipeline_address(self):
+        '''The address of the ``playbin3`` (0 without one), for tests that
+        call GStreamer with ctypes.'''
+        return <uintptr_t>self.pipeline
+
     def set_state(self, int state):
         '''``gst_element_set_state()``; returns a STATE_CHANGE_* value.'''
+        cdef int cur = 0, pending = 0
         if self.pipeline == NULL:
             return STATE_CHANGE_FAILURE
+        if state >= STATE_PAUSED:
+            gst_element_get_state(self.pipeline, &cur, &pending, 0)
+            if cur <= STATE_READY and pending == 0 and \
+                    self._pause_decodebin3() == STATE_CHANGE_FAILURE:
+                return STATE_CHANGE_FAILURE
         return gst_element_set_state(self.pipeline, state)
+
+    cdef int _pause_decodebin3(self):
+        '''Bring the pipeline to READY and the decodebin3 inside it to
+        PAUSED, before the pipeline goes to PAUSED.
+
+        On READY to PAUSED, uridecodebin3 starts its source before it brings
+        decodebin3 to PAUSED. When the source's thread delivers the stream
+        first (this thread lost the CPU in between, as on a busy machine),
+        decodebin3 refuses the data, the source stops for good, and the
+        pipeline never prerolls and never posts an error: GStreamer issue
+        5450, in every release from 1.22 to 1.28.10 at least.
+        '''
+        cdef kGstIterator *it
+        cdef kGValue v
+        cdef kGstElement *el
+        cdef kGstElementFactory *f
+        cdef kGstElement *decodebin = NULL
+        cdef int ret = gst_element_set_state(self.pipeline, STATE_READY)
+        if ret == STATE_CHANGE_FAILURE:
+            return ret
+        it = gst_bin_iterate_recurse(self.pipeline)
+        if it == NULL:
+            return ret
+        while decodebin == NULL:
+            memset(&v, 0, sizeof(kGValue))
+            if gst_iterator_next(it, &v) != ITERATOR_OK:
+                break
+            el = <kGstElement *>g_value_get_object(&v)
+            f = gst_element_get_factory(el) if el != NULL else NULL
+            if f != NULL and \
+                    _take(gst_object_get_name(<kGstObject *>f)) == \
+                    'decodebin3':
+                # Not a new reference: the pipeline holds one.
+                decodebin = el
+            g_value_unset(&v)
+        gst_iterator_free(it)
+        if decodebin != NULL:
+            ret = gst_element_set_state(decodebin, STATE_PAUSED)
+        return ret
 
     def get_state(self):
         '''``(current, pending)``, without waiting.'''

@@ -592,6 +592,7 @@ cdef class CanvasBase(InstructionGroup):
     :class:`Canvas`.'''
     def __enter__(self):
         pushActiveCanvas(self)
+        return self
 
     def __exit__(self, *largs):
         popActiveCanvas()

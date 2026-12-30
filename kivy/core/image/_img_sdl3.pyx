@@ -4,47 +4,78 @@ include '../../lib/sdl3.pxi'
 import io
 from kivy.logger import Logger
 from libc.string cimport memset
-from libc.stdlib cimport malloc
 from libcpp cimport bool
 
 
-cdef struct BytesIODataContainer:
-    void* data
+cdef str _get_sdl_error():
+    return (<bytes>SDL_GetError()).decode('utf-8', 'replace')
+
+
+cdef class _StreamWriter:
+    # SDL can't pass on an exception of the stream, so save() raises it.
+    cdef object stream
+    cdef object error
+
+    def __init__(self, stream):
+        self.stream = stream
 
 
 cdef size_t rwops_bytesio_like_write(void *userdata, const void *ptr, size_t size, SDL_IOStatus *status) noexcept:
     cdef char *c_string = <char *>ptr
-    bytesio = <object>(<BytesIODataContainer*>userdata).data
-    bytesio.write(c_string[:size * 1])
-    return size * 1
+    writer = <_StreamWriter>userdata
+    if writer.error is None:
+        try:
+            writer.stream.write(c_string[:size])
+            return size
+        except BaseException as e:
+            writer.error = e
+    status[0] = SDL_IO_STATUS_ERROR
+    return 0
 
 
 cdef bool rwops_bytesio_like_close(void *userdata) noexcept:
-    bytesio = <object>(<BytesIODataContainer*>userdata).data
-    bytesio.seek(0)
+    writer = <_StreamWriter>userdata
+    if writer.error is None:
+        writer.stream.seek(0)
     return 1
 
 
-cdef SDL_IOStream *rwops_bridge_to_bytesio_like(bytesio):
+cdef SDL_IOStream *rwops_bridge_to_bytesio_like(_StreamWriter writer):
     cdef SDL_IOStreamInterface io_interface
     cdef SDL_IOStream *rwops
-    cdef BytesIODataContainer *bytesiocontainer
 
     # works only for write.
-    bytesiocontainer.data = <void *>bytesio
-    io_interface.seek = NULL
-    io_interface.read = NULL
+    SDL_INIT_INTERFACE(&io_interface)
     io_interface.write = &rwops_bytesio_like_write
     io_interface.close = &rwops_bytesio_like_close
 
-    rwops = SDL_OpenIO(&io_interface, bytesiocontainer)
+    rwops = SDL_OpenIO(&io_interface, <void *>writer)
 
     return rwops
+
+
+cdef _write_file(bytes c_filename, bytes data):
+    cdef size_t written
+    cdef bint closed
+    cdef SDL_IOStream *rwops = SDL_IOFromFile(c_filename, "wb")
+
+    if rwops == NULL:
+        raise OSError(f'Unable to save image: {_get_sdl_error()}')
+
+    written = SDL_WriteIO(rwops, <const char *>data, len(data))
+    # The end of the file may only be written now, so this can fail too.
+    closed = SDL_CloseIO(rwops)
+    if written != len(data) or not closed:
+        # SDL gives no reason if a part of the data was written.
+        error = _get_sdl_error() or f'{written} of {len(data)} bytes written'
+        raise OSError(f'Unable to save image: {error}')
 
 
 def save(filename, w, h, pixelfmt, pixels, flipped, imagefmt, quality=90):
     cdef bytes c_filename = None
     cdef SDL_IOStream *rwops
+    cdef _StreamWriter writer
+    cdef bint saved = False
     if not hasattr(filename, 'read'):
         c_filename = filename.encode('utf-8')
     cdef int pitch
@@ -98,25 +129,29 @@ def save(filename, w, h, pixelfmt, pixels, flipped, imagefmt, quality=90):
     image = SDL_CreateSurfaceFrom(w, h, fmt, c_pixels, pitch)
 
     if image == NULL:
-        Logger.warn('ImageSDL3: error creating surface from pixel data: {}'.format(
-            SDL_GetError()))
-        return
+        raise OSError(f'Unable to save image: {_get_sdl_error()}')
 
+    # SDL_image doesn't notice a failed write. So a file is created in memory
+    # first, and _write_file() checks that all of it is written.
+    writer = _StreamWriter(filename if c_filename is None else io.BytesIO())
+    rwops = rwops_bridge_to_bytesio_like(writer)
+    if imagefmt == "png":
+        saved = IMG_SavePNG_IO(image, rwops, 0)
+    elif imagefmt == "jpg":
+        saved = IMG_SaveJPG_IO(image, rwops, 0, quality)
+
+    # Read the error before the cleanup can replace it.
+    error = _get_sdl_error()
+    SDL_CloseIO(rwops)
+    SDL_DestroySurface(image)
+
+    if writer.error is not None:
+        raise writer.error
+    if not saved:
+        raise OSError(f'Unable to save image: {error}')
     if c_filename is not None:
-        if imagefmt == "png":
-            IMG_SavePNG(image, c_filename)
-        elif imagefmt == "jpg":
-            IMG_SaveJPG(image, c_filename, quality)
-    else:
-        rwops = rwops_bridge_to_bytesio_like(filename)
-        if imagefmt == "png":
-            IMG_SavePNG_IO(image, rwops, 1)
-        elif imagefmt == "jpg":
-            IMG_SaveJPG_IO(image, rwops, 1, quality)
-        SDL_CloseIO(rwops)
+        _write_file(c_filename, writer.stream.getvalue())
 
-    if image:
-        SDL_DestroySurface(image)
 
 # NOTE: This must be kept up to date with ImageData supported formats. If you
 # add support for converting/uploading (for example) ARGB, you must ensure

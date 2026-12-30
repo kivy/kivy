@@ -167,6 +167,23 @@ class _FakeContext:
         return _FakeFile("/data/user/0/org.test.app/cache")
 
 
+class _FakeInputMethodManager:
+    def __init__(self):
+        self.restarted = []
+
+    def restartInput(self, view):
+        self.restarted.append(view)
+
+
+class _FakeSDLActivity:
+    shown = []
+
+    @classmethod
+    def showTextInput(cls, *args):
+        cls.shown.append(args)
+        return True
+
+
 class _FakeActivity:
     def __init__(self, insets, font_scale=1.0):
         self._insets = insets
@@ -175,6 +192,9 @@ class _FakeActivity:
         self.moved_to_back = None
         self.finished = False
         self.presplash_removed = False
+        self.window_focus = False
+        self.view = object()
+        self.input_method = _FakeInputMethodManager()
 
     def getApplicationContext(self):
         return self._app_context
@@ -192,6 +212,15 @@ class _FakeActivity:
 
     def getResources(self):
         return self._resources
+
+    def hasWindowFocus(self):
+        return self.window_focus
+
+    def getCurrentFocus(self):
+        return self.view
+
+    def getSystemService(self, name):
+        return self.input_method if name == "input_method" else None
 
     def moveTaskToBack(self, non_root):
         self.moved_to_back = non_root
@@ -253,6 +282,7 @@ def _fake_jnius(insets, sdk_int=33, missing=(), font_scale=1.0, bootstrap=True):
         "android.util.DisplayMetrics": _FakeDisplayMetrics,
         "android.os.Build$VERSION": _FakeVersion,
         "android.view.WindowInsets$Type": _FakeType,
+        "org.libsdl.app.SDLActivity": _FakeSDLActivity,
     }
 
     def _autoclass(name):
@@ -591,6 +621,41 @@ class TestAndroidPlatform:
     def test_keyboard_height_reads_ime_inset(self):
         with _fake_jnius(_default_insets()) as android:
             assert android.get_keyboard_height() == 800.0
+
+    def test_has_window_focus_asks_activity(self):
+        with _fake_jnius(_default_insets()) as android:
+            assert android.has_window_focus() is False
+            android.get_activity().window_focus = True
+            assert android.has_window_focus() is True
+
+    def test_has_window_focus_without_activity(self):
+        with _fake_jnius(_default_insets()) as android:
+            with _fake_bootstrap(get_activity=lambda: None):
+                assert android.has_window_focus() is False
+
+    @pytest.mark.parametrize("input_type, suggestions, android_type", [
+        ("null", True, 0),
+        ("null", False, 0),
+        ("text", True, 1),
+        ("text", False, 1 | 524288),
+        ("number", False, 2),
+        ("mail", True, 33),
+        ("mail", False, 33 | 524288),
+    ])
+    def test_show_keyboard(self, input_type, suggestions, android_type):
+        with _fake_jnius(_default_insets()) as android:
+            _FakeSDLActivity.shown.clear()
+            android.show_keyboard(input_type, suggestions, 1, 2, 30, 40)
+            assert _FakeSDLActivity.shown == [(android_type, 1, 2, 30, 40)]
+            # the new input type is only used after a restart
+            activity = android.get_activity()
+            assert activity.input_method.restarted == [activity.view]
+
+    def test_show_keyboard_without_focused_view(self):
+        with _fake_jnius(_default_insets()) as android:
+            android.get_activity().view = None
+            android.show_keyboard("text", True, 0, 0, 10, 1)
+            assert android.get_activity().input_method.restarted == []
 
     def test_move_task_to_back_calls_activity(self):
         # Backgrounds the task via Activity.moveTaskToBack(true).

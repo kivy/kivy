@@ -3,8 +3,14 @@
 # https://kivy.org/
 #
 
+import os
+
+# sys.argv belongs to setuptools here, so stop Kivy from parsing it on import.
+os.environ['KIVY_NO_ARGS'] = '1'
+
 from kivy.tools.packaging.factory import FactoryBuild
 from kivy.tools.packaging.cython_cfg import get_cython_versions, get_cython_msg
+from kivy.tools.packaging.skia_cfg import find_skia, get_skia_flags
 import kivy
 from setuptools.command.build_ext import build_ext
 from setuptools import Distribution, Extension, find_packages, setup
@@ -17,7 +23,6 @@ from time import sleep
 from collections import OrderedDict
 from os import walk, environ, makedirs
 from os.path import join, dirname, exists, basename, isdir, relpath
-import os
 import shutil
 from copy import deepcopy
 from kivy.utils import pi_version
@@ -327,6 +332,7 @@ c_options['use_x11'] = False
 c_options['use_wayland'] = None
 c_options['use_gstreamer'] = None
 c_options['use_thorvg'] = None
+c_options['use_skia'] = None
 c_options['use_avfoundation'] = platform in {'darwin', 'ios'}
 c_options['use_mediafoundation'] = platform == 'win32'
 c_options['use_osx_frameworks'] = platform == 'darwin'
@@ -437,6 +443,19 @@ class KivyBuildExt(build_ext, object):
                 e.extra_link_args += ['-lm']
 
         super().build_extensions()
+
+        self.copy_skia_data(
+            dirname(self.get_ext_fullpath('kivy.lib.skia._skia')))
+
+    def copy_extensions_to_source(self):
+        # Called for in-place and editable builds
+        super().copy_extensions_to_source()
+        self.copy_skia_data(expand(src_path, 'lib', 'skia'))
+
+    def copy_skia_data(self, folder):
+        # On Windows, Skia looks for its ICU data next to the extension.
+        if c_options['use_skia'] and platform == 'win32':
+            shutil.copy(join(skia_dir, 'lib', 'icudtl.dat'), folder)
 
     def run(self):
         # Here, not in finalize_options: egg_info (and so an sdist)
@@ -1703,6 +1722,29 @@ if c_options['use_thorvg']:
             'language': 'c++',
         })
 
+# Skia wrapper (kivy.lib.skia._skia). The version is pinned in
+# tools/fetch_skia.sh. Like ThorVG, it's only built when the libraries are
+# found, unless use_skia is set.
+skia_dir = find_skia(platform, KIVY_DEPS_ROOT)
+if c_options['use_skia'] is None:
+    c_options['use_skia'] = skia_dir is not None
+    if skia_dir:
+        print('Skia found in {} - building kivy.lib.skia'.format(skia_dir))
+    else:
+        print(
+            'Skia not found; skipping kivy.lib.skia. To build it, run '
+            'tools/fetch_skia.sh and set KIVY_SKIA_DIR or KIVY_DEPS_ROOT.')
+elif c_options['use_skia'] and skia_dir is None:
+    raise Exception(
+        'USE_SKIA=1, but Skia was not found. Run tools/fetch_skia.sh and set '
+        'KIVY_SKIA_DIR or KIVY_DEPS_ROOT.')
+
+if c_options['use_skia']:
+    sources['lib/skia/_skia.pyx'] = merge(
+        base_flags,
+        get_skia_flags(platform, skia_dir, expand(src_path, 'lib', 'skia')),
+        {'depends': ['lib/skia/skia_glue.cpp', 'lib/skia/skia_glue.h']})
+
 # -----------------------------------------------------------------------------
 # extension modules
 
@@ -1835,7 +1877,6 @@ setup(
             glob_paths('data/**/*.*') +
             glob_paths('include/**/*.*') +
             glob_paths('tools/**/*.*', excludes=('.pyc', '.enc')) +
-            glob_paths('graphics/**/*.h') +
             glob_paths('tests/**/*.*') +
             [
                 'setupconfig.py',

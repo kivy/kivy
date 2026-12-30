@@ -2,7 +2,12 @@ from kivy import (
     kivy_configure, kivy_register_post_configuration, get_includes,
     kivy_usage)
 from unittest.mock import Mock, patch
-from os.path import exists, isdir
+from os import environ
+from os.path import dirname, exists, isdir, join
+import subprocess
+import sys
+
+import pytest
 
 
 def test_kivy_configure():
@@ -28,3 +33,25 @@ def test_kivy_usage():
     with patch('kivy.print') as mock_print:
         kivy_usage()
         mock_print.assert_called()
+
+
+def test_setup_py_accepts_global_options(tmp_path):
+    """setup.py imports kivy, which must leave the setuptools options alone."""
+    pytest.importorskip('Cython')
+    root = dirname(dirname(dirname(__file__)))
+    if not exists(join(root, 'setup.py')):
+        pytest.skip('setup.py is only available in a source checkout')
+
+    env = dict(environ, KIVY_HOME=str(tmp_path))
+    # any of these would disable the argument parsing and hide a regression
+    for name in (
+            'KIVY_NO_ARGS', 'KIVY_UNITTEST', 'KIVY_PACKAGING',
+            'KIVY_DOC_INCLUDE'):
+        env.pop(name, None)
+
+    result = subprocess.run(
+        [sys.executable, 'setup.py', '--verbose', '--name'],
+        cwd=root, env=env, capture_output=True, text=True, timeout=120)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines()[-1] == 'Kivy'

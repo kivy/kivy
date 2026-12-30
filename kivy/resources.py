@@ -40,8 +40,12 @@ import sys
 import os
 import kivy
 
-# Regex for @image_provider:providername(path) URI scheme
-_provider_uri_re = re.compile(r'^@image_provider:(\w+)\((.+)\)$')
+# Regex for @image_provider:providername[optional_params](path) URI scheme.
+# Groups: (provider_name, params_string_or_None, path)
+# Also used by kivy.core.image.
+_provider_uri_re = re.compile(
+    r'^@image_provider:(\w+)(?:\[([^\]]*)\])?\((.+)\)$'
+)
 
 resource_paths = ['.', dirname(sys.argv[0])]
 if platform == 'ios':
@@ -94,7 +98,8 @@ def resource_find(filename, use_cache=("KIVY_DOC_INCLUDE" not in os.environ)):
         `use_cache` parameter added and made True by default.
 
     .. versionchanged:: 3.0.0
-        Added support for @image_provider:providername(path) URI scheme.
+        Added support for the @image_provider:providername[params](path) URI
+        scheme. The `[params]` block is optional.
 
     .. versionchanged:: 3.0.0
         `filename` may be a :class:`os.PathLike` (e.g. :class:`pathlib.Path`)
@@ -120,14 +125,17 @@ def resource_find(filename, use_cache=("KIVY_DOC_INCLUDE" not in os.environ)):
         if found_filename:
             return found_filename
 
-    # Handle @image_provider:providername(path) URI scheme
+    # Handle @image_provider:providername[optional_params](path) URI scheme
     provider_match = _provider_uri_re.match(filename)
     if provider_match:
-        provider_name = provider_match.group(1)
-        inner_path = provider_match.group(2)
+        provider_name, params, inner_path = provider_match.groups()
+        params_block = '' if params is None else f'[{params}]'
         resolved_path = _resolve_path(inner_path)
         if resolved_path:
-            found_filename = f'@image_provider:{provider_name}({resolved_path})'
+            found_filename = (
+                f'@image_provider:{provider_name}{params_block}'
+                f'({resolved_path})'
+            )
 
     elif filename[:8] == 'atlas://':
         found_filename = filename
