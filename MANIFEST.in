@@ -8,6 +8,8 @@ recursive-include kivy/tests/audio_fixtures *
 recursive-include kivy/tests/text_fixtures *
 include kivy/lib/skia/skia_glue.cpp kivy/lib/skia/exports.map
 recursive-include kivy *.pyd *.pyx *.c *.pxi *.h *.pxd *.m
+recursive-include kivy *.mm
+include kivy/lib/libtess2/LICENSE.txt
 # Copied in at build time on Windows; they belong in wheels only.
 prune kivy/binary_deps/angle
 prune kivy/binary_deps/licenses
