@@ -390,3 +390,73 @@ class TestSaveErrors:
             self._save(loader, stream, 64, fmt)
         # Nothing more is written after the first error.
         assert stream.writes == 1
+
+
+class TestCoreImageAnimReset:
+    """CoreImage.anim_reset must rewind only when restarting animation."""
+
+    @staticmethod
+    def _make_animated_image():
+        from kivy.core.image import Image as CoreImage
+        from kivy.core.image import ImageData, ImageLoaderBase
+
+        class FakeAnimatedLoader(ImageLoaderBase):
+            def load(self, filename):
+                return [
+                    ImageData(1, 1, 'rgba', bytes([i, 0, 0, 255]))
+                    for i in range(3)
+                ]
+
+            def populate(self):
+                self._textures = [object() for _ in self._data]
+
+        img = CoreImage(FakeAnimatedLoader('fake.gif', nocache=True))
+        frames = img.image.textures
+        # Access texture once to initialize animation state (frame 0 active).
+        assert img.texture is frames[0]
+        return img, frames
+
+    def test_anim_reset_true_restarts_at_frame_zero(self):
+        img, frames = self._make_animated_image()
+        try:
+            img._anim()
+            assert img.texture is frames[1]
+
+            img.anim_reset(True)
+            img.anim_reset(False)
+
+            assert img.texture is frames[0]
+            assert img.anim_index == 1
+        finally:
+            img.anim_reset(False)
+
+    def test_anim_reset_false_keeps_current_frame(self):
+        img, frames = self._make_animated_image()
+        try:
+            img._anim()
+            assert img.texture is frames[1]
+            index_before = img.anim_index
+
+            img.anim_reset(False)
+
+            assert img.texture is frames[1]
+            assert img.anim_index == index_before
+            assert img._anim_ev is None
+        finally:
+            img.anim_reset(False)
+
+    def test_anim_reset_true_with_negative_delay_keeps_current_frame(self):
+        img, frames = self._make_animated_image()
+        try:
+            img._anim()
+            assert img.texture is frames[1]
+            index_before = img.anim_index
+            img.anim_delay = -1
+
+            img.anim_reset(True)
+
+            assert img.texture is frames[1]
+            assert img.anim_index == index_before
+            assert img._anim_ev is None
+        finally:
+            img.anim_reset(False)
