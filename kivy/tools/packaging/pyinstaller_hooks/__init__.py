@@ -348,6 +348,12 @@ def add_dep_paths():
                 continue
             try:
                 module_spec = importer.find_spec(modname)
+                if module_spec is None or module_spec.loader is None:
+                    logging.warning(
+                        f'deps: Error importing dependency "{modname}": '
+                        'module spec or loader not found'
+                    )
+                    continue
                 mod = importlib.util.module_from_spec(module_spec)
                 module_spec.loader.exec_module(mod)
             except ImportError as e:
@@ -369,6 +375,12 @@ def add_dep_paths():
             continue
         try:
             module_spec = importer.find_spec(modname)
+            if module_spec is None or module_spec.loader is None:
+                logging.warning(
+                    f'deps: Error importing dependency "{modname}": '
+                    'module spec or loader not found'
+                )
+                continue
             mod = importlib.util.module_from_spec(module_spec)
             module_spec.loader.exec_module(mod)
         except ImportError as e:

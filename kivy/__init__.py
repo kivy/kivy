@@ -313,6 +313,11 @@ for _package in ('kivy.deps', 'kivy_deps'):
 for importer, modname, package in _packages:
     try:
         module_spec = importer.find_spec(modname)
+        if module_spec is None or module_spec.loader is None:
+            Logger.warning(
+                'deps: Error importing dependency "{}.{}": '
+                'module spec or loader not found'.format(package, modname))
+            continue
         mod = importlib.util.module_from_spec(module_spec)
         module_spec.loader.exec_module(mod)
 
