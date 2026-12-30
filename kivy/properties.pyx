@@ -631,9 +631,9 @@ cdef class Property:
 cdef class NumericProperty(Property):
     '''Property that represents a numeric value.
 
-    It only accepts the int or float numeric data type or a string that can be
-    converted to a number as shown below. For other numeric types use ObjectProperty
-    or use errorhandler to convert it to an int/float.
+    It accepts a plain int or float, a string that can be converted to a number,
+    or a (value, unit) pair as shown below. Convert other numeric types with
+    int() or float() before assigning them, or use ObjectProperty.
 
     It does not support numpy numbers so they must be manually converted to int/float.
     E.g. ``widget.num = np.arange(4)[0]`` will raise an exception. Numpy arrays are not
@@ -751,10 +751,12 @@ cdef class NumericProperty(Property):
             return self.parse_list(obj, x[0], x[1], ps)
         else:
             raise ValueError(
-                '%s.%s has an invalid format (got %r). Consider using ObjectProperty '
-                'or use errorhandler to convert to a number' % (
-                obj.__class__.__name__,
-                self.name, x))
+                f'{obj.__class__.__name__}.{self.name} has an invalid format '
+                f'(got value {x!r}, of type {type.__repr__(tp)}), '
+                'expected a plain int or float, a str, or a (value, unit) pair. '
+                'Convert other number types with int() or float() first, '
+                'or use ObjectProperty.'
+            )
 
     cdef float parse_str(
             self, EventDispatcher obj, value, NumericPropertyStorage ps) except *:
@@ -1932,9 +1934,12 @@ cdef class VariableListProperty(Property):
             try:
                 original = list(x)
             except Exception as e:
-                raise ValueError('%s.%s has an invalid format (got %r)' % (
-                    obj.__class__.__name__,
-                    self.name, x)) from e
+                raise ValueError(
+                    f'{obj.__class__.__name__}.{self.name} has an invalid format '
+                    f'(got value {x!r}, of type {type.__repr__(tp)}), '
+                    'expected a plain int or float, a str, or a list or tuple '
+                    'of these. Convert other number types with int() or float() first.'
+                ) from e
 
             l = len(original)
             if l == 1:
@@ -1996,9 +2001,12 @@ cdef class VariableListProperty(Property):
                     self.name, x))
             return self.parse_list(obj, x[0], x[1], ps)
         except Exception as e:
-            raise ValueError('%s.%s has an invalid format (got %r)' % (
-                obj.__class__.__name__,
-                self.name, x)) from e
+            raise ValueError(
+                f'{obj.__class__.__name__}.{self.name} has an invalid format '
+                f'(got value {x!r}, of type {type.__repr__(tp)}), '
+                'expected a plain int or float, a str, or a (value, unit) pair. '
+                'Convert other number types with int() or float() first.'
+            ) from e
 
     cdef float parse_str(
             self, EventDispatcher obj, value, VariableListPropertyStorage ps
