@@ -505,6 +505,67 @@ def test_bounded_numeric_property(self, set_name):
 
 
 @pytest.mark.parametrize('set_name', [True, False])
+def test_bounded_numeric_property_float_bounds(self, set_name):
+    from kivy.properties import BoundedNumericProperty
+
+    # in single precision, 0.1 and 0.2 are rounded up, 0.7 and 0.9 down
+    bnp = BoundedNumericProperty(0.5, min=0.1, max=0.7)
+
+    if set_name:
+        bnp.set_name(wid, 'bnp')
+        bnp.link_eagerly(wid)
+    else:
+        bnp.link(wid, 'bnp')
+        bnp.link_deps(wid, 'bnp')
+
+    assert bnp.bounds == pytest.approx((0.1, 0.7))
+
+    for low, high in (0.1, 0.7), (0.2, 0.9):
+        bnp.set_min(wid, low)
+        bnp.set_max(wid, high)
+        assert bnp.get_min(wid) == pytest.approx(low)
+        assert bnp.get_max(wid) == pytest.approx(high)
+
+        # the bounds, and values that are past them by a rounding error
+        for value in low, high, low * (1 - 5e-7), high * (1 + 5e-7):
+            bnp.set(wid, value)
+            self.assertEqual(bnp.get(wid), value)
+
+        for value in low * (1 - 2e-6), high * (1 + 2e-6):
+            self.assertRaises(ValueError, partial(bnp.set, wid, value))
+
+
+@pytest.mark.parametrize('limit, value', [
+    (100., 100.01),
+    # an int limit and a limit of zero are exact
+    (5, 5.0000001), (0., 1e-12)])
+def test_bounded_numeric_property_refuses_values_past_bound(limit, value):
+    from kivy.properties import BoundedNumericProperty
+
+    class Player(EventDispatcher):
+        volume = BoundedNumericProperty(0, min=-limit, max=limit)
+
+    player = Player()
+    for number in value, -value:
+        with pytest.raises(ValueError):
+            player.volume = number
+
+
+def test_bounded_numeric_property_error_handler_returns_bound():
+    from kivy.properties import BoundedNumericProperty
+
+    class Player(EventDispatcher):
+        volume = BoundedNumericProperty(
+            0.5, min=0.1, max=0.7,
+            errorhandler=lambda x: 0.7 if x > 0.7 else 0.1)
+
+    player = Player(volume=0)
+    assert player.volume == 0.1
+    player.volume = 1
+    assert player.volume == 0.7
+
+
+@pytest.mark.parametrize('set_name', [True, False])
 def test_bounded_numeric_property_error_value(self, set_name):
     from kivy.properties import BoundedNumericProperty
 

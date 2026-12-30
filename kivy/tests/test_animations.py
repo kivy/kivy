@@ -264,6 +264,69 @@ class TestAnimation:
         sleep(.01)
         assert w.x == pytest.approx(1)
 
+    @pytest.mark.parametrize('start, target, t', [
+        (.1, .1, .2), (.1, .1, .3), (5, 5, .08), (.8, .1 + .7, .2),
+        # transitions such as in_back also give values below 0
+        (.3, .3, -.1)])
+    def test_rounding_stays_within_bounds(self, sleep, start, target, t):
+        from kivy.animation import Animation
+        from kivy.properties import BoundedNumericProperty
+        from kivy.uix.widget import Widget
+
+        class Card(Widget):
+            shade = BoundedNumericProperty(
+                start, min=min(start, target), max=max(start, target))
+
+        w = Card()
+        # start * (1 - t) + target * t is slightly out of bounds
+        Animation(shade=target, t=lambda progress: t).start(w)
+        sleep(.1)
+        assert w.shade == start
+
+    @pytest.mark.parametrize('start, limit', [
+        (0., .3), (0., .7), (5, 5), (0, 5)])
+    def test_animate_to_bound(self, sleep, start, limit):
+        from kivy.animation import Animation
+        from kivy.properties import BoundedNumericProperty
+        from kivy.uix.widget import Widget
+
+        class Card(Widget):
+            shade = BoundedNumericProperty(start, max=limit)
+
+        w = Card()
+        # in_sine can end a rounding error away from the limit
+        for t in 'in_sine', 'out_back':
+            Animation(shade=limit, d=.5, t=t).start(w)
+            sleep(.6)
+        assert w.shade == pytest.approx(limit)
+
+    @pytest.mark.parametrize('start', [1., 5, 10000])
+    def test_animate_to_zero_bound(self, sleep, start):
+        from kivy.animation import Animation
+        from kivy.properties import BoundedNumericProperty
+        from kivy.uix.widget import Widget
+
+        class Card(Widget):
+            shade = BoundedNumericProperty(start, min=0)
+
+        w = Card()
+        for t in 'in_sine', 'out_back':
+            Animation(shade=0, d=.5, t=t).start(w)
+            sleep(.6)
+        assert w.shade == pytest.approx(0)
+
+    def test_transition_goes_past_target(self, sleep):
+        from kivy.animation import Animation
+        from kivy.uix.widget import Widget
+
+        w = Widget()
+        positions = []
+        w.bind(x=lambda w, x: positions.append(x))
+        Animation(x=100, d=.5, t='out_back').start(w)
+        sleep(.6)
+        assert max(positions) > 105
+        assert w.x == 100
+
 
 class TestSequence:
 

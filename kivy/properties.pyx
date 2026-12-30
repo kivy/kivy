@@ -279,6 +279,7 @@ from os import fspath, PathLike
 from pathlib import Path
 from kivy.config import ConfigParser
 from functools import partial
+from math import isclose
 from kivy.clock import Clock
 from kivy.weakmethod import WeakMethod
 from kivy.logger import Logger
@@ -1249,6 +1250,39 @@ cdef class BoundedNumericProperty(Property):
             numeric value that will be accepted.
             If a `max` parameter is included, this specifies the maximum
             numeric value that will be accepted.
+
+    .. note:: **Limits and floating point**
+
+        The type of `min` and `max` decides how a value is compared:
+
+        - `int` limits are exact.
+        - `float` limits are stored in single precision (about 7 digits), so
+          a value that is past the limit by up to about 1 part in a million is
+          accepted. :attr:`bounds`, :meth:`get_min` and :meth:`get_max` can
+          return a slightly different number, e.g. 0.10000000149 for 0.1.
+        - A limit of zero is always exact.
+
+        A `float` limit can't tell apart steps that are too small. As a rule, if
+        the limit divided by the smallest step is more than about 500,000, use
+        `int` instead. A step of 0.01 is fine with `max=100.0`, but with
+        `max=10000.0` the value 10000.01 is accepted.
+
+        Repeated steps also add up rounding errors: subtracting 0.05 from 1.0
+        twenty times ends slightly below 0, so `min=0.0` raises a ValueError.
+
+        To avoid this, use `int` for both the limits and the values, and convert
+        when you need the fraction::
+
+            class Player(EventDispatcher):
+                # percent, use volume / 100 to get 0.0 - 1.0
+                volume = BoundedNumericProperty(50, min=0, max=100)
+
+        The same works for cents or milliseconds. If you need floats, limit the
+        result with an `errorhandler`::
+
+            shade = BoundedNumericProperty(
+                0.5, min=0.0, max=1.0,
+                errorhandler=lambda x: max(0.0, min(1.0, x)))
     '''
     def __cinit__(self):
         self.use_min = 0
@@ -1388,7 +1422,7 @@ cdef class BoundedNumericProperty(Property):
                     self.name, _min))
         elif ps.bnum_use_min == 2:
             _f_min = ps.bnum_f_min
-            if value < _f_min:
+            if value < _f_min and not isclose(value, _f_min, rel_tol=1e-6):
                 raise ValueError('%s.%s is below the minimum bound (%f)' % (
                     obj.__class__.__name__,
                     self.name, _f_min))
@@ -1400,7 +1434,7 @@ cdef class BoundedNumericProperty(Property):
                     self.name, _max))
         elif ps.bnum_use_max == 2:
             _f_max = ps.bnum_f_max
-            if value > _f_max:
+            if value > _f_max and not isclose(value, _f_max, rel_tol=1e-6):
                 raise ValueError('%s.%s is above the maximum bound (%f)' % (
                     obj.__class__.__name__,
                     self.name, _f_max))
