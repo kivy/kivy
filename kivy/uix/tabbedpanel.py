@@ -337,12 +337,30 @@ class TabbedPanel(GridLayout):
     def get_current_tab(self):
         return self._current_tab
 
-    current_tab = AliasProperty(get_current_tab, None, bind=('_current_tab', ))
-    '''Links to the currently selected or active tab.
+    def set_current_tab(self, header):
+        if not isinstance(header, TabbedPanelHeader):
+            raise TabbedPanelException(
+                '`current_tab` should be a `TabbedPanelHeader`')
+        # header can be a weak proxy, as in switch_to()
+        if header.__self__ is not self._current_tab:
+            self.switch_to(header)
+
+    current_tab = AliasProperty(get_current_tab, set_current_tab,
+                                bind=('_current_tab', ))
+    '''Links to the currently selected or active tab. Set it to one of the
+    panel's tabs to switch to that tab, as with :meth:`switch_to`.
+
+    .. note::
+        A new panel can select its initial tab as late as its first frame,
+        which replaces a tab set before that, for example in a kv rule. Use
+        the ``Clock`` to set it after that.
 
     .. versionadded:: 1.4.0
 
-    :attr:`current_tab` is an :class:`~kivy.AliasProperty`, read-only.
+    .. versionchanged:: 3.0.0
+        It can be set. Before, it was read-only.
+
+    :attr:`current_tab` is an :class:`~kivy.properties.AliasProperty`.
     '''
 
     tab_pos = OptionProperty(

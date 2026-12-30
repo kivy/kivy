@@ -86,6 +86,48 @@ def test_switch_to_do_scroll_before_layout(panel, empty):
     assert _shown(panel) == ([] if empty else ["second"])
 
 
+@pytest.mark.parametrize("by_id", [False, True])
+def test_set_current_tab(panel, by_id):
+    """https://github.com/kivy/kivy/issues/7522"""
+    second, first = panel.tab_list
+    changes = []
+    panel.bind(current_tab=lambda _, tab: changes.append(tab))
+
+    panel.current_tab = second.proxy_ref if by_id else second
+
+    assert panel.current_tab is second
+    assert _shown(panel) == ["second"]
+    assert second.activated and not first.activated
+    assert changes == [second]
+
+
+def test_set_current_tab_to_same_tab(panel):
+    first = panel.current_tab
+    parents = []
+    first.content.bind(parent=lambda _, parent: parents.append(parent))
+
+    panel.current_tab = first.proxy_ref
+
+    assert _shown(panel) == ["first"]
+    assert parents == []
+
+
+@pytest.mark.parametrize("value", [None, "content"])
+def test_set_current_tab_to_invalid_value(panel, value):
+    from kivy.uix.tabbedpanel import TabbedPanelException
+
+    first = panel.current_tab
+    if value == "content":
+        value = panel.tab_list[0].content
+
+    with pytest.raises(TabbedPanelException, match="current_tab"):
+        panel.current_tab = value
+
+    assert panel.current_tab is first
+    assert first.activated
+    assert _shown(panel) == ["first"]
+
+
 def test_switch_to_another_tab_in_on_current_tab(panel):
     second, first = panel.tab_list
 
