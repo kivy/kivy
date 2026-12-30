@@ -1877,7 +1877,6 @@ setup(
             glob_paths('data/**/*.*') +
             glob_paths('include/**/*.*') +
             glob_paths('tools/**/*.*', excludes=('.pyc', '.enc')) +
-            glob_paths('graphics/**/*.h') +
             glob_paths('tests/**/*.*') +
             [
                 'setupconfig.py',

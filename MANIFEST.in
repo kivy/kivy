@@ -11,3 +11,9 @@ recursive-include kivy *.pyd *.pyx *.c *.pxi *.h *.pxd *.m
 # Copied in at build time on Windows; they belong in wheels only.
 prune kivy/binary_deps/angle
 prune kivy/binary_deps/licenses
+# Cython writes its output next to the .pyx files. Leave it out: only the C
+# files that are written by hand are packaged.
+recursive-exclude kivy *.c
+exclude kivy/graphics/cgl.h
+include kivy/core/window/window_x11_*.c
+recursive-include kivy/lib/libtess2 *.c
