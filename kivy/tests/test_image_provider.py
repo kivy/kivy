@@ -497,6 +497,101 @@ class TestAsyncImageProvider:
         img_widget = AsyncImage(source=test_image_path, image_provider=provider)
         assert img_widget.image_provider == provider
 
+    @pytest.mark.parametrize("names", [
+        ("source", "image_provider"), ("image_provider", "source")
+    ])
+    def test_async_image_provider_order_in_constructor(
+        self, test_image_path, kivy_window, monkeypatch, names
+    ):
+        """The first request should use the provider in either order."""
+        from kivy.uix import image
+
+        loader = Mock()
+        loader.image.return_value.texture = None
+        monkeypatch.setattr(image, "Loader", loader)
+        values = {"source": test_image_path, "image_provider": "pil"}
+        image.AsyncImage(**{name: values[name] for name in names})
+
+        loader.image.assert_called_once()
+        assert loader.image.call_args.kwargs["image_provider"] == "pil"
+
+    def test_async_image_provider_after_source_in_kv(
+        self, test_image_path, kivy_window
+    ):
+        """A provider set after the source should load the image again."""
+        from kivy.clock import Clock
+        from kivy.core.image import Image as CoreImage
+        from kivy.lang import Builder
+        from kivy.loader import Loader
+
+        if "pil" not in CoreImage.available_providers():
+            pytest.skip("PIL image provider not available")
+
+        img_widget = Builder.load_string(
+            f"AsyncImage:\n"
+            f"    source: {test_image_path!r}\n"
+            f"    image_provider: 'pil'\n"
+        )
+        loaded = []
+        img_widget.bind(on_load=lambda widget: loaded.append(
+            type(widget._coreimage.image).__name__
+        ))
+        end = monotonic() + 5
+        while Loader._client and monotonic() < end:
+            Clock.tick()
+
+        assert loaded == ["ImageLoaderPIL"]
+
+    def test_async_image_on_load_when_cached_image_replaces_request(
+        self, test_image_path, kivy_window
+    ):
+        """on_load should fire once if a cached image replaces a request."""
+        from kivy.clock import Clock
+        from kivy.core.image import Image as CoreImage
+        from kivy.lang import Builder
+        from kivy.loader import Loader
+        from kivy.uix.image import AsyncImage
+
+        if "pil" not in CoreImage.available_providers():
+            pytest.skip("PIL image provider not available")
+
+        def count_loads(*widgets):
+            loads = [0] * len(widgets)
+
+            def on_load(index, *args):
+                loads[index] += 1
+
+            for index, widget in enumerate(widgets):
+                widget.bind(on_load=partial(on_load, index))
+            end = monotonic() + 5
+            while Loader._client and monotonic() < end:
+                Clock.tick()
+            Clock.tick()
+            Clock.tick()
+            return loads
+
+        def async_image(**kwargs):
+            return AsyncImage(source=test_image_path, **kwargs)
+
+        # Keep a reference to the widget, so that the image stays cached.
+        cached = async_image(image_provider="pil")
+        count_loads(cached)
+        # The default provider must have to load the image again.
+        Loader.remove_from_cache(test_image_path)
+
+        in_kv = Builder.load_string(
+            f"AsyncImage:\n"
+            f"    source: {test_image_path!r}\n"
+            f"    image_provider: 'pil'\n"
+        )
+        cleared = async_image()
+        cleared.image_provider = "pil"
+        cleared.source = ""
+        from_cache = async_image(image_provider="pil")
+
+        assert count_loads(in_kv, cleared, from_cache) == [1, 0, 0]
+        assert in_kv.texture is not None
+
 
 class TestZipImageProvider:
     """Tests for image_provider with zip file images."""
