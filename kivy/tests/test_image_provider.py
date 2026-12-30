@@ -596,6 +596,43 @@ class TestZipLazyLoading:
             zf.write(test_image, "frame_2.png")
         return str(zip_path)
 
+    def test_anim_reset_starts_before_texture(
+        self, multi_frame_zip_path, kivy_window
+    ):
+        from kivy.core.image import Image as CoreImage
+
+        img = CoreImage(multi_frame_zip_path, nocache=True)
+        on_texture = Mock()
+        img.bind(on_texture=on_texture)
+        try:
+            img.anim_reset(True)
+            assert img._anim_ev is not None
+            on_texture.assert_called_once_with(img)
+            assert img.texture is img.image.textures[0]
+            on_texture.assert_called_once()
+        finally:
+            img.anim_reset(False)
+
+    def test_anim_reset_stops_before_texture(
+        self, multi_frame_zip_path, kivy_window
+    ):
+        from kivy.core.image import Image as CoreImage
+
+        img = CoreImage(multi_frame_zip_path, nocache=True)
+        on_texture = Mock()
+        img.bind(on_texture=on_texture)
+        try:
+            img.anim_reset(False)
+            assert img._texture is None
+            assert img.texture is img.image.textures[0]
+            assert img._anim_ev is None
+            on_texture.assert_not_called()
+            img.anim_reset(True)
+            assert img._anim_ev is not None
+            on_texture.assert_called_once_with(img)
+        finally:
+            img.anim_reset(False)
+
     def test_zip_sequence_lazy_decode_and_upload(
         self, multi_frame_zip_path, kivy_window, monkeypatch
     ):

@@ -1132,6 +1132,7 @@ class Image(EventDispatcher):
         self._filename = None
         self._texture = None
         self._anim_available = False
+        self._anim_autoplay = True
         self._anim_index = 0
         self._anim_delay = 0
         self.anim_delay = kwargs.get('anim_delay', .25)
@@ -1240,6 +1241,10 @@ class Image(EventDispatcher):
 
         .. versionadded:: 1.0.8
 
+        .. versionchanged:: 3.0.0
+            Before the first access to :attr:`texture`, starting playback
+            loads the first frame and stopping prevents autoplay.
+
         :Parameters:
             `allow_anim`: bool
                 Indicate whether the animation should restart playing or not.
@@ -1262,6 +1267,11 @@ class Image(EventDispatcher):
         if self._anim_ev is not None:
             self._anim_ev.cancel()
             self._anim_ev = None
+
+        if not self._iteration_done and self.anim_available:
+            self._anim_autoplay = allow_anim
+            if allow_anim and self._anim_delay >= 0:
+                self._img_iterate()
 
         if allow_anim and self._anim_available and self._anim_delay >= 0:
             self._anim_ev = Clock.schedule_interval(self._anim,
@@ -1319,11 +1329,9 @@ class Image(EventDispatcher):
         if not self.image or self._iteration_done:
             return
         self._iteration_done = True
-        imgcount = len(self.image.textures)
-        if imgcount > 1:
-            self._anim_available = True
-            self.anim_reset(True)
-        self._texture = self.image.textures[0]
+        textures = self.image.textures
+        self._anim_available = len(textures) > 1
+        self._texture = textures[0]
 
     def on_texture(self, *largs):
         '''This event is fired when the texture reference or content has
@@ -1489,9 +1497,10 @@ class Image(EventDispatcher):
     @property
     def texture(self):
         '''Texture of the image'''
-        if self.image:
-            if not self._iteration_done:
-                self._img_iterate()
+        if self.image and not self._iteration_done:
+            self._img_iterate()
+            if self._anim_available and self._anim_autoplay:
+                self.anim_reset(True)
         return self._texture
 
     @property
