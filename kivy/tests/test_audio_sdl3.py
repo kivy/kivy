@@ -2,9 +2,10 @@
 SDL3 audio provider tests
 =========================
 
-How the sdl3 provider loops, which ``test_audio_behavior.py`` doesn't
-check: it repeats a pass from SDL_mixer's stopped callback, and only if the
-pass produced audio (see ``audio_sdl3.pyx``).
+What ``test_audio_behavior.py`` doesn't check: how the sdl3 provider loops
+(it repeats a pass from SDL_mixer's stopped callback, and only if the pass
+produced audio), and commands that arrive after the track ended but before
+the provider's next check notices (see ``audio_sdl3.pyx``).
 
 They skip without the sdl3 provider, and without an audio output device to
 play on, unless ``KIVY_TEST_AUDIO_REQUIRE`` names ``sdl3``; see
@@ -98,3 +99,45 @@ def test_looping_damaged_file_reports_an_error(load, kivy_clock):
     _pump(kivy_clock, 0.2)
     assert len(errors) == 1
     assert sound.state == 'stop'
+
+
+def _play_to_unnoticed_end(sound):
+    # Without a clock tick, the provider can't notice the end.
+    sound.play()
+    if sound.state != 'play':
+        skip_or_fail('sdl3', 'sdl3 cannot play here (no audio device?)')
+    deadline = time.monotonic() + timeout(3)
+    while sound._audiotrack.is_playing():
+        assert time.monotonic() < deadline, 'the track did not end'
+        time.sleep(0.01)
+    assert sound.state == 'play'
+
+
+def test_seek_after_unnoticed_end_plays_on(load, kivy_clock):
+    # It used to report the end as damaged data (on_error).
+    sound = load('short1.mp3')
+    events = _events(sound)
+    _play_to_unnoticed_end(sound)
+    # Looping, so that no stall here can reach the end.
+    sound.loop = True
+    sound.seek(0.3)
+    _pump(kivy_clock, 0.3)
+    assert sound.state == 'play'
+    assert events == ['on_play']
+    sound.loop = False
+    assert _pump(kivy_clock, 2, lambda: sound.state == 'stop')
+    assert events == ['on_play', 'on_eos', 'on_stop']
+
+
+def test_pause_after_unnoticed_end_reports_the_end(load, kivy_clock):
+    # It used to pause, and resume() then reported damaged data.
+    sound = load('short1.mp3')
+    events = _events(sound)
+    _play_to_unnoticed_end(sound)
+    sound.pause()
+    assert sound.state == 'stop'
+    assert events == ['on_play', 'on_eos', 'on_stop']
+    sound.resume()
+    _pump(kivy_clock, 0.2)
+    assert sound.state == 'stop'
+    assert events == ['on_play', 'on_eos', 'on_stop']
