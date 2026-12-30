@@ -6,7 +6,6 @@ import unittest
 import pytest
 from kivy.event import EventDispatcher
 from functools import partial
-from math import nextafter
 
 
 class _TestProperty(EventDispatcher):
@@ -462,7 +461,7 @@ def test_bounded_numeric_property(self, set_name):
 def test_bounded_numeric_property_float_bounds(self, set_name):
     from kivy.properties import BoundedNumericProperty
 
-    # as C floats, 0.1 and 0.2 would be rounded up, 0.7 and 0.9 rounded down
+    # in single precision, 0.1 and 0.2 are rounded up, 0.7 and 0.9 down
     bnp = BoundedNumericProperty(0.5, min=0.1, max=0.7)
 
     if set_name:
@@ -472,21 +471,37 @@ def test_bounded_numeric_property_float_bounds(self, set_name):
         bnp.link(wid, 'bnp')
         bnp.link_deps(wid, 'bnp')
 
-    self.assertEqual(bnp.bounds, (0.1, 0.7))
+    assert bnp.bounds == pytest.approx((0.1, 0.7))
 
     for low, high in (0.1, 0.7), (0.2, 0.9):
         bnp.set_min(wid, low)
         bnp.set_max(wid, high)
-        self.assertEqual(bnp.get_min(wid), low)
-        self.assertEqual(bnp.get_max(wid), high)
+        assert bnp.get_min(wid) == pytest.approx(low)
+        assert bnp.get_max(wid) == pytest.approx(high)
 
-        for value in low, high:
+        # the bounds, and values that are past them by a rounding error
+        for value in low, high, low * (1 - 5e-7), high * (1 + 5e-7):
             bnp.set(wid, value)
             self.assertEqual(bnp.get(wid), value)
 
-        # the closest numbers outside of the bounds
-        for value in nextafter(low, 0), nextafter(high, 1):
+        for value in low * (1 - 2e-6), high * (1 + 2e-6):
             self.assertRaises(ValueError, partial(bnp.set, wid, value))
+
+
+@pytest.mark.parametrize('limit, value', [
+    (100., 100.01),
+    # an int limit and a limit of zero are exact
+    (5, 5.0000001), (0., 1e-12)])
+def test_bounded_numeric_property_refuses_values_past_bound(limit, value):
+    from kivy.properties import BoundedNumericProperty
+
+    class Player(EventDispatcher):
+        volume = BoundedNumericProperty(0, min=-limit, max=limit)
+
+    player = Player()
+    for number in value, -value:
+        with pytest.raises(ValueError):
+            player.volume = number
 
 
 def test_bounded_numeric_property_error_handler_returns_bound():

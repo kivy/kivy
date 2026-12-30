@@ -283,6 +283,38 @@ class TestAnimation:
         sleep(.1)
         assert w.shade == start
 
+    @pytest.mark.parametrize('start, limit', [
+        (0., .3), (0., .7), (5, 5), (0, 5)])
+    def test_animate_to_bound(self, sleep, start, limit):
+        from kivy.animation import Animation
+        from kivy.properties import BoundedNumericProperty
+        from kivy.uix.widget import Widget
+
+        class Card(Widget):
+            shade = BoundedNumericProperty(start, max=limit)
+
+        w = Card()
+        # in_sine can end a rounding error away from the limit
+        for t in 'in_sine', 'out_back':
+            Animation(shade=limit, d=.5, t=t).start(w)
+            sleep(.6)
+        assert w.shade == pytest.approx(limit)
+
+    @pytest.mark.parametrize('start', [1., 5, 10000])
+    def test_animate_to_zero_bound(self, sleep, start):
+        from kivy.animation import Animation
+        from kivy.properties import BoundedNumericProperty
+        from kivy.uix.widget import Widget
+
+        class Card(Widget):
+            shade = BoundedNumericProperty(start, min=0)
+
+        w = Card()
+        for t in 'in_sine', 'out_back':
+            Animation(shade=0, d=.5, t=t).start(w)
+            sleep(.6)
+        assert w.shade == pytest.approx(0)
+
     def test_transition_goes_past_target(self, sleep):
         from kivy.animation import Animation
         from kivy.uix.widget import Widget

@@ -109,7 +109,7 @@ the two methods differ: `stop_property` triggers the `on_complete` event,
 
 __all__ = ('Animation', 'AnimationTransition')
 
-from math import sqrt, cos, sin, pi
+from math import sqrt, cos, sin, pi, isclose
 from collections import ChainMap
 from kivy.event import EventDispatcher
 from kivy.clock import Clock
@@ -490,7 +490,8 @@ class Animation(EventDispatcher):
             # Rounding can put the sum slightly past a or b, and a property
             # that is bounded there refuses it. Only transitions such as
             # out_back, where t is not between 0 and 1, go past a or b.
-            if isinstance(value, float) and (0 <= t <= 1 or a == b):
+            if isinstance(value, float) and (
+                    0 <= t <= 1 or isclose(a, b, abs_tol=1e-9)):
                 if value < a and value < b:
                     value = float(min(a, b))
                 elif value > a and value > b:
