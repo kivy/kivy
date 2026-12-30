@@ -407,6 +407,23 @@ class TestProviderExtensionSupport:
 class TestCoreImageProviderProperty:
     """Tests for provider-related properties on CoreImage instances."""
 
+    @pytest.mark.parametrize("animated", [True, False])
+    def test_anim_available_before_texture(self, tmp_path, animated):
+        from kivy.core.image import Image as CoreImage
+
+        PILImage = pytest.importorskip("PIL.Image")
+        if "pil" not in CoreImage.available_providers():
+            pytest.skip("The PIL image provider is not enabled")
+        path = tmp_path / "frames.gif"
+        first = PILImage.new("RGB", (4, 4), "red")
+        extra = [PILImage.new("RGB", (4, 4), "blue")] if animated else []
+        first.save(path, save_all=True, append_images=extra)
+
+        img = CoreImage.load(path, image_provider="pil")
+        assert img.anim_available is animated
+        assert img.image._textures is None
+        assert img._anim_ev is None
+
     @pytest.fixture
     def test_image_path(self):
         """Path to test image."""
@@ -674,6 +691,43 @@ class TestZipLazyLoading:
             zf.write(test_image, "frame_2.png")
         return str(zip_path)
 
+    def test_anim_reset_starts_before_texture(
+        self, multi_frame_zip_path, kivy_window
+    ):
+        from kivy.core.image import Image as CoreImage
+
+        img = CoreImage(multi_frame_zip_path, nocache=True)
+        on_texture = Mock()
+        img.bind(on_texture=on_texture)
+        try:
+            img.anim_reset(True)
+            assert img._anim_ev is not None
+            on_texture.assert_called_once_with(img)
+            assert img.texture is img.image.textures[0]
+            on_texture.assert_called_once()
+        finally:
+            img.anim_reset(False)
+
+    def test_anim_reset_stops_before_texture(
+        self, multi_frame_zip_path, kivy_window
+    ):
+        from kivy.core.image import Image as CoreImage
+
+        img = CoreImage(multi_frame_zip_path, nocache=True)
+        on_texture = Mock()
+        img.bind(on_texture=on_texture)
+        try:
+            img.anim_reset(False)
+            assert img._texture is None
+            assert img.texture is img.image.textures[0]
+            assert img._anim_ev is None
+            on_texture.assert_not_called()
+            img.anim_reset(True)
+            assert img._anim_ev is not None
+            on_texture.assert_called_once_with(img)
+        finally:
+            img.anim_reset(False)
+
     def test_zip_sequence_lazy_decode_and_upload(
         self, multi_frame_zip_path, kivy_window, monkeypatch
     ):
@@ -694,6 +748,7 @@ class TestZipLazyLoading:
         img = CoreImage(multi_frame_zip_path, anim_delay=-1, nocache=True)
         assert img.width > 0
         assert img.height > 0
+        assert img.anim_available
         assert len(img.image.textures) == 3
         assert "frame_0.png" in decoded
         assert "frame_1.png" not in decoded
