@@ -255,9 +255,12 @@ def test_pixels_survive_the_upload_to_a_texture(roboto):
         'kivy.graphics.texture', reason='needs the rest of Kivy',
         exc_type=ImportError)
     from kivy.core.window import Window
+    from kivy.graphics.cgl import cgl_get_backend_name
     from kivy.graphics.texture import Texture
     if Window is None:
         pytest.skip('needs a window')
+    if cgl_get_backend_name() == 'mock':
+        pytest.skip('gl backend is set to mock')
     surface = skia.SkiaSurface(*SIZE)
     surface.clear((0.2, 0.4, 0.6, 0.5))
     draw(surface, roboto, (1, 0.5, 0, 0.7))
