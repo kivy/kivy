@@ -464,7 +464,8 @@ class Animation(EventDispatcher):
             for key, (a, b) in tuple(properties.items()):
                 if key in properties:
                     setattr(widget, key, calculate(a, b, t))
-                if widgets.get(uid) is not anim:
+                # the last frame is always finished, so the end values are set
+                if progress < 1. and widgets.get(uid) is not anim:
                     break
             else:
                 self.dispatch('on_progress', widget, progress)
