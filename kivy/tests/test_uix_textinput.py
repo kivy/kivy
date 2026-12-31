@@ -727,6 +727,100 @@ class TextInputGraphicTest(GraphicUnitTest):
 
             ti._key_up((None, None, 'ctrl_L', 1), repeat=False)
 
+    def shift_lines(self, ti, direction):
+        ti._key_down((None, None, 'alt_L', 1))
+        ti._key_down((None, None, 'cursor_' + direction, 1))
+        ti._key_up((None, None, 'alt_L', 1))
+        self.advance_frames(1)
+
+    def test_shift_lines(self):
+        ti = TextInput(text='one\ntwo\nthree\nfour')
+        self.render(ti)
+        # 'fo|ur'
+        ti.cursor = 2, 3
+        self.shift_lines(ti, 'up')
+        self.assertEqual(ti.text, 'one\ntwo\nfour\nthree')
+        self.assertEqual(ti.cursor, (2, 2))
+        self.assertEqual(ti.selection_text, 'four\n')
+
+        self.shift_lines(ti, 'up')
+        self.shift_lines(ti, 'up')
+        self.assertEqual(ti.text, 'four\none\ntwo\nthree')
+        # already the first line
+        self.shift_lines(ti, 'up')
+        self.assertEqual(ti.text, 'four\none\ntwo\nthree')
+
+        for _ in range(3):
+            self.shift_lines(ti, 'down')
+        self.assertEqual(ti.text, 'one\ntwo\nthree\nfour')
+        self.assertEqual(ti.cursor, (2, 3))
+        self.assertEqual(ti.selection_text, 'four')
+        # already the last line
+        self.shift_lines(ti, 'down')
+        self.assertEqual(ti.text, 'one\ntwo\nthree\nfour')
+
+    def test_shift_selected_lines(self):
+        ti = TextInput(text='one\ntwo\nthree\nfour')
+        self.render(ti)
+        # from 'o|ne' to 't|wo'
+        ti.cursor = 1, 1
+        ti.select_text(1, 5)
+        self.shift_lines(ti, 'down')
+        self.assertEqual(ti.text, 'three\none\ntwo\nfour')
+        self.assertEqual(ti.selection_text, 'one\ntwo\n')
+        self.shift_lines(ti, 'down')
+        self.assertEqual(ti.text, 'three\nfour\none\ntwo')
+        self.assertEqual(ti.selection_text, 'one\ntwo')
+
+    def test_shift_wrapped_lines(self):
+        text = 'one\nsome words that need several rows\ntwo'
+        ti = TextInput(text=text, size_hint=(None, None), width='100dp')
+        self.render(ti)
+        self.assertGreater(len(ti._lines), 4)
+        # cursor in a row in the middle of the wrapped line
+        ti.cursor = 1, 2
+        self.shift_lines(ti, 'up')
+        self.assertEqual(
+            ti.text, 'some words that need several rows\none\ntwo')
+        self.assertEqual(ti.cursor, (1, 1))
+        self.assertEqual(
+            (list(ti._lines), ti._lines_flags), ti._split_smart(ti.text))
+        self.shift_lines(ti, 'down')
+        self.shift_lines(ti, 'down')
+        self.assertEqual(
+            ti.text, 'one\ntwo\nsome words that need several rows')
+
+    def test_undo_shift_lines(self):
+        ti = TextInput(text='one\ntwo\nthree')
+        self.render(ti)
+        ti.cursor = 1, 2
+        self.shift_lines(ti, 'up')
+        self.shift_lines(ti, 'up')
+        self.assertEqual(ti.text, 'three\none\ntwo')
+        ti.do_undo()
+        self.assertEqual(ti.text, 'one\nthree\ntwo')
+        ti.do_undo()
+        self.assertEqual(ti.text, 'one\ntwo\nthree')
+        self.assertEqual(ti.cursor, (1, 2))
+        ti.do_redo()
+        ti.do_redo()
+        self.assertEqual(ti.text, 'three\none\ntwo')
+        self.assertEqual(ti.cursor, (1, 0))
+
+    def test_triple_tap_selects_line(self):
+        text = 'one\nsome words that need several rows\ntwo'
+        ti = TextInput(text=text, size_hint=(None, None), width='100dp')
+        self.render(ti)
+        for cursor, line in (
+            ((1, 0), 'one\n'),
+            ((1, 2), 'some words that need several rows\n'),
+            ((1, len(ti._lines) - 1), 'two'),
+        ):
+            ti.cursor = cursor
+            ti.dispatch('on_triple_tap')
+            self.advance_frames(1)
+            self.assertEqual(ti.selection_text, line)
+
     def test_cursor_blink(self):
         ti = TextInput(cursor_blink=True)
         ti.focus = True
