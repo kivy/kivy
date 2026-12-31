@@ -149,6 +149,7 @@ class Spinner(Button):
         fbind('dropdown_cls', build_dropdown)
         fbind('option_cls', build_dropdown)
         fbind('values', self._update_dropdown)
+        fbind('sync_height', self._update_dropdown)
         fbind('size', self._update_dropdown_size)
         fbind('text_autoupdate', self._update_dropdown)
         build_dropdown()
