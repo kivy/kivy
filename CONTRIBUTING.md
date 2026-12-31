@@ -180,6 +180,26 @@ documentation, we strictly enforce the following rules:
    generate search engine optimization (SEO) backlinks for companies or
    bootcamps will be closed.
 
+## AI-Assisted Contributions
+
+You may use AI tools. The same standards apply however the code was written,
+and you are responsible for what you submit.
+
+- **Understand it.** You must be able to explain the change and answer review
+  questions yourself. Don't paste a reviewer's comments into a tool and post
+  its reply unread.
+- **Verify it.** Reproduce the bug on the current master and run the tests.
+  Say what you ran and on which platform. Don't claim checks you didn't do.
+- **Show the problem.** Link the issue, or include a short runnable example in
+  the PR. A small bug fix doesn't need an issue first. Discuss new features,
+  API or behavior changes and large refactors with us before you write them.
+- **Start with the backlog.** If you are looking for something to work on,
+  start with the confirmed issues rather than scanning the code for bugs.
+- **Go at our pace.** Reviewers are volunteers. Until you have had a PR merged,
+  please keep to two open PRs at a time.
+
+We may close PRs that don't follow this without a detailed review.
+
 ## Code Contributions
 
 Code contributions (patches, new features) are the most obvious way to help with
