@@ -331,6 +331,22 @@ def test_dictcheck(self, set_name):
     self.assertEqual(a.get(wid), {'foo': 'bar'})
 
 
+def test_dictproperty_attribute_access():
+    from kivy.properties import DictProperty
+
+    class Widget(EventDispatcher):
+        my_dict = DictProperty({'foo': 'bar'})
+
+    widget = Widget()
+    assert widget.my_dict.foo == 'bar'
+    with pytest.raises(AttributeError) as exc:
+        widget.my_dict.cheese
+    assert str(exc.value) == "'ObservableDict' object has no attribute 'cheese'"
+    assert exc.value.__suppress_context__
+    assert not hasattr(widget.my_dict, 'cheese')
+    assert getattr(widget.my_dict, 'cheese', None) is None
+
+
 @pytest.mark.parametrize('set_name', [True, False])
 def test_propertynone(self, set_name):
     from kivy.properties import NumericProperty
