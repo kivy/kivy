@@ -104,7 +104,7 @@ your main.py)::
     keyboard = Window.request_keyboard(
         self._keyboard_close, self)
     if keyboard.widget:
-        vkeyboard = self._keyboard.widget
+        vkeyboard = keyboard.widget
         vkeyboard.layout = 'numeric.json'
 
 '''

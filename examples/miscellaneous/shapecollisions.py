@@ -384,7 +384,7 @@ class Collisions(App):
 
         # move shapes to some random position
         for shape in shapes:
-            shape.pos = [randint(50, i - 50) for i in Window.size]
+            shape.pos = [randint(50, int(i) - 50) for i in Window.size]
             scene.add_widget(shape)
 
         # check for simple collisions between the shapes

@@ -225,7 +225,7 @@ In the former case, the
 `expression <http://docs.python.org/2/reference/expressions.html>`_ can only
 span a single line, cannot be extended to multiple lines using newline
 escaping, and must return a value. An example of a valid expression is
-``text: self.pressed and ('up' if self.pressed else 'down')``.
+``text: 'down' if self.pressed else 'up'``.
 
 In the latter case, multiple single line statements are valid, including
 those that escape their newline, as long as they don't add an indentation
@@ -235,11 +235,11 @@ Examples of valid statements are:
 
 .. code-block:: python
 
-    on_press: if self.pressed: print('normal')
+    on_press: if self.pressed: print('down')
     on_pressed:
-        if self.pressed: print('normal')
+        if not self.pressed: print('normal')
         else: print('down')
-        if self.pressed: \\
+        if not self.pressed: \\
         print('multiline normal')
         for i in range(10): print(i)
         print([1,2,3,4,
@@ -250,7 +250,7 @@ An example of a invalid statement:
 .. code-block:: python
 
     on_pressed:
-        if self.pressed:
+        if not self.pressed:
             print('normal')
 
 Relation Between Values and Properties
@@ -287,7 +287,7 @@ Remember: The value is a python expression! That means that you can do
 something more interesting like::
 
     Button:
-        text: 'Plop world' if self.pressed else 'Release me!'
+        text: 'Release me!' if self.pressed else 'Plop world'
 
 The Button text changes with the state of the button. By default, the button
 text will be 'Plop world', but when the button is being pressed, the text will
@@ -656,10 +656,9 @@ Set a key that will be available anywhere in the kv. For example:
     #:set my_color_hl (.5, .4, .5)
 
     <Rule>:
-        state: 'normal'
         canvas:
             Color:
-                rgb: my_color if self.pressed else my_color_hl
+                rgb: my_color_hl if self.pressed else my_color
 
 include <file>
 ~~~~~~~~~~~~~~~~
@@ -683,7 +682,6 @@ will first be unloaded and then reloaded again. For example:
     #:include force mybutton.kv
 
     <Rule>:
-        state: 'normal'
         MyButton:
         MyComponent:
 

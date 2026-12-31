@@ -19,7 +19,7 @@ crt monitor!
 The basic usage is as follows::
 
     w = EffectWidget()
-    w.add_widget(Button(text='Hello!')
+    w.add_widget(Button(text='Hello!'))
     w.effects = [InvertEffect(), HorizontalBlurEffect(size=2.0)]
 
 The equivalent in kv would be::

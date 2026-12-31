@@ -94,8 +94,8 @@ for your widget, you can do the following:
 
     widget = Widget()
     with widget.canvas:
-        widget.bg_rect = Rectangle(source="cover.jpg", pos=self.pos, \
-size=self.size)
+        widget.bg_rect = Rectangle(
+            source="cover.jpg", pos=widget.pos, size=widget.size)
     widget.bind(pos=redraw, size=redraw)
 
 To draw a background in kv:
@@ -188,7 +188,7 @@ propagated before taking action. You can use the
     class MyWidget(Label):
         def on_touch_down(self, touch, after=False):
             if after:
-                print "Fired after the event has been dispatched!"
+                print("Fired after the event has been dispatched!")
             else:
                 Clock.schedule_once(lambda dt: self.on_touch_down(touch, True))
                 return super(MyWidget, self).on_touch_down(touch)

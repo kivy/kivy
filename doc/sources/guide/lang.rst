@@ -234,13 +234,13 @@ following:
         Button:
             id: f_but
         TextInput:
-            text: f_but.state
+            text: 'down' if f_but.pressed else 'normal'
 
     <MySecondWidget>:
         Button:
             id: s_but
         TextInput:
-            text: s_but.state
+            text: 'down' if s_but.pressed else 'normal'
 
 An ``id`` is limited in scope to the rule it is declared in, so in the
 code above ``s_but`` can not be accessed outside the ``<MySecondWidget>``
@@ -300,7 +300,7 @@ Consider the code below in my.kv:
             id: f_but
         TextInput:
             id: txt_inpt
-            text: f_but.state
+            text: 'down' if f_but.pressed else 'normal'
             on_text: root.check_status(f_but)
 
 
@@ -314,8 +314,8 @@ In myapp.py:
         txt_inpt = ObjectProperty(None)
 
         def check_status(self, btn):
-            print('button state is: {state}'.format(state=btn.state))
-            print('text input text is: {txt}'.format(txt=self.txt_inpt))
+            print('button is pressed: {pressed}'.format(pressed=btn.pressed))
+            print('text input text is: {txt}'.format(txt=self.txt_inpt.text))
     ...
 
 `txt_inpt` is defined as a :class:`~kivy.properties.ObjectProperty` initialized

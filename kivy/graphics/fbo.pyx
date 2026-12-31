@@ -311,7 +311,7 @@ cdef class Fbo(RenderContext):
         graphics objects into it. If you want to manipulate a Framebuffer
         yourself, you can use it like this::
 
-            self.fbo = FBO()
+            self.fbo = Fbo()
             self.fbo.bind()
             # do any drawing command
             self.fbo.release()

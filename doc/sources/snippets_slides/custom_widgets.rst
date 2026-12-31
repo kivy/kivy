@@ -29,7 +29,7 @@ Python code::
     class CustomWidget(ButtonBehavior, Widget):
         color = ColorProperty((.5, .5, .5, .8))
 
-        def on_release(self):
+        def on_release(self, touch):
             print("Long code goes here")  # remove this definition if you are instead using on_release from your KV code
 
 Once you have created and edited this example code, you are ready to use it in action.

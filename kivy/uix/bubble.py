@@ -74,17 +74,17 @@ Customize the Bubble
 You can choose the direction in which the arrow points::
 
     Bubble(arrow_pos='top_mid')
-    or
+    # or
     Bubble(size=(200, 40), flex_arrow_pos=(175, 40))
 
-    Similarly, the corresponding properties in the '.kv' language can be used
-    as well.
+Similarly, the corresponding properties in the '.kv' language can be used
+as well.
 
 You can change the appearance of the bubble::
 
     Bubble(
         arrow_image='/path/to/arrow/image',
-        arrow_color=(1, 0, 0, .5)),
+        arrow_color=(1, 0, 0, .5),
     )
     BubbleContent(
         background_image='/path/to/background/image',
@@ -92,8 +92,8 @@ You can change the appearance of the bubble::
         border=(0,0,0,0),
     )
 
-    Similarly, the corresponding properties in the '.kv' language can be used
-    as well.
+Similarly, the corresponding properties in the '.kv' language can be used
+as well.
 
 -----------------------------
 '''

@@ -921,8 +921,8 @@ class ScreenManager(FloatLayout):
     For example, if you want to use a :class:`WipeTransition` between
     slides::
 
-        from kivy.uix.screenmanager import ScreenManager, Screen,
-        WipeTransition
+        from kivy.uix.screenmanager import (
+            ScreenManager, Screen, WipeTransition)
 
         sm = ScreenManager(transition=WipeTransition())
         sm.add_widget(Screen(name='first'))

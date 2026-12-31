@@ -327,8 +327,8 @@ In Python::
 
     with layout_instance.canvas.before:
         Color(0, 1, 0, 1) # green; colors range from 0-1 instead of 0-255
-        self.rect = Rectangle(size=layout_instance.size,
-                               pos=layout_instance.pos)
+        layout_instance.rect = Rectangle(size=layout_instance.size,
+                                         pos=layout_instance.pos)
 
 Unfortunately, this will only draw a rectangle at the layout's initial position
 and size. To make sure the rect is drawn inside the layout, when the layout
@@ -337,8 +337,8 @@ size and pos. We can do that as follows::
 
     with layout_instance.canvas.before:
         Color(0, 1, 0, 1) # green; colors range from 0-1 instead of 0-255
-        self.rect = Rectangle(size=layout_instance.size,
-                               pos=layout_instance.pos)
+        layout_instance.rect = Rectangle(size=layout_instance.size,
+                                         pos=layout_instance.pos)
 
     def update_rect(instance, value):
         instance.rect.pos = instance.pos

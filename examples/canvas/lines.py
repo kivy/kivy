@@ -123,7 +123,7 @@ Builder.load_string('''
                 text: 'Close'
             ToggleButton:
                 text: 'Close line'
-                on_press: root.close = self.activated
+                on_activated: root.close = self.activated
 
             Label:
                 text: 'Dashes'

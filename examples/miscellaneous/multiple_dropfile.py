@@ -14,7 +14,7 @@ class DropFile(Button):
         # add function to the list
         app.drops.append(self.on_drop_file)
 
-    def on_drop_file(self, widget, filename):
+    def on_drop_file(self, widget, filename, *args):
         # a function catching a dropped file
         # if it's dropped in the widget's area
         if self.collide_point(*Window.mouse_pos):

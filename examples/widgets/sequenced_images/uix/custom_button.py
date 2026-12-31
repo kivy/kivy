@@ -9,6 +9,8 @@ from kivy.properties import StringProperty, OptionProperty, \
 
 class AnimatedButton(Label):
 
+    _pressed = BooleanProperty(False)
+
     def _get_pressed(self):
         return self._pressed
 
@@ -24,7 +26,6 @@ class AnimatedButton(Label):
             'atlas://data/images/defaulttheme/button_pressed')
 
     def __init__(self, **kwargs):
-        self._pressed = False
         super(AnimatedButton, self).__init__(**kwargs)
 
         self.register_event_type('on_press')

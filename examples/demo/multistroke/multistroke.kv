@@ -6,29 +6,25 @@
     padding: 5
     ToggleButton:
         group: 'mainmenu'
+        allow_no_selection: False
         activated: True
         text: 'Gesture Surface'
-        on_press:
-            app.manager.current = 'surface'
-            if not self.activated: self.activated = True
+        on_release: app.manager.current = 'surface'
     ToggleButton:
         group: 'mainmenu'
+        allow_no_selection: False
         text: 'History'
-        on_press:
-            app.manager.current = 'history'
-            if not self.activated: self.activated = True
+        on_release: app.manager.current = 'history'
     ToggleButton:
         group: 'mainmenu'
+        allow_no_selection: False
         text: 'Database'
-        on_press:
-            app.goto_database_screen()
-            if not self.activated: self.activated = True
+        on_release: app.goto_database_screen()
     ToggleButton:
         group: 'mainmenu'
+        allow_no_selection: False
         text: 'Settings'
-        on_press:
-            app.manager.current = 'settings'
-            if not self.activated: self.activated = True
+        on_release: app.manager.current = 'settings'
 
 <MultistrokeAppSettings>:
     pos_hint: {'top': 1}
