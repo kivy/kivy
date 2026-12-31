@@ -45,6 +45,7 @@ if self.horizontal else 'path to vertical pressed image'
 
 __all__ = ('Splitter', )
 
+from kivy.clock import Clock
 from kivy.factory import Factory
 from kivy.uix.button import Button
 from kivy.properties import (OptionProperty, NumericProperty, ObjectProperty,
@@ -203,6 +204,9 @@ class Splitter(BoxLayout):
     def __init__(self, **kwargs):
         self._container = None
         self._strip = None
+        self._rescaling = False
+        self._trigger_proportion = Clock.create_trigger(
+            self._update_parent_proportion)
         super(Splitter, self).__init__(**kwargs)
 
         do_size = self._do_size
@@ -210,6 +214,8 @@ class Splitter(BoxLayout):
         fbind('max_size', do_size)
         fbind('min_size', do_size)
         fbind('parent', self._rebind_parent)
+        fbind('width', self._on_own_size, 'horizontal')
+        fbind('height', self._on_own_size, 'vertical')
 
     def on_sizable_from(self, instance, sizable_from):
         if not instance._container:
@@ -296,12 +302,34 @@ class Splitter(BoxLayout):
         if self.parent is not None:
             new_parent.bind(size=self.rescale_parent_proportion)
         self._bound_parent = new_parent
-        self.rescale_parent_proportion()
+        if self._parent_proportion:
+            self.rescale_parent_proportion()
+        else:
+            self._trigger_proportion()
+
+    def _on_own_size(self, direction, *args):
+        vertical = self.sizable_from in ('top', 'bottom')
+        if not self._rescaling and vertical == (direction == 'vertical'):
+            self._trigger_proportion()
+
+    def _update_parent_proportion(self, *args):
+        if not self.parent:
+            return
+        if self.sizable_from in ('top', 'bottom'):
+            size, parent_size = self.height, self.parent.height
+        else:
+            size, parent_size = self.width, self.parent.width
+        if parent_size:
+            self._parent_proportion = size / parent_size
 
     def rescale_parent_proportion(self, *args):
         if not self.parent:
             return
+        if self._trigger_proportion.is_triggered:
+            # the size was set since the last frame: keep it
+            return
         if self.rescale_with_parent:
+            self._rescaling = True
             parent_proportion = self._parent_proportion
             if self.sizable_from in ('top', 'bottom'):
                 new_height = parent_proportion * self.parent.height
@@ -310,6 +338,7 @@ class Splitter(BoxLayout):
             else:
                 new_width = parent_proportion * self.parent.width
                 self.width = max(self.min_size, min(new_width, self.max_size))
+            self._rescaling = False
 
     def _do_size(self, instance, value):
         if self.sizable_from[0] in ('l', 'r'):
