@@ -287,6 +287,36 @@ Use a format that Kivy can load, such as PNG, instead. The ETC1 and PVRTC
 formats in :class:`~kivy.graphics.texture.Texture` are unchanged.
 
 
+*GestureSurface and the multistroke recognizer moved to the examples*
+
+In Kivy 3.x.x, ``kivy.uix.gesturesurface`` (``GestureSurface`` and
+``GestureContainer``) and ``kivy.multistroke`` (``Recognizer`` and related
+classes) are no longer part of Kivy. They had been marked experimental since
+their introduction in 1.9.0. Both modules are now part of the multistroke demo,
+in ``examples/demo/multistroke``.
+
+To keep using them, copy ``gesturesurface.py`` and ``multistroke.py`` from the
+demo into your app and change the imports:
+
+.. code-block:: python
+
+    # Kivy 2.x.x
+    from kivy.multistroke import Recognizer
+    from kivy.uix.gesturesurface import GestureSurface
+
+    # Kivy 3.x.x, with both files copied into your app
+    from gesturesurface import GestureSurface
+    from multistroke import Recognizer
+
+The classes are also no longer registered in the
+:class:`~kivy.factory.Factory`. If you use ``GestureSurface`` in kv, import the
+module in Python before the kv is loaded, or add
+``#:import GestureSurface gesturesurface.GestureSurface`` to the kv file.
+
+Gesture databases that you saved with ``Recognizer.export_gesture`` can still
+be loaded. The :mod:`kivy.gesture` module is unchanged.
+
+
 *Widgets created with* ``focus=True`` *take the keyboard*
 
 In Kivy 2.x.x, setting `focus` to `True` had no real effect if it was done by a
