@@ -526,6 +526,7 @@ class TextInput(FocusBehavior, Widget):
         self._selection_from = None
         self._selection_to = None
         self._selection_callback = None
+        self._shifted_lines = None
         self._handle_left = None
         self._handle_right = None
         self._handle_middle = None
@@ -898,6 +899,8 @@ class TextInput(FocusBehavior, Widget):
         do_undo/ctrl+z. This function is automatically called when
         `ctrl+r` keys are pressed.
         '''
+        if self.readonly:
+            return
         self._remove_ime_composition()
         try:
             x_item = self._redo.pop()
@@ -935,6 +938,8 @@ class TextInput(FocusBehavior, Widget):
         call to reset_undo().
         This function is automatically called when `ctrl+z` keys are pressed.
         '''
+        if self.readonly:
+            return
         self._remove_ime_composition()
         try:
             x_item = self._undo.pop()
@@ -1118,6 +1123,8 @@ class TextInput(FocusBehavior, Widget):
         if ito is None:
             ito = ifrom
         text = self.text
+        # setting the text keeps the selection, which can reach past the end
+        ifrom, ito = min(ifrom, len(text)), min(ito, len(text))
         start = text.rfind('\n', 0, ifrom) + 1
         if ito > ifrom and text[ito - 1] == '\n':
             return start, ito
@@ -1131,9 +1138,12 @@ class TextInput(FocusBehavior, Widget):
         if self._selection_callback:
             if from_undo:
                 self._selection_callback.cancel()
+                self._selection_callback = None
             else:
                 return
 
+        if not from_undo:
+            self._remove_ime_composition()
         text = self.text
         if cursor_index is None:
             cursor_index = self.cursor_index()
@@ -1141,6 +1151,13 @@ class TextInput(FocusBehavior, Widget):
             start, end = self.selection_from, self.selection_to
             if start == end:
                 start = end = cursor_index
+            elif self._shifted_lines:
+                # The selection can't include a blank last line of the text,
+                # so keep moving the same lines while nothing has changed
+                shifted_range, *state = self._shifted_lines
+                if state == [start, end, text]:
+                    line_range = shifted_range
+        if line_range is None:
             start, end = self._expand_range(*sorted((start, end)))
             first = text.count('\n', 0, start)
             last = first + text.count('\n', start, max(start, end - 1))
@@ -1197,9 +1214,14 @@ class TextInput(FocusBehavior, Widget):
                         'shiftln', direction, (first, last), cursor_index),
                 })
                 self._redo = []
+            first += direction
+            last += direction
+            text = self.text
 
         def select_lines(dt):
             self.select_text(start, min(start + length + 1, len(text)))
+            self._shifted_lines = (
+                (first, last), self.selection_from, self.selection_to, text)
             self._selection_callback = None
         self._selection_callback = Clock.schedule_once(select_lines)
 
@@ -1433,6 +1455,7 @@ class TextInput(FocusBehavior, Widget):
         self._selection = False
         self._selection_finished = True
         self._selection_touch = None
+        self._shifted_lines = None
         self.selection_text = u''
         self._trigger_update_graphics()
 

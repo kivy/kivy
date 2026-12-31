@@ -807,6 +807,88 @@ class TextInputGraphicTest(GraphicUnitTest):
         self.assertEqual(ti.text, 'three\none\ntwo')
         self.assertEqual(ti.cursor, (1, 0))
 
+    def test_shift_lines_with_stale_selection(self):
+        ti = TextInput(text='one\ntwo\nthree\nfour')
+        self.render(ti)
+        ti.select_all()
+        # setting the text doesn't clear the selection
+        ti.text = 'a\nb'
+        self.shift_lines(ti, 'up')
+        self.assertEqual(ti.text, 'a\nb')
+
+        # the text can also change before the moved lines are selected
+        ti.text = 'one\ntwo\nthree\nfour'
+        ti.cancel_selection()
+        ti.cursor = 0, 3
+        ti.do_cursor_movement('cursor_up', alt=True)
+        ti.text = 'a\nb'
+        self.advance_frames(1)
+        self.shift_lines(ti, 'up')
+        self.assertEqual(ti.text, 'b\na')
+
+    def test_shift_lines_with_blank_last_line(self):
+        ti = TextInput(text='a\n\nb')
+        self.render(ti)
+        ti.select_text(0, 3)
+        self.shift_lines(ti, 'down')
+        self.assertEqual(ti.text, 'b\na\n')
+        # already the last lines
+        self.shift_lines(ti, 'down')
+        self.assertEqual(ti.text, 'b\na\n')
+        self.shift_lines(ti, 'up')
+        self.assertEqual(ti.text, 'a\n\nb')
+
+        # a new selection of the same text doesn't include the blank line
+        self.shift_lines(ti, 'down')
+        start, end = ti.selection_from, ti.selection_to
+        ti.cancel_selection()
+        ti.select_text(start, end)
+        self.shift_lines(ti, 'up')
+        self.assertEqual(ti.text, 'a\nb\n')
+
+    def test_shift_lines_removes_ime_composition(self):
+        ti = TextInput(text='one\ntwo')
+        self.render(ti)
+        ti.cursor = 3, 1
+        ti.window_on_textedit(None, 'は')
+        self.assertEqual(ti.text, 'one\ntwoは')
+        self.shift_lines(ti, 'up')
+        ti.window_on_textedit(None, '')
+        self.assertEqual(ti.text, 'two\none')
+
+    def test_undo_and_redo_when_readonly(self):
+        ti = TextInput(text='one\ntwo')
+        self.render(ti)
+        ti.cursor = 0, 1
+        self.shift_lines(ti, 'up')
+        ti.readonly = True
+        ti.do_undo()
+        self.assertEqual(ti.text, 'two\none')
+        ti.readonly = False
+        ti.do_redo()
+        self.assertEqual(ti.text, 'two\none')
+        ti.do_undo()
+        self.assertEqual(ti.text, 'one\ntwo')
+        ti.readonly = True
+        ti.do_redo()
+        self.assertEqual(ti.text, 'one\ntwo')
+
+    def test_shift_lines_after_failed_undo(self):
+        ti = TextInput(text='1\n2\n3\n4')
+        self.render(ti)
+        ti.cursor = 0, 3
+        for _ in range(3):
+            self.shift_lines(ti, 'up')
+        ti.text = 'x\ny'
+        for _ in range(3):
+            ti.do_undo()
+        self.advance_frames(1)
+        ti.cancel_selection()
+        ti.cursor = 0, 1
+        text = ti.text
+        self.shift_lines(ti, 'up')
+        self.assertNotEqual(ti.text, text)
+
     def test_triple_tap_selects_line(self):
         text = 'one\nsome words that need several rows\ntwo'
         ti = TextInput(text=text, size_hint=(None, None), width='100dp')
