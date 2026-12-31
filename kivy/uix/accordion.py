@@ -402,9 +402,11 @@ class Accordion(Widget):
     '''
 
     def __init__(self, **kwargs):
-        super(Accordion, self).__init__(**kwargs)
+        # kv rules add children during super().__init__()
+        self._added_open = []
         update = self._trigger_layout = \
             Clock.create_trigger(self._do_layout, -1)
+        super(Accordion, self).__init__(**kwargs)
         fbind = self.fbind
         fbind('orientation', update)
         fbind('children', update)
@@ -418,9 +420,10 @@ class Accordion(Widget):
         widget.accordion = self
         super(Accordion, self).add_widget(widget, *args, **kwargs)
         if not widget.collapse:
-            # collapse was set before the item had an accordion
-            self.select(widget)
-            widget.collapse_alpha = 0.
+            # collapse was set before the item had an accordion. kv sets the
+            # properties of the item after this, so open it in the layout.
+            self._added_open.append(widget)
+            self._trigger_layout()
 
     def select(self, instance):
         if instance not in self.children:
@@ -432,6 +435,12 @@ class Accordion(Widget):
 
     def _do_layout(self, dt):
         children = self.children
+        added_open, self._added_open = self._added_open, []
+        for item in reversed(added_open):
+            if item in children and not item.collapse:
+                item.on_collapse(item, False)
+                break
+
         if children:
             all_collapsed = all(x.collapse for x in children)
         else:
