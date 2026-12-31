@@ -13,13 +13,13 @@ def make_layout(kivy_init):
     from kivy.uix.pagelayout import PageLayout
     from kivy.uix.widget import Widget
 
-    def make(n_pages, page=0):
+    def make(n_pages, page=0, cls=PageLayout, consume=True, **kwargs):
         events = []
 
         class Page(Widget):
             def record(self, event, touch):
                 events.append((self.number, event))
-                return True
+                return consume
 
             def on_touch_down(self, touch):
                 return self.record('on_touch_down', touch)
@@ -30,7 +30,7 @@ def make_layout(kivy_init):
             def on_touch_up(self, touch):
                 return self.record('on_touch_up', touch)
 
-        layout = PageLayout(page=page, anim_kwargs={'d': 0})
+        layout = cls(page=page, anim_kwargs={'d': 0}, **kwargs)
         for number in range(n_pages):
             widget = Page()
             widget.number = number
@@ -68,6 +68,27 @@ def test_touch_reaches_handlers_bound_to_the_page(make_layout):
     touch.touch_move(layout.center_x + 10, layout.center_y)
     touch.touch_up()
     assert handled == list(EVENTS)
+
+
+def test_page_layout_combined_with_button_behavior(make_layout):
+    from kivy.tests.common import UnitTestTouch
+    from kivy.uix.behaviors import ButtonBehavior
+    from kivy.uix.pagelayout import PageLayout
+
+    class ButtonPageLayout(ButtonBehavior, PageLayout):
+        pass
+
+    layout, events = make_layout(
+        2, cls=ButtonPageLayout, consume=False, border=0)
+    fired = []
+    layout.bind(on_press=lambda *_: fired.append('on_press'),
+                on_release=lambda *_: fired.append('on_release'))
+    touch = UnitTestTouch(*layout.center)
+    touch.touch_down()
+    touch.touch_move(layout.center_x + 10, layout.center_y)
+    touch.touch_up()
+    assert fired == ['on_press', 'on_release']
+    assert events == [(0, event) for event in EVENTS]
 
 
 def test_touch_stays_with_its_page_when_the_page_changes(make_layout):

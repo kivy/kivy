@@ -34,6 +34,12 @@ areas on the right or left hand side. If you wish to display multiple widgets
 in a page, we suggest you use a containing layout. Ideally, each page should
 consist of a single :mod:`~kivy.uix.layout` widget that contains the remaining
 widgets on that page.
+
+.. versionchanged:: 3.0.0
+    The page that receives a touch down now also receives the move and up
+    events of that touch. Touch events are dispatched to the page, so handlers
+    bound to it or defined in its kv rule are called. Pages no longer receive
+    the events of a swipe.
 """
 
 __all__ = ('PageLayout', )
@@ -147,11 +153,11 @@ class PageLayout(Layout):
 
         # This page also gets the move and up events of the touch, even if
         # another page becomes the current one in the meantime.
-        touch.ud[self] = page
+        touch.ud[f'pagelayout.{self.uid}'] = page
         return page.dispatch('on_touch_down', touch)
 
     def _dispatch_to_touched_page(self, event, touch):
-        page = touch.ud.get(self)
+        page = touch.ud.get(f'pagelayout.{self.uid}')
         if self.disabled or page not in self.children:
             return
         return page.dispatch(event, touch)
