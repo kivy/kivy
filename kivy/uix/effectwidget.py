@@ -120,6 +120,8 @@ file, simply set the :attr:`EffectBase.source` property of an effect.
 
 '''
 
+import re
+
 from kivy.clock import Clock
 from kivy.uix.relativelayout import RelativeLayout
 from kivy.properties import (StringProperty, ObjectProperty, ListProperty,
@@ -137,6 +139,8 @@ __all__ = ('EffectWidget', 'EffectBase', 'AdvancedEffectBase',
            'ScanlinesEffect', 'PixelateEffect',
            'HorizontalBlurEffect', 'VerticalBlurEffect',
            'FXAAEffect')
+
+_TIME_UNIFORM_RE = re.compile(r'\btime\b')
 
 shader_header = '''
 #ifdef GL_ES
@@ -675,7 +679,7 @@ class EffectWidget(RelativeLayout):
 
         super(EffectWidget, self).__init__(**kwargs)
 
-        Clock.schedule_interval(self._update_glsl, 0)
+        self._update_glsl_ev = None
 
         fbind = self.fbind
         fbo_setup = self.refresh_fbo_setup
@@ -688,6 +692,19 @@ class EffectWidget(RelativeLayout):
 
     def _refresh_background_color(self, *args):
         self._background_color.rgba = self.background_color
+
+    def _update_glsl_schedule(self, *largs):
+        needs_time = any(
+            e.glsl and _TIME_UNIFORM_RE.search(e.glsl)
+            for e in self.effects
+        )
+        if needs_time and self._update_glsl_ev is None:
+            self._update_glsl_ev = Clock.schedule_interval(
+                self._update_glsl, 0
+            )
+        elif not needs_time and self._update_glsl_ev is not None:
+            self._update_glsl_ev.cancel()
+            self._update_glsl_ev = None
 
     def _update_glsl(self, *largs):
         '''(internal) Passes new time and resolution uniform
@@ -726,14 +743,23 @@ class EffectWidget(RelativeLayout):
         for effect in self._bound_effects:
             if effect not in self.effects:
                 effect.fbo = None
-        self._bound_effects = self.effects
+                effect.funbind('glsl', self._update_glsl_schedule)
+        for effect in self.effects:
+            if effect not in self._bound_effects:
+                effect.fbind('glsl', self._update_glsl_schedule)
+        self._bound_effects = list(self.effects)
 
         # Do resizing etc.
         self.fbo.size = self.size
         self.fbo_rectangle.size = self.size
+        resolution = [float(size) for size in self.size]
+        self.canvas['resolution'] = resolution
         for i in range(len(self.fbo_list)):
             self.fbo_list[i].size = self.size
             self.fbo_list[i].texture_rectangle.size = self.size
+            self.fbo_list[i]['resolution'] = resolution
+
+        self._update_glsl_schedule()
 
         # If there are no effects, just draw our main fbo
         if len(self.fbo_list) == 0:
