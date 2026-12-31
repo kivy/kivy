@@ -703,10 +703,10 @@ def test_color_property(self, set_name):
 
     color.set(wid, "#00ff00")
     self.assertEqual(color.get(wid), [0, 1, 0, 1])
-        color.set(wid, '#f00')
-        self.assertEqual(color.get(wid), [1, 0, 0, 1])
-        color.set(wid, '#f008')
-        self.assertEqual(color.get(wid), [1, 0, 0, 0x88 / 255])
+    color.set(wid, '#f00')
+    self.assertEqual(color.get(wid), [1, 0, 0, 1])
+    color.set(wid, '#f008')
+    self.assertEqual(color.get(wid), [1, 0, 0, 0x88 / 255])
 
     color.set(wid, "#7f7fff7f")
     self.assertEqual(color.get(wid)[0], 127 / 255.)
@@ -732,10 +732,6 @@ def test_color_property(self, set_name):
     color_value = color.get(wid)
     color_value[:] = [0, 1, 0, 1]
     self.assertEqual(color.get(wid), [0, 1, 0, 1])
-        color.set(wid, '#f00')
-        self.assertEqual(color.get(wid), [1, 0, 0, 1])
-        color.set(wid, '#f008')
-        self.assertEqual(color.get(wid), [1, 0, 0, 0x88 / 255])
 
 
 @pytest.mark.parametrize('watch_before_use', [True, False])
