@@ -283,12 +283,22 @@ cdef class _SDL3AudioTrack:
         if not MIX_SetTrackFrequencyRatio(self.track, pitch):
             Logger.warning("SoundSDL3: Error setting pitch: %s" % SDL_GetError())
     
-    def play(self, bint loop=False):
+    def play(self, bint loop=False, position=0):
+        cdef SDL_PropertiesID options = 0
+        cdef bint started
         if not self.is_audio_set():
             return
+        if position:
+            options = SDL_CreateProperties()
+            SDL_SetNumberProperty(
+                options, b'SDL_mixer.play.start_frame',
+                MIX_AudioMSToFrames(self.audio, int(position * 1000)))
         self.loop_state.produced = 0
         self.loop_state.loop = loop
-        if not MIX_PlayTrack(self.track, 0):
+        started = MIX_PlayTrack(self.track, options)
+        if options:
+            SDL_DestroyProperties(options)
+        if not started:
             self.loop_state.loop = 0
             return False
         return True
@@ -316,10 +326,12 @@ cdef class _SDL3AudioTrack:
 
     def seek(self, position):
         if not self.is_audio_set():
-            return
+            return False
         new_position_frame = MIX_AudioMSToFrames(self.audio, int(position * 1000))
         if not MIX_SetTrackPlaybackPosition(self.track, new_position_frame):
             Logger.warning("SoundSDL3: Error seeking: %s" % SDL_GetError())
+            return False
+        return True
 
     def get_pos(self):
         if not self.is_audio_set():
@@ -362,6 +374,10 @@ class SoundSDL3(Sound):
         self._check_play_ev = None
         self._audiotrack = _SDL3AudioTrack()
         super(SoundSDL3, self).__init__(**kwargs)
+
+    # The track ends on the audio thread, up to 0.1 s before _check_play()
+    # notices. Until then state is still 'play', so seek() and pause() check
+    # whether the track has already ended.
 
     def _check_play(self, dt):
         if self._audiotrack.is_playing() or self._audiotrack.is_paused():
@@ -415,6 +431,10 @@ class SoundSDL3(Sound):
             return
         self._audiotrack.pause()
         self._cancel_check()
+        if not self._audiotrack.is_paused():
+            # Already ended: nothing is left to pause.
+            self._do_eos()
+            return
         super(SoundSDL3, self).pause()
 
     def resume(self):
@@ -438,9 +458,15 @@ class SoundSDL3(Sound):
         self._audiotrack.set_pitch(self.pitch)
 
     def seek(self, position):
-        self._audiotrack.seek(position)
-        if self.state == 'play':
-            self._mark_start(position)
+        if not self._audiotrack.seek(position) or self.state != 'play':
+            return
+        if not self._audiotrack.is_playing():
+            # Already ended, and seeking doesn't start the track again. Play
+            # on from the new position; marking the start without playing
+            # would make _do_eos() take the end for damaged data.
+            if not self._audiotrack.play(self.loop, position):
+                return
+        self._mark_start(position)
 
     def get_pos(self):
         return self._audiotrack.get_pos()
