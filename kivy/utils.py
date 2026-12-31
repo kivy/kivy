@@ -202,6 +202,8 @@ def get_color_from_hex(s):
 
     .. versionchanged:: 3.0.0
         Added support for the shorthand ``#rgb`` and ``#rgba`` forms.
+        Malformed strings now raise ``ValueError``; some such strings,
+        such as ``#fffff``, were accepted before.
     '''
     if s.startswith('#'):
         s = s[1:]
