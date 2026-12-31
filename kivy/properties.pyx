@@ -1076,8 +1076,9 @@ class ObservableDict(dict):
         try:
             return self._weak_return(self.__getitem__(attr))
         except KeyError:
-            return self._weak_return(
-                            super(ObservableDict, self).__getattr__(attr))
+            raise AttributeError(
+                f"{type(self).__name__!r} object has no attribute {attr!r}"
+            ) from None
 
     def __setattr__(self, attr, value):
         if attr in ('prop', 'obj'):
