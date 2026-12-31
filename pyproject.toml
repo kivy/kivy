@@ -88,7 +88,7 @@ dev = [
     "cython>=0.29.1,<=3.2.0",
 ]
 docs = [
-    "sphinx==9.1.0"
+    "sphinx==9.2.0"
 ]
 base = ["pillow>=13,<14"]
 # GStreamer on Windows: the official wheels, all pinned to one version (pip
