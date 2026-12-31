@@ -430,6 +430,7 @@ class Image(Widget):
                 return
         if self._coreimage:
             self._coreimage.unbind(on_texture=self._on_tex_change)
+        self._loops = 0
         try:
             self._coreimage = image = CoreImage(
                 source,

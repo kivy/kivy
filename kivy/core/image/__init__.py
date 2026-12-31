@@ -1292,6 +1292,9 @@ class Image(EventDispatcher):
         if self._anim_delay == x:
             return
         self._anim_delay = x
+        if x >= 0:
+            # a non-negative delay resumes an animation that was stopped
+            self._anim_autoplay = True
         if self._anim_available:
             if self._anim_ev is not None:
                 self._anim_ev.cancel()
@@ -1412,6 +1415,13 @@ class Image(EventDispatcher):
         value = path_to_str(value)
         if value is None or value == self._filename:
             return
+        was_shown = self._iteration_done
+        self._load_filename(value)
+        if was_shown:
+            # reading the texture in a handler starts the new animation
+            self.dispatch('on_texture')
+
+    def _load_filename(self, value):
         self._filename = value
 
         # construct uid as a key for Cache
@@ -1434,7 +1444,7 @@ class Image(EventDispatcher):
                     not image.keep_data and self._keep_data):
                 self.remove_from_cache()
                 self._filename = ''
-                self._set_filename(value)
+                self._load_filename(value)
             else:
                 self._texture = None
             return

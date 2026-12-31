@@ -151,7 +151,7 @@ class AsyncImageTestCase(GraphicUnitTest):
         finally:
             rmtree(temp_dir)
 
-    def test_error_image_after_static_loading_image(self):
+    def check_error_image_after_static_loading_image(self):
         from kivy.loader import Loader
 
         temp_dir = mkdtemp()
@@ -165,6 +165,22 @@ class AsyncImageTestCase(GraphicUnitTest):
             self.assertIs(image.texture, Loader.error_image.textures[0])
         finally:
             rmtree(temp_dir)
+
+    def test_error_image_after_static_loading_image(self):
+        self.check_error_image_after_static_loading_image()
+
+    def test_core_image_as_error_image(self):
+        from kivy.core.image import Image as CoreImage
+        from kivy.loader import Loader
+
+        old_error_image = Loader.error_image
+        error_image = CoreImage('data/logo/kivy-icon-32.png')
+        Loader.error_image = error_image
+        try:
+            self.assertIs(Loader.error_image, error_image.image)
+            self.check_error_image_after_static_loading_image()
+        finally:
+            Loader.error_image = old_error_image
 
     def test_reload_asyncimage(self):
         from kivy.resources import resource_find

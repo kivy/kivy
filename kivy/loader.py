@@ -242,6 +242,9 @@ class LoaderBase(object):
         if isinstance(image, str):
             self._error_image = ImageLoader.load(filename=image)
         else:
+            if isinstance(image, Image) and image.image:
+                # clients need the image data, not the Image wrapping it
+                image = image.image
             self._error_image = image
 
     error_image = property(_get_error_image, _set_error_image)
