@@ -19,6 +19,7 @@ from collections import OrderedDict, defaultdict
 import kivy.lang.builder  # imported as absolute to avoid circular import
 from kivy.logger import Logger
 from kivy import require
+from kivy.core import CoreCriticalException
 from kivy.resources import resource_find
 from kivy.utils import rgba
 import kivy.metrics as Metrics
@@ -490,6 +491,8 @@ class Parser(object):
                     raise ParserException(self, ln, 'Invalid directive syntax')
                 try:
                     value = eval(value, global_idmap)
+                except CoreCriticalException:
+                    raise
                 except Exception:
                     Logger.exception('')
                     raise ParserException(self, ln, 'Invalid value')

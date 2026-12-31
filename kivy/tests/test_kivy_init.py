@@ -88,3 +88,42 @@ def test_setup_py_accepts_global_options(tmp_path):
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.splitlines()[-1] == 'Kivy'
+
+
+@pytest.mark.skipif(
+    sys.platform != 'win32', reason='Only Windows needs KIVY_DEPS_ROOT')
+@pytest.mark.parametrize('options, missing, not_needed', [
+    ({}, ['SDL3.dll', 'libEGL.dll', 'thorvg.lib'], []),
+    ({'USE_SDL3': '0'}, ['thorvg.lib'], ['SDL3.dll', 'libEGL.dll']),
+    ({'USE_THORVG': '0'}, ['SDL3.dll', 'libEGL.dll'], ['thorvg.lib']),
+])
+def test_setup_py_stops_without_windows_deps(
+        tmp_path, options, missing, not_needed):
+    """build_ext names what KIVY_DEPS_ROOT lacks, before compiling."""
+    pytest.importorskip('Cython')
+    root = dirname(dirname(dirname(__file__)))
+    if not exists(join(root, 'setup.py')):
+        pytest.skip('setup.py is only available in a source checkout')
+
+    env = dict(environ, KIVY_HOME=str(tmp_path), KIVY_DEPS_ROOT=str(tmp_path))
+    # these would change what the build needs
+    for name in (
+            'READTHEDOCS', 'KIVY_FAKE_BUILDEXT', 'KIVY_CROSS_PLATFORM',
+            'KIVY_SDL3_PATH', 'KIVY_THORVG_INCLUDE_DIR',
+            'KIVY_THORVG_LIB_DIR', 'USE_SDL3', 'USE_THORVG'):
+        env.pop(name, None)
+    env.update(options)
+
+    result = subprocess.run(
+        [sys.executable, 'setup.py', 'build_ext',
+         '--build-lib', str(tmp_path / 'lib'),
+         '--build-temp', str(tmp_path / 'temp')],
+        cwd=root, env=env, capture_output=True, text=True, timeout=120)
+
+    assert result.returncode != 0
+    assert str(tmp_path) in result.stderr
+    assert not (tmp_path / 'temp').exists()
+    for name in missing:
+        assert name in result.stderr
+    for name in not_needed:
+        assert name not in result.stderr
