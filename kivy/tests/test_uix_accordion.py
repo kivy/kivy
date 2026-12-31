@@ -55,11 +55,17 @@ class AccordionItemTitleTestCase(unittest.TestCase):
         from kivy.clock import Clock
 
         widths = []
-        end = time.monotonic() + acc.anim_duration + 0.1
-        while time.monotonic() < end:
+        timeout = time.monotonic() + 5
+        done = False
+        while not done and time.monotonic() < timeout:
             Clock.tick()
+            done = all(it.collapse_alpha == float(it.collapse)
+                       for it in acc.children)
             widths.append(sum(it.width for it in acc.children))
             time.sleep(0.01)
+        # the layout for the last step of the animation
+        Clock.tick()
+        widths.append(sum(it.width for it in acc.children))
         return widths
 
     def _make_open_item_class(self):
