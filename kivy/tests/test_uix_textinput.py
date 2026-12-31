@@ -5,7 +5,9 @@ uix.textinput tests
 
 import unittest
 from itertools import count
+from unittest.mock import patch
 
+from kivy.cache import Cache
 from kivy.core.window import Window
 from kivy.lang import Builder
 from kivy.tests.common import GraphicUnitTest, UTMotionEvent
@@ -965,6 +967,115 @@ class TextInputGraphicTest(GraphicUnitTest):
         self.advance_frames(1)
         self.assertEqual(ti.scroll_x, ti.get_max_scroll_x())
         self.assertLess(ti.scroll_x, long_scroll)
+
+    def get_ink(self, ti):
+        """Return how dark the first line is, from 0 to 1."""
+        from kivy.graphics.opengl import (
+            GL_RGBA, GL_UNSIGNED_BYTE, glReadPixels)
+
+        width = int(ti.width - ti.padding[0] - ti.padding[2])
+        height = int(ti.line_height)
+        pixels = glReadPixels(
+            int(ti.x + ti.padding[0]),
+            int(ti.top - ti.padding[1] - height),
+            width, height, GL_RGBA, GL_UNSIGNED_BYTE)
+        return sum(255 - red for red in pixels[::4]) / (255 * width * height)
+
+    def check_long_line(self, n_chars, **kwargs):
+        # a line with a gap in the middle
+        ti = TextInput(
+            text='M' * n_chars + ' ' * n_chars * 3 + 'M' * n_chars,
+            size_hint=(None, None), size=(200, 40), cursor_width=0, **kwargs)
+        short_ti = TextInput(
+            text='M' * 50, size_hint=(None, None), size=(200, 40),
+            cursor_width=0, **kwargs)
+        self.render(short_ti)
+        short_ti.cursor = 0, 0
+        self.advance_frames(2)
+        ink = self.get_ink(short_ti)
+        short_ti.text = ''
+        self.advance_frames(2)
+        no_ink = self.get_ink(short_ti)  # only the background
+        self.assertGreater(ink, no_ink + 0.1)
+        self.assertLess(ink, 0.9)
+
+        self.render(ti)
+        for col, expected in (
+                (0, ink), (n_chars // 2, ink), (n_chars * 5 // 2, no_ink),
+                (n_chars * 9 // 2, ink), (n_chars * 5, ink)):
+            ti.cursor = col, 0
+            self.advance_frames(2)
+            self.assertAlmostEqual(
+                self.get_ink(ti), expected, delta=0.03, msg=f'column {col}')
+        return ti
+
+    def test_line_wider_than_max_texture_size(self):
+        from kivy.graphics.opengl import GL_MAX_TEXTURE_SIZE, glGetIntegerv
+
+        max_size = glGetIntegerv(GL_MAX_TEXTURE_SIZE)[0]
+        ti = self.check_long_line(max_size // 10, multiline=False)
+        self.assertGreater(ti._get_row_width(0), max_size)
+
+    def test_long_line_parts_fit_in_a_texture(self):
+        for max_size in (300, 1000):
+            for kwargs in (
+                    {'multiline': False},
+                    {'do_wrap': False, 'halign': 'center'},
+                    {'do_wrap': False, 'halign': 'right'}):
+                with (
+                    self.subTest(max_size=max_size, **kwargs),
+                    patch('kivy.uix.textinput._get_max_texture_size',
+                          return_value=max_size)
+                ):
+                    Cache.remove('textinput.label')
+                    ti = self.check_long_line(200, **kwargs)
+                    line = ti._lines_labels[0]
+                    for x in range(0, int(line.width), 37):
+                        texture, part_x = ti._get_long_line_part(line, x, 188)
+                        self.assertLessEqual(texture.width, max_size)
+                        self.assertLessEqual(part_x, x)
+                        self.assertGreaterEqual(
+                            part_x + texture.width + 1,
+                            min(x + 188, line.width))
+        Cache.remove('textinput.label')
+
+    def test_long_line_in_viewport_as_wide_as_a_texture(self):
+        # the text area is 188 pixels wide
+        for max_size in (100, 188, 200):
+            with (
+                self.subTest(max_size=max_size),
+                patch('kivy.uix.textinput._get_max_texture_size',
+                      return_value=max_size)
+            ):
+                Cache.remove('textinput.label')
+                ti = TextInput(
+                    text='M' * 200, multiline=False,
+                    size_hint=(None, None), size=(200, 40))
+                self.render(ti)
+                line = ti._lines_labels[0]
+                for x in range(0, int(line.width), 37):
+                    texture, part_x = ti._get_long_line_part(line, x, 188)
+                    self.assertLessEqual(texture.width, max_size)
+                    self.assertGreaterEqual(
+                        part_x + texture.width + 1,
+                        min(x + max_size * 0.6, line.width))
+        Cache.remove('textinput.label')
+
+    def test_long_password_and_hint_text(self):
+        with patch('kivy.uix.textinput._get_max_texture_size',
+                   return_value=500):
+            Cache.remove('textinput.label')
+            ti = TextInput(
+                text='secret' * 50, hint_text='hint' * 100, password=True,
+                multiline=False, size_hint=(None, None), size=(200, 40))
+            self.render(ti)
+            self.assertEqual(ti._lines_labels[0].text, '*' * 300)
+            self.assertEqual(ti._hint_text_labels[0].text, 'hint' * 100)
+            self.assertGreater(self.get_ink(ti), 0)
+            ti.text = ''
+            self.advance_frames(2)
+            self.assertGreater(self.get_ink(ti), 0)
+        Cache.remove('textinput.label')
 
 
 def ti_height_for_x_lines(ti, x):
