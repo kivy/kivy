@@ -99,6 +99,73 @@ class AsyncImageTestCase(GraphicUnitTest):
             slides -= 1
         return True
 
+    def load_with_static_loading_image(self, source, event_name):
+        from kivy.core.image import ImageLoader
+        from kivy.loader import Loader
+        from kivy.uix.image import AsyncImage
+
+        if 'pil' not in ImageLoader.loaders_by_name:
+            self.skipTest('PIL image provider not available')
+        old_loading_image = Loader.loading_image
+        Loader.loading_image = 'data/logo/kivy-icon-16.png'
+        try:
+            event = Event()
+            image = AsyncImage(
+                source=source, image_provider='pil', anim_delay=.05,
+                nocache=True)
+            image.bind(**{event_name: lambda *args: event.set()})
+            self.wait_for_event_or_timeout(event)
+            self.assertTrue(event.is_set())
+            return image
+        finally:
+            Loader.loading_image = old_loading_image
+
+    def test_gif_plays_after_static_loading_image(self):
+        import pytest
+        PILImage = pytest.importorskip('PIL.Image')
+
+        temp_dir = mkdtemp()
+        try:
+            source = join(temp_dir, 'frames.gif')
+            first, *others = [
+                PILImage.new('RGB', (4, 4), color)
+                for color in ('red', 'green', 'blue', 'white', 'black')
+            ]
+            first.save(source, save_all=True, append_images=others)
+
+            image = self.load_with_static_loading_image(source, 'on_load')
+            core_image = image._coreimage
+            textures = core_image.image.textures
+            self.assertEqual(len(textures), 5)
+            self.assertIs(image.texture, textures[0])
+
+            shown = [0]
+            image.bind(texture=lambda _, texture: shown.append(
+                textures.index(texture)))
+            timeout = 5 * self.maxfps
+            while len(shown) < 7 and timeout:
+                self.advance_frames(1)
+                timeout -= 1
+            core_image.anim_reset(False)
+            self.assertEqual(shown[:7], [0, 1, 2, 3, 4, 0, 1])
+        finally:
+            rmtree(temp_dir)
+
+    def test_error_image_after_static_loading_image(self):
+        from kivy.loader import Loader
+
+        temp_dir = mkdtemp()
+        try:
+            source = join(temp_dir, 'broken.png')
+            with open(source, 'wb') as f:
+                f.write(b'not an image')
+
+            image = self.load_with_static_loading_image(source, 'on_error')
+            self.advance_frames(1)
+            self.assertIs(image.texture, Loader.error_image.textures[0])
+        finally:
+            rmtree(temp_dir)
+
     def test_reload_asyncimage(self):
         from kivy.resources import resource_find
         from kivy.uix.image import AsyncImage

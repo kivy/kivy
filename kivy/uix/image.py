@@ -454,6 +454,22 @@ class Image(Widget):
         if value < 0:
             self._coreimage.anim_reset(False)
 
+    def anim_reset(self, allow_anim):
+        '''Restart or stop the animation of the image, if it has one.
+
+        .. versionadded:: 3.0.0
+
+        :Parameters:
+            `allow_anim`: bool
+                If True, restart the animation from the first frame and count
+                the loops of :attr:`anim_loop` from zero. If False, stop the
+                animation on the current frame.
+        '''
+        if allow_anim:
+            self._loops = 0
+        if self._coreimage:
+            self._coreimage.anim_reset(allow_anim)
+
     def on_texture(self, instance, value):
         self.texture_size = value.size if value else [0, 0]
 

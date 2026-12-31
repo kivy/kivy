@@ -462,6 +462,7 @@ class LoaderBase(object):
                     if key != c_key:
                         continue
                     client.image = error_image
+                    client.dispatch('on_texture')
                     client.dispatch('on_error', error=data.error)
                     self._client.remove((c_key, client))
                 continue
@@ -478,6 +479,7 @@ class LoaderBase(object):
                 # got one client to update
                 client.image = image
                 client.loaded = True
+                client.dispatch('on_texture')
                 client.dispatch('on_load')
                 self._client.remove((c_key, client))
 
