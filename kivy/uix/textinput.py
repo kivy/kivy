@@ -1135,6 +1135,11 @@ class TextInput(FocusBehavior, Widget):
     ):
         # line_range has the numbers of the first and the last line to move.
         # A wrapped line has several rows, but it moves as a whole.
+        # The IME keeps composing whatever happens to the text, so wait for it.
+        # Undo and redo have removed the composition already.
+        if self._ime_composition:
+            return
+
         if self._selection_callback:
             if from_undo:
                 self._selection_callback.cancel()
@@ -1142,8 +1147,6 @@ class TextInput(FocusBehavior, Widget):
             else:
                 return
 
-        if not from_undo:
-            self._remove_ime_composition()
         text = self.text
         if cursor_index is None:
             cursor_index = self.cursor_index()

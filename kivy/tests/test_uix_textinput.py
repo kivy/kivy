@@ -846,15 +846,26 @@ class TextInputGraphicTest(GraphicUnitTest):
         self.shift_lines(ti, 'up')
         self.assertEqual(ti.text, 'a\nb\n')
 
-    def test_shift_lines_removes_ime_composition(self):
-        ti = TextInput(text='one\ntwo')
-        self.render(ti)
-        ti.cursor = 3, 1
-        ti.window_on_textedit(None, 'は')
-        self.assertEqual(ti.text, 'one\ntwoは')
-        self.shift_lines(ti, 'up')
-        ti.window_on_textedit(None, '')
-        self.assertEqual(ti.text, 'two\none')
+    def test_shift_lines_waits_for_ime_composition(self):
+        for direction in 'up', 'down':
+            for committed in 'HA', '':
+                with self.subTest(direction=direction, committed=committed):
+                    ti = TextInput(text='one\ntwo\nthree')
+                    self.render(ti)
+                    ti.cursor = 3, 1
+                    ti.window_on_textedit(None, 'ha')
+                    self.shift_lines(ti, direction)
+                    self.assertEqual(ti.text, 'one\ntwoha\nthree')
+                    self.assertEqual(ti.selection_text, '')
+
+                    # The IME commits or cancels the composition
+                    ti.window_on_textedit(None, '')
+                    if committed:
+                        ti.keyboard_on_textinput(None, committed)
+                    self.assertEqual(ti.text, f'one\ntwo{committed}\nthree')
+
+                    self.shift_lines(ti, 'up')
+                    self.assertEqual(ti.text, f'two{committed}\none\nthree')
 
     def test_undo_and_redo_when_readonly(self):
         ti = TextInput(text='one\ntwo')
