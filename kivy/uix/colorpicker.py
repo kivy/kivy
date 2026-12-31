@@ -4,11 +4,6 @@ Color Picker
 
 .. versionadded:: 1.7.0
 
-.. warning::
-
-    This widget is experimental. Its use and API can change at any time until
-    this warning is removed.
-
 .. image:: images/colorpicker.png
     :align: right
 
