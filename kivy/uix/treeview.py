@@ -338,8 +338,12 @@ class TreeView(Widget):
                 'The node must be a subclass of TreeViewNode')
         parent = node.parent_node
         if parent is not None:
-            if node == self._selected_node:
-                node.is_selected = False
+            # the selected node may be further down in the removed branch
+            selected = self._selected_node
+            while selected is not None and selected != node:
+                selected = selected.parent_node
+            if selected is not None:
+                self._selected_node.is_selected = False
                 self._selected_node = None
             nodes = parent.nodes
             if node in nodes:
