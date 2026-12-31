@@ -3,6 +3,7 @@ uix.textinput tests
 ========================
 '''
 
+import random
 import unittest
 from itertools import count
 from unittest.mock import patch
@@ -1037,6 +1038,27 @@ class TextInputGraphicTest(GraphicUnitTest):
                         self.assertGreaterEqual(
                             part_x + texture.width + 1,
                             min(x + 188, line.width))
+        Cache.remove('textinput.label')
+
+    def test_long_line_parts_with_mixed_text_fit_in_a_texture(self):
+        # the widths of the pieces of such a text don't add up to its width
+        rand = random.Random(1)
+        text = ''.join(rand.choice('MiWlAVTo .,fj') for _ in range(600))
+        for font_size in (10, 13, 22):
+            with (
+                self.subTest(font_size=font_size),
+                patch('kivy.uix.textinput._get_max_texture_size',
+                      return_value=300)
+            ):
+                Cache.remove('textinput.label')
+                ti = TextInput(
+                    text=text, multiline=False, font_size=font_size,
+                    size_hint=(None, None), size=(200, 40))
+                self.render(ti)
+                line = ti._lines_labels[0]
+                for x in range(0, int(line.width), 37):
+                    texture, part_x = ti._get_long_line_part(line, x, 188)
+                    self.assertLessEqual(texture.width, 300)
         Cache.remove('textinput.label')
 
     def test_long_line_in_viewport_as_wide_as_a_texture(self):

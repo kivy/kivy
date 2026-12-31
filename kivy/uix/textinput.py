@@ -2805,7 +2805,7 @@ class TextInput(FocusBehavior, Widget):
                 # Return the end of the text after start that fits in width.
                 # Measuring from the last known position, instead of start,
                 # is a lot faster at the end of a very long line. Rounding
-                # makes the result a few pixels too short, not too long.
+                # and kerning make the result a few pixels off.
                 too_far = len(text) + 1
                 while too_far - start > 1:
                     col = (start + too_far) // 2
@@ -2819,6 +2819,8 @@ class TextInput(FocusBehavior, Widget):
 
             start = get_end(0, max(0, (index - 0.5) * step))
             end = get_end(start, min(viewport_width + 3 * step, max_width))
+            while get_extents(text[start:end])[0] > max_width:
+                end -= 1
             label = Label(text=text[start:end], **self._get_line_options())
             label.refresh()
             part_x = get_extents(text[:start])[0] if start else 0
