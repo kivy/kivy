@@ -118,3 +118,22 @@ class UixStackLayoutTest(unittest.TestCase):
             sl.add_widget(wgt)
         sl.padding = 10
         sl.do_layout()
+
+    def test_stacklayout_minimum_size(self):
+        # two rows of two children, with a spacing between them only
+        for orientation in ('lr-tb', 'rl-bt', 'tb-lr', 'bt-rl'):
+            sl = StackLayout(size=(100, 100), orientation=orientation,
+                             padding=(1, 2, 3, 4), spacing=(5, 7))
+            for i in range(4):
+                sl.add_widget(Widget(size=(40, 40), size_hint=(None, None)))
+            sl.do_layout()
+            if orientation[:2] in ('lr', 'rl'):
+                self.assertEqual(sl.minimum_height, 40 + 7 + 40 + 2 + 4)
+            else:
+                self.assertEqual(sl.minimum_width, 40 + 5 + 40 + 1 + 3)
+
+    def test_stacklayout_minimum_size_one_line(self):
+        sl = StackLayout(size=(100, 100), padding=10, spacing=5)
+        sl.add_widget(Widget(size=(40, 40), size_hint=(None, None)))
+        sl.do_layout()
+        self.assertEqual(sl.minimum_height, 60)

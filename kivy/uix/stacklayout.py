@@ -314,7 +314,7 @@ class StackLayout(Layout):
                     child.size[innerattr] = sizes[i]
 
             # push the last (incomplete) line
-            sv += lv + spacing_v
+            sv += lv
             for c2 in lc:
                 if urev:
                     u -= c2.size[innerattr]
