@@ -1,5 +1,7 @@
 import pytest
 
+from kivy.tests.common import requires_graphics
+
 
 @pytest.mark.parametrize('encoding', ['utf-8', 'utf-8-sig'])
 def test_effect_source_non_ascii(tmp_path, encoding):
@@ -34,6 +36,7 @@ def test_empty_effectwidget_does_not_schedule_glsl_update(kivy_window):
     assert ew.canvas['resolution'] == [240.0, 160.0]
 
 
+@requires_graphics
 def test_static_effect_does_not_schedule_glsl_update(kivy_window):
     from kivy.uix.effectwidget import EffectWidget, MonochromeEffect
 
@@ -42,6 +45,7 @@ def test_static_effect_does_not_schedule_glsl_update(kivy_window):
     assert ew.fbo_list[0]['resolution'] == [100.0, 50.0]
 
 
+@requires_graphics
 def test_time_effect_schedules_and_cancels_glsl_update(kivy_window):
     from kivy.uix.effectwidget import (
         EffectWidget, MonochromeEffect, ScanlinesEffect,
@@ -65,6 +69,7 @@ def test_time_effect_schedules_and_cancels_glsl_update(kivy_window):
         ew.effects = []
 
 
+@requires_graphics
 def test_dynamic_glsl_change_updates_schedule(kivy_window):
     from kivy.uix.effectwidget import EffectBase, EffectWidget
 
