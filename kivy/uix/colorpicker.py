@@ -472,9 +472,7 @@ class ColorPicker(RelativeLayout):
         return rgb_to_hsv(*self.color[:3])
 
     def _set_hsv(self, value):
-        if self._updating_clr:
-            return
-        self.set_color(value)
+        self.set_color(hsv_to_rgb(*value))
 
     hsv = AliasProperty(_get_hsv, _set_hsv, bind=('color', ))
     '''The :attr:`hsv` holds the color currently selected in hsv format.
@@ -486,8 +484,6 @@ class ColorPicker(RelativeLayout):
         return get_hex_from_color(self.color)
 
     def _set_hex(self, value):
-        if self._updating_clr:
-            return
         self.set_color(get_color_from_hex(value)[:4])
 
     hex_color = AliasProperty(_get_hex, _set_hex, bind=('color',), cache=True)
@@ -581,6 +577,9 @@ class ColorPicker(RelativeLayout):
         else:
             self.color = color
         self._updating_clr = False
+        # an earlier change of a single component must not undo this one
+        if self._update_clr_ev is not None:
+            self._update_clr_ev.cancel()
 
     def __init__(self, **kwargs):
         self._updating_clr = False

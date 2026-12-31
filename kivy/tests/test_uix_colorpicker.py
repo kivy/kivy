@@ -75,3 +75,22 @@ class ColorPickerTest(GraphicUnitTest):
         # Set with alpha
         color_picker.set_color((0.5, 0.6, 0.7, 0.8))
         self.assertEqual(color_picker.color, [0.5, 0.6, 0.7, 0.8])
+
+    def test_set_hsv(self):
+        color_picker = ColorPicker(hsv=(0, 1, 1))
+        self.assertEqual(color_picker.color, [1, 0, 0, 1])
+
+        color_picker.hsv = 0.5, 1, 0.5
+        self.assertEqual(color_picker.color, [0, 0.5, 0.5, 1])
+        self.assertEqual(tuple(color_picker.hsv), (0.5, 1, 0.5))
+
+    def test_set_before_first_frame(self):
+        # Building the widgets schedules an update from the input fields.
+        for name, value in (('hex_color', '#40302010'),
+                            ('hsv', (0.7, 0.6, 0.5))):
+            color_picker = ColorPicker()
+            setattr(color_picker, name, value)
+            color = list(color_picker.color)
+            self.assertNotEqual(color, [1, 1, 1, 1])
+            self.advance_frames(3)
+            self.assertEqual(color_picker.color, color)
