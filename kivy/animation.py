@@ -109,7 +109,7 @@ the two methods differ: `stop_property` triggers the `on_complete` event,
 
 __all__ = ('Animation', 'AnimationTransition')
 
-from math import sqrt, cos, sin, pi
+from math import sqrt, cos, sin, pi, isclose
 from collections import ChainMap
 from kivy.event import EventDispatcher
 from kivy.clock import Clock
@@ -429,7 +429,10 @@ class Animation(EventDispatcher):
         transition = self._transition
         calculate = self._calculate
         for uid in list(widgets.keys()):
-            anim = widgets[uid]
+            anim = widgets.get(uid)
+            if anim is None:
+                # canceled by a handler of one of the widgets before this one
+                continue
             widget = anim['widget']
 
             if isinstance(widget, WeakProxy):
@@ -455,17 +458,21 @@ class Animation(EventDispatcher):
                 progress = 1
             t = transition(progress)
 
-            # apply progression on widget
-            for key, values in anim['properties'].items():
-                a, b = values
-                value = calculate(a, b, t)
-                setattr(widget, key, value)
+            # apply progression on widget. Setting a property can call a handler
+            # that removes the properties after it, or ends this run.
+            properties = anim['properties']
+            for key, (a, b) in tuple(properties.items()):
+                if key in properties:
+                    setattr(widget, key, calculate(a, b, t))
+                # the last frame is always finished, so the end values are set
+                if progress < 1. and widgets.get(uid) is not anim:
+                    break
+            else:
+                self.dispatch('on_progress', widget, progress)
 
-            self.dispatch('on_progress', widget, progress)
-
-            # time to stop ? on_progress may have stopped or restarted us
-            if progress >= 1. and widgets.get(uid) is anim:
-                self.stop(widget)
+                # time to stop ? on_progress may have stopped or restarted us
+                if progress >= 1. and widgets.get(uid) is anim:
+                    self.stop(widget)
 
     def _calculate(self, a, b, t):
         _calculate = self._calculate
@@ -486,7 +493,17 @@ class Animation(EventDispatcher):
                     d[x] = _calculate(a[x], b[x], t)
             return d
         else:
-            return (a * (1. - t)) + (b * t)
+            value = (a * (1. - t)) + (b * t)
+            # Rounding can put the sum slightly past a or b, and a property
+            # that is bounded there refuses it. Only transitions such as
+            # out_back, where t is not between 0 and 1, go past a or b.
+            if isinstance(value, float) and (
+                    0 <= t <= 1 or isclose(a, b, abs_tol=1e-9)):
+                if value < a and value < b:
+                    value = float(min(a, b))
+                elif value > a and value > b:
+                    value = float(max(a, b))
+            return value
 
     #
     # Default handlers

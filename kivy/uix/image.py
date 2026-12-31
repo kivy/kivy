@@ -116,6 +116,7 @@ affected by this setting.
 '''
 __all__ = ('Image', 'AsyncImage')
 
+from kivy.clock import Clock
 from kivy.uix.widget import Widget
 from kivy.core.image import Image as CoreImage
 from kivy.resources import resource_find
@@ -531,10 +532,18 @@ class AsyncImage(Image):
         self._found_source = None
         self._found_provider = None
         self._coreimage = None
+        # True while a request still has to report its result.
+        self._load_pending = False
+        self._trigger_cached_load = Clock.create_trigger(self._on_cached_load)
         global Loader
         if not Loader:
             from kivy.loader import Loader
+        # Setting source starts the request, so set the provider first.
+        if 'image_provider' in kwargs:
+            provider = kwargs.pop('image_provider')
+            kwargs = {'image_provider': provider, **kwargs}
         self.fbind('source', self._load_source)
+        self.fbind('image_provider', self._load_source)
         super().__init__(**kwargs)
 
     def _load_source(self, *args):
@@ -552,6 +561,11 @@ class AsyncImage(Image):
         # that the image is cached with.
         self._found_source = source
         self._found_provider = self.image_provider
+        if self._coreimage:
+            # A request that is replaced here must not report its result.
+            self._coreimage.unbind(
+                on_load=self._on_source_load, on_error=self._on_source_error
+            )
         self._coreimage = image = Loader.image(
             source,
             nocache=self.nocache,
@@ -565,8 +579,21 @@ class AsyncImage(Image):
             on_texture=self._on_tex_change
         )
         self.texture = image.texture
+        if not image.loaded:
+            self._load_pending = True
+        elif self._load_pending:
+            # A cached image never fires on_load, but it replaced a request
+            # that would have. Wait a frame, so that handlers bound after the
+            # source still get the event.
+            self._trigger_cached_load()
+
+    def _on_cached_load(self, *args):
+        if self._load_pending and self._coreimage.loaded:
+            self._load_pending = False
+            self.dispatch('on_load')
 
     def _on_source_load(self, value):
+        self._load_pending = False
         image = self._coreimage.image
         if not image:
             return
@@ -574,6 +601,7 @@ class AsyncImage(Image):
         self.dispatch('on_load')
 
     def _on_source_error(self, instance, error=None):
+        self._load_pending = False
         self.dispatch('on_error', error)
 
     def on_error(self, error):
@@ -588,9 +616,12 @@ class AsyncImage(Image):
 
     def _clear_core_image(self):
         if self._coreimage:
-            self._coreimage.unbind(on_load=self._on_source_load)
+            self._coreimage.unbind(
+                on_load=self._on_source_load, on_error=self._on_source_error
+            )
         super()._clear_core_image()
         self._found_source = None
+        self._load_pending = False
 
     def _on_tex_change(self, *largs):
         if self._coreimage:

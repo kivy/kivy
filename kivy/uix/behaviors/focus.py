@@ -148,6 +148,14 @@ if Config:
     _keyboard_mode = Config.get('kivy', 'keyboard_mode')
 
 
+def _is_live_focus_target(widget):
+    try:
+        return isinstance(widget, FocusBehavior)
+    except ReferenceError:
+        # A KV id can outlive the widget it referred to.
+        return False
+
+
 class FocusBehavior(object):
     '''Provides keyboard focus behavior. When combined with other
     FocusBehavior widgets it allows one to cycle focus among them by pressing
@@ -331,7 +339,7 @@ class FocusBehavior(object):
         if next_ is value:   # prevent infinite loop
             return
 
-        if isinstance(next_, FocusBehavior):
+        if _is_live_focus_target(next_):
             next_.focus_previous = None
         self._old_focus_next = value
         if value is None or value is StopIteration:
@@ -372,7 +380,7 @@ class FocusBehavior(object):
         if prev is value:
             return
 
-        if isinstance(prev, FocusBehavior):
+        if _is_live_focus_target(prev):
             prev.focus_next = None
         self._old_focus_previous = value
         if value is None or value is StopIteration:
