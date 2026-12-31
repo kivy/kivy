@@ -417,6 +417,10 @@ class Accordion(Widget):
             raise AccordionException('Accordion accept only AccordionItem')
         widget.accordion = self
         super(Accordion, self).add_widget(widget, *args, **kwargs)
+        if not widget.collapse:
+            # collapse was set before the item had an accordion
+            self.select(widget)
+            widget.collapse_alpha = 0.
 
     def select(self, instance):
         if instance not in self.children:

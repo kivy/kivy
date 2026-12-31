@@ -47,6 +47,27 @@ class AccordionItemTitleTestCase(unittest.TestCase):
         for it in acc.children:
             self.assertIsInstance(it, AccordionItem)
 
+    def test_add_open_item(self):
+        # Python code sets collapse before the item is added.
+        from kivy.uix.accordion import Accordion, AccordionItem
+
+        acc = Accordion(size=(400, 100), min_space=50)
+        items = [AccordionItem(collapse=x != 1) for x in range(3)]
+        for item in items:
+            acc.add_widget(item)
+        acc._do_layout(0)
+        self.assertEqual([it.collapse for it in items], [True, False, True])
+        self.assertEqual([it.width for it in items], [50, 300, 50])
+
+    def test_add_several_open_items(self):
+        from kivy.uix.accordion import Accordion, AccordionItem
+
+        acc = Accordion()
+        items = [AccordionItem(collapse=False) for x in range(2)]
+        for item in items:
+            acc.add_widget(item)
+        self.assertEqual([it.collapse for it in items], [True, False])
+
     def test_title_template_removed(self):
         # title_template was removed; instantiating with it should raise.
         from kivy.uix.accordion import AccordionItem
