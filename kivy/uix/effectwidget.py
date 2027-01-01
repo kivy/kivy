@@ -121,6 +121,7 @@ file, simply set the :attr:`EffectBase.source` property of an effect.
 '''
 
 import re
+import weakref
 
 from kivy.clock import Clock
 from kivy.uix.relativelayout import RelativeLayout
@@ -128,7 +129,7 @@ from kivy.properties import (StringProperty, ObjectProperty, ListProperty,
                              NumericProperty, DictProperty)
 from kivy.graphics import (RenderContext, Fbo, Color, Rectangle,
                            Translate, PushMatrix, PopMatrix, ClearColor,
-                           ClearBuffers)
+                           ClearBuffers, Callback)
 from kivy.event import EventDispatcher
 from kivy.base import EventLoop
 from kivy.resources import resource_find
@@ -141,6 +142,7 @@ __all__ = ('EffectWidget', 'EffectBase', 'AdvancedEffectBase',
            'FXAAEffect')
 
 _TIME_UNIFORM_RE = re.compile(r'\btime\b')
+_UNIFORM_TIME_DECL_RE = re.compile(r'\buniform\s+float\s+time\s*;')
 
 shader_header = '''
 #ifdef GL_ES
@@ -610,6 +612,7 @@ class EffectFbo(Fbo):
         if not shader.success:
             shader.fs = old_value
             raise Exception('Setting new shader failed.')
+        self.ask_update()
 
 
 class EffectWidget(RelativeLayout):
@@ -676,6 +679,10 @@ class EffectWidget(RelativeLayout):
             self.fbo_rectangle = Rectangle(size=self.size)
         with self.fbo.after:
             PopMatrix()
+            self_ref = weakref.ref(self)
+            Callback(lambda instr: (
+                self_ref() and self_ref()._ask_update_fbos()
+            ))
 
         super(EffectWidget, self).__init__(**kwargs)
 
@@ -693,10 +700,26 @@ class EffectWidget(RelativeLayout):
     def _refresh_background_color(self, *args):
         self._background_color.rgba = self.background_color
 
+    def _ask_update_fbos(self, start_index=0):
+        for fbo in self.fbo_list[start_index:]:
+            fbo.ask_update()
+
+    def _on_effect_glsl(self, *largs):
+        self._update_glsl_schedule()
+
     def _update_glsl_schedule(self, *largs):
         needs_time = any(
+            (
+                fbo.shader.fs
+                and _TIME_UNIFORM_RE.search(
+                    _UNIFORM_TIME_DECL_RE.sub('', fbo.shader.fs)
+                )
+            )
+            for fbo in self.fbo_list
+        ) or any(
             e.glsl and _TIME_UNIFORM_RE.search(e.glsl)
             for e in self.effects
+            if e.fbo is None
         )
         if needs_time and self._update_glsl_ev is None:
             self._update_glsl_ev = Clock.schedule_interval(
@@ -724,7 +747,9 @@ class EffectWidget(RelativeLayout):
         consistent.
         '''
         # Add/remove fbos until there is one per effect
+        self_ref = weakref.ref(self)
         while len(self.fbo_list) < len(self.effects):
+            idx = len(self.fbo_list)
             with self.canvas:
                 new_fbo = EffectFbo(size=self.size)
             with new_fbo:
@@ -734,6 +759,10 @@ class EffectWidget(RelativeLayout):
                 new_fbo.texture_rectangle = Rectangle(size=self.size)
 
                 new_fbo.texture_rectangle.size = self.size
+            with new_fbo.after:
+                Callback(lambda instr, next_idx=idx + 1: (
+                    self_ref() and self_ref()._ask_update_fbos(next_idx)
+                ))
             self.fbo_list.append(new_fbo)
         while len(self.fbo_list) > len(self.effects):
             old_fbo = self.fbo_list.pop()
@@ -743,10 +772,10 @@ class EffectWidget(RelativeLayout):
         for effect in self._bound_effects:
             if effect not in self.effects:
                 effect.fbo = None
-                effect.funbind('glsl', self._update_glsl_schedule)
+                effect.unbind(glsl=self._on_effect_glsl)
         for effect in self.effects:
             if effect not in self._bound_effects:
-                effect.fbind('glsl', self._update_glsl_schedule)
+                effect.bind(glsl=self._on_effect_glsl)
         self._bound_effects = list(self.effects)
 
         # Do resizing etc.
@@ -759,10 +788,9 @@ class EffectWidget(RelativeLayout):
             self.fbo_list[i].texture_rectangle.size = self.size
             self.fbo_list[i]['resolution'] = resolution
 
-        self._update_glsl_schedule()
-
         # If there are no effects, just draw our main fbo
         if len(self.fbo_list) == 0:
+            self._update_glsl_schedule()
             self.texture = self.fbo.texture
             return
 
@@ -774,12 +802,14 @@ class EffectWidget(RelativeLayout):
         for effect, fbo in zip(self.effects, self.fbo_list):
             effect.fbo = fbo
 
+        self._update_glsl_schedule()
+
         self.fbo_list[0].texture_rectangle.texture = self.fbo.texture
         self.texture = self.fbo_list[-1].texture
 
+        self.fbo.draw()
         for fbo in self.fbo_list:
             fbo.draw()
-        self.fbo.draw()
 
     def add_widget(self, *args, **kwargs):
         # Add the widget to our Fbo instead of the normal canvas
