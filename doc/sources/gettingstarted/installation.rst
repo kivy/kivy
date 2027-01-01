@@ -220,7 +220,10 @@ environment, and needs CMake (part of Visual Studio's C++ workload), meson and n
     python -m pip install meson ninja
     "C:\Program Files\Git\bin\bash.exe" tools/build_windows_dependencies.sh
 
-and then, in PowerShell, from the same folder::
+The path of the clone can be at most 90 characters long, because the compiler can't open files
+with very long paths.
+
+Then, in PowerShell, from the same folder::
 
     $env:KIVY_DEPS_ROOT = "$PWD\kivy-dependencies"
 

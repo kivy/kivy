@@ -178,6 +178,14 @@ WINDOWS_NO_DEPS_MSG = (
     'Kivy wheels on PyPI already include them: "pip install kivy" '
     'uses a wheel when one exists for your Python.')
 
+# The same, for a KIVY_DEPS_ROOT that lacks files the build needs.
+WINDOWS_INCOMPLETE_DEPS_MSG = (
+    'KIVY_DEPS_ROOT is set to {root}, but these files are missing there:' +
+    os.linesep + '{missing}' + os.linesep +
+    'Check the path. If it is right, the dependencies build did not finish: '
+    'run tools/build_windows_dependencies.sh again and look for its first '
+    'error.')
+
 # if KIVY_DEPS_ROOT is None and platform is linux or darwin show a warning
 # message, because using a system provided SDL3 is not recommended.
 # (will be shown only in verbose mode)
@@ -348,6 +356,9 @@ for key in list(c_options.keys()):
         print('Environ change {0} -> {1}'.format(key, value))
         c_options[key] = value
 
+# What was asked for. The detection below turns off what it doesn't find.
+requested_options = dict(c_options)
+
 use_embed_signature = environ.get('USE_EMBEDSIGNATURE', '0') == '1'
 use_embed_signature = use_embed_signature or bool(
     platform not in ('ios', 'android'))
@@ -464,6 +475,11 @@ class KivyBuildExt(build_ext, object):
         if (platform == 'win32' and not KIVY_DEPS_ROOT
                 and not environ.get('READTHEDOCS')):
             raise SystemExit(WINDOWS_NO_DEPS_MSG)
+        missing = find_missing_windows_deps()
+        if missing:
+            raise SystemExit(WINDOWS_INCOMPLETE_DEPS_MSG.format(
+                root=os.path.abspath(KIVY_DEPS_ROOT),
+                missing=os.linesep.join('  ' + name for name in missing)))
         super().run()
         self.copy_windows_binary_deps()
 
@@ -1136,6 +1152,41 @@ def determine_thorvg_flags():
     return flags
 
 
+def find_missing_windows_deps():
+    """The files that a Windows build needs and KIVY_DEPS_ROOT lacks, as
+    paths relative to it. Without this check, the build leaves out what it
+    doesn't find (the SDL3 providers, ThorVG or ANGLE) and still succeeds.
+
+    USE_SDL3=0 and USE_THORVG=0 leave out their files, and libraries that
+    come from KIVY_SDL3_PATH or KIVY_THORVG_*_DIR aren't looked for here.
+    """
+    if platform != 'win32' or not KIVY_DEPS_ROOT:
+        return []
+
+    needed = []
+    if requested_options['use_sdl3'] is not False:
+        if not environ.get('KIVY_SDL3_PATH'):
+            for name in ('SDL3', 'SDL3_image', 'SDL3_mixer', 'SDL3_ttf'):
+                header = name.replace('SDL3', 'SDL') + '.h'
+                needed += [
+                    'dist/bin/{}.dll'.format(name),
+                    'dist/lib/{}.lib'.format(name),
+                    'dist/include/{}/{}'.format(name, header)]
+        # Only the sdl3 window uses ANGLE.
+        needed += ['dist/angle/libEGL.dll', 'dist/angle/libGLESv2.dll']
+    missing = [name for name in needed if not exists(
+        join(KIVY_DEPS_ROOT, name))]
+
+    if requested_options['use_thorvg'] is not False:
+        for name, folders in (
+                ('dist/lib/thorvg.lib', thorvg_flags['library_dirs']),
+                ('dist/include/thorvg-1/thorvg_capi.h',
+                 thorvg_flags['include_dirs'])):
+            if not any(exists(join(d, basename(name))) for d in folders):
+                missing.append(name)
+    return [os.path.normpath(name) for name in missing]
+
+
 def determine_gl_flags():
     kivy_graphics_include = join(src_path, 'kivy', 'include')
     flags = {'include_dirs': [kivy_graphics_include], 'libraries': []}
@@ -1726,7 +1777,9 @@ if c_options['use_thorvg']:
 # Skia wrapper (kivy.lib.skia._skia). The version is pinned in
 # tools/fetch_skia.sh. Like ThorVG, it's only built when the libraries are
 # found, unless use_skia is set.
-skia_dir = find_skia(platform, KIVY_DEPS_ROOT)
+skia_dir = find_skia(
+    # Android's libraries are in the dist folder here. See plat_options.
+    platform, os.getcwd() if platform == 'android' else KIVY_DEPS_ROOT)
 if c_options['use_skia'] is None:
     c_options['use_skia'] = skia_dir is not None
     if skia_dir:

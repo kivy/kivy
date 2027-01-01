@@ -4,8 +4,9 @@
 # truth for the Skia version Kivy uses.
 #
 # Usage: tools/fetch_skia.sh [platform]
-#   platform: windows-x64, linux-x64, linux-arm64 or macos-universal2.
-#             Default: the machine this runs on.
+#   platform: windows-x64, linux-x64, linux-arm64, macos-universal2,
+#             android-arm64, android-x64, ios-arm64, iosSim-arm64 or
+#             iosSim-x64. Default: the machine this runs on.
 #
 # Inputs (optional):
 #   SKIA_INSTALL_PREFIX  Where to put it (default: kivy-dependencies/dist/skia)
@@ -14,6 +15,7 @@
 #
 # Result: <prefix>/<platform>, with the headers and a lib folder. setup.py finds
 # it through KIVY_DEPS_ROOT, or through KIVY_SKIA_DIR=<prefix>/<platform>.
+# For Android, it looks in dist/skia, next to the other Android libraries.
 #
 # To update Skia, change SKIA_RELEASE and every sha256. GitHub shows them next
 # to each file of the release. Use only APIs that exist in google/skia, because
@@ -31,6 +33,11 @@ sha256_for() {
     linux-arm64) echo cda57b3c6334c0382bfc8c86335a43fe40dfb6cb2b88413d29ec356d2fffcbcd ;;
     macos-arm64) echo 5c013743acac522a77d465a83afed9702c428480ee0678e38729d98ab1923539 ;;
     macos-x64) echo b112ea0c6b0ed7003d8408288b2199e7a9fb014649ab40dd306f5e863a60e2ec ;;
+    android-arm64) echo 2bfa95c4a480949146f677cb883a5f29d36c572ba3ab2004a64edc91a3c1c8eb ;;
+    android-x64) echo f40c95213d602f9fbd01ef1c3c77ec9129a7cf788e3abee01c394278f333a5e2 ;;
+    ios-arm64) echo eb13c0c7e92ce8e4f540ee31188a3d1f849b39ba918d9d08122a678f2a9294a0 ;;
+    iosSim-arm64) echo ab75c0069ff39d1daa0fc0e9f5133aa10d0ad832990aa201ec4cce6830786e54 ;;
+    iosSim-x64) echo eb73133eeca00680ca17abe173a945624626fbf19ab035fc731e28e96422a43b ;;
     *) echo "fetch_skia.sh: no Skia build for '$1'" >&2; return 1 ;;
   esac
 }
@@ -103,6 +110,16 @@ if [ "$target" = macos-universal2 ]; then
 else
   fetch "$target" "${work}/new"
 fi
+
+case "$target" in
+  android-*)
+    # The ICU data in the Android libraries is 9.3 MB, mostly for formatting and
+    # sorting. The Windows build has a file with only what text layout needs,
+    # the same as on Linux and macOS: 3.9 MB. skia_glue.cpp links that instead.
+    fetch windows-x64 "${work}/windows"
+    mv "${work}/windows/lib/icudtl.dat" "${work}/new/lib"
+    ;;
+esac
 
 # Written last, so that an interrupted run is never taken for a finished one.
 echo "$SKIA_RELEASE" > "${work}/new/SKIA_RELEASE"

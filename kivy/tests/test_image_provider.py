@@ -407,6 +407,23 @@ class TestProviderExtensionSupport:
 class TestCoreImageProviderProperty:
     """Tests for provider-related properties on CoreImage instances."""
 
+    @pytest.mark.parametrize("animated", [True, False])
+    def test_anim_available_before_texture(self, tmp_path, animated):
+        from kivy.core.image import Image as CoreImage
+
+        PILImage = pytest.importorskip("PIL.Image")
+        if "pil" not in CoreImage.available_providers():
+            pytest.skip("The PIL image provider is not enabled")
+        path = tmp_path / "frames.gif"
+        first = PILImage.new("RGB", (4, 4), "red")
+        extra = [PILImage.new("RGB", (4, 4), "blue")] if animated else []
+        first.save(path, save_all=True, append_images=extra)
+
+        img = CoreImage.load(path, image_provider="pil")
+        assert img.anim_available is animated
+        assert img.image._textures is None
+        assert img._anim_ev is None
+
     @pytest.fixture
     def test_image_path(self):
         """Path to test image."""
@@ -497,6 +514,101 @@ class TestAsyncImageProvider:
         img_widget = AsyncImage(source=test_image_path, image_provider=provider)
         assert img_widget.image_provider == provider
 
+    @pytest.mark.parametrize("names", [
+        ("source", "image_provider"), ("image_provider", "source")
+    ])
+    def test_async_image_provider_order_in_constructor(
+        self, test_image_path, kivy_window, monkeypatch, names
+    ):
+        """The first request should use the provider in either order."""
+        from kivy.uix import image
+
+        loader = Mock()
+        loader.image.return_value.texture = None
+        monkeypatch.setattr(image, "Loader", loader)
+        values = {"source": test_image_path, "image_provider": "pil"}
+        image.AsyncImage(**{name: values[name] for name in names})
+
+        loader.image.assert_called_once()
+        assert loader.image.call_args.kwargs["image_provider"] == "pil"
+
+    def test_async_image_provider_after_source_in_kv(
+        self, test_image_path, kivy_window
+    ):
+        """A provider set after the source should load the image again."""
+        from kivy.clock import Clock
+        from kivy.core.image import Image as CoreImage
+        from kivy.lang import Builder
+        from kivy.loader import Loader
+
+        if "pil" not in CoreImage.available_providers():
+            pytest.skip("PIL image provider not available")
+
+        img_widget = Builder.load_string(
+            f"AsyncImage:\n"
+            f"    source: {test_image_path!r}\n"
+            f"    image_provider: 'pil'\n"
+        )
+        loaded = []
+        img_widget.bind(on_load=lambda widget: loaded.append(
+            type(widget._coreimage.image).__name__
+        ))
+        end = monotonic() + 5
+        while Loader._client and monotonic() < end:
+            Clock.tick()
+
+        assert loaded == ["ImageLoaderPIL"]
+
+    def test_async_image_on_load_when_cached_image_replaces_request(
+        self, test_image_path, kivy_window
+    ):
+        """on_load should fire once if a cached image replaces a request."""
+        from kivy.clock import Clock
+        from kivy.core.image import Image as CoreImage
+        from kivy.lang import Builder
+        from kivy.loader import Loader
+        from kivy.uix.image import AsyncImage
+
+        if "pil" not in CoreImage.available_providers():
+            pytest.skip("PIL image provider not available")
+
+        def count_loads(*widgets):
+            loads = [0] * len(widgets)
+
+            def on_load(index, *args):
+                loads[index] += 1
+
+            for index, widget in enumerate(widgets):
+                widget.bind(on_load=partial(on_load, index))
+            end = monotonic() + 5
+            while Loader._client and monotonic() < end:
+                Clock.tick()
+            Clock.tick()
+            Clock.tick()
+            return loads
+
+        def async_image(**kwargs):
+            return AsyncImage(source=test_image_path, **kwargs)
+
+        # Keep a reference to the widget, so that the image stays cached.
+        cached = async_image(image_provider="pil")
+        count_loads(cached)
+        # The default provider must have to load the image again.
+        Loader.remove_from_cache(test_image_path)
+
+        in_kv = Builder.load_string(
+            f"AsyncImage:\n"
+            f"    source: {test_image_path!r}\n"
+            f"    image_provider: 'pil'\n"
+        )
+        cleared = async_image()
+        cleared.image_provider = "pil"
+        cleared.source = ""
+        from_cache = async_image(image_provider="pil")
+
+        assert count_loads(in_kv, cleared, from_cache) == [1, 0, 0]
+        assert in_kv.texture is not None
+
 
 class TestZipImageProvider:
     """Tests for image_provider with zip file images."""
@@ -579,6 +691,43 @@ class TestZipLazyLoading:
             zf.write(test_image, "frame_2.png")
         return str(zip_path)
 
+    def test_anim_reset_starts_before_texture(
+        self, multi_frame_zip_path, kivy_window
+    ):
+        from kivy.core.image import Image as CoreImage
+
+        img = CoreImage(multi_frame_zip_path, nocache=True)
+        on_texture = Mock()
+        img.bind(on_texture=on_texture)
+        try:
+            img.anim_reset(True)
+            assert img._anim_ev is not None
+            on_texture.assert_called_once_with(img)
+            assert img.texture is img.image.textures[0]
+            on_texture.assert_called_once()
+        finally:
+            img.anim_reset(False)
+
+    def test_anim_reset_stops_before_texture(
+        self, multi_frame_zip_path, kivy_window
+    ):
+        from kivy.core.image import Image as CoreImage
+
+        img = CoreImage(multi_frame_zip_path, nocache=True)
+        on_texture = Mock()
+        img.bind(on_texture=on_texture)
+        try:
+            img.anim_reset(False)
+            assert img._texture is None
+            assert img.texture is img.image.textures[0]
+            assert img._anim_ev is None
+            on_texture.assert_not_called()
+            img.anim_reset(True)
+            assert img._anim_ev is not None
+            on_texture.assert_called_once_with(img)
+        finally:
+            img.anim_reset(False)
+
     def test_zip_sequence_lazy_decode_and_upload(
         self, multi_frame_zip_path, kivy_window, monkeypatch
     ):
@@ -599,6 +748,7 @@ class TestZipLazyLoading:
         img = CoreImage(multi_frame_zip_path, anim_delay=-1, nocache=True)
         assert img.width > 0
         assert img.height > 0
+        assert img.anim_available
         assert len(img.image.textures) == 3
         assert "frame_0.png" in decoded
         assert "frame_1.png" not in decoded

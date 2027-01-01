@@ -25,7 +25,7 @@ cdef extern from "SDL.h":
     ctypedef unsigned short Uint16
     ctypedef void *SDL_GLContext
     ctypedef Uint32 SDL_Keycode
-    ctypedef Sint32 SDL_JoystickID
+    ctypedef Uint32 SDL_JoystickID
     ctypedef Uint32 SDL_PropertiesID
     ctypedef Uint32 SDL_MouseButtonFlags
 
@@ -665,8 +665,8 @@ cdef extern from "SDL.h":
 
     
 
-    cdef void SDL_GetJoysticks(int *numjoysticks)
-    cdef SDL_Joystick * SDL_OpenJoystick(int index)
+    cdef SDL_JoystickID * SDL_GetJoysticks(int *count)
+    cdef SDL_Joystick * SDL_OpenJoystick(SDL_JoystickID instance_id)
     cdef SDL_Window * SDL_GetKeyboardFocus()
     cdef Uint8 *SDL_GetKeyboardState(int *numkeys)
     cdef SDL_Keymod SDL_GetModState()

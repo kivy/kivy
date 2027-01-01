@@ -19,17 +19,22 @@ The general logic of the sliders and buttons are in the file
 settings.py and described in settings.kv. but the actual settings pane is
 described in the file multistroke.kv and managed from this file.
 
+The drawing surface is the GestureSurface widget, defined in
+the file gesturesurface.py. The gestures are matched by the Recognizer
+class, defined in the file multistroke.py. To use them in your own app, copy
+these two files into it.
+
 '''
 from kivy.app import App
 from kivy.uix.gridlayout import GridLayout
-from kivy.uix.gesturesurface import GestureSurface
 from kivy.uix.screenmanager import ScreenManager, Screen, SlideTransition
 from kivy.uix.label import Label
-from kivy.multistroke import Recognizer
 
 # Local libraries
 from historymanager import GestureHistoryManager
 from gesturedatabase import GestureDatabase
+from gesturesurface import GestureSurface
+from multistroke import Recognizer
 from settings import MultistrokeSettingsContainer
 
 

@@ -56,7 +56,7 @@ def test_missing_icu_data_is_reported(tmp_path):
 
 def test_system_fonts():
     count = skia.count_system_families()
-    if sys.platform in ('win32', 'darwin'):
+    if sys.platform in ('win32', 'darwin', 'android', 'ios'):
         assert count > 0
     elif shutil.which('fc-list'):
         families = subprocess.run(
@@ -220,7 +220,7 @@ def test_works_without_fontconfig(tmp_path):
 
 
 @pytest.mark.skipif(
-    not sys.platform.startswith('linux'),
+    not sys.platform.startswith(('linux', 'android')),
     reason='elsewhere the system chooses the weight')
 def test_white_text_is_not_much_heavier_than_black_text(roboto):
     ink = []

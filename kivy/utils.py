@@ -23,7 +23,7 @@ __all__ = ('intersection', 'difference', 'strtotuple',
 
 from os import environ, path, fspath, PathLike
 from sys import platform as _sys_platform
-from re import match, split, search, sub, MULTILINE, IGNORECASE
+from re import match, fullmatch, search, sub, MULTILINE, IGNORECASE
 from unicodedata import normalize, category
 
 
@@ -194,12 +194,27 @@ def rgba(s, *args):
 def get_color_from_hex(s):
     '''Transform a hex string color to a kivy
     :class:`~kivy.graphics.Color`.
+
+    Accepted formats are ``#rgb``, ``#rgba``, ``#rrggbb`` and
+    ``#rrggbbaa``, with or without the leading ``#``. In the shorthand
+    forms each digit is doubled, as in CSS, so ``#f80`` is equivalent
+    to ``#ff8800``. Malformed strings raise ``ValueError``.
+
+    .. versionchanged:: 3.0.0
+        Added support for the shorthand ``#rgb`` and ``#rgba`` forms.
+        Malformed strings now raise ``ValueError``; some such strings,
+        such as ``#fffff``, were accepted before.
     '''
     if s.startswith('#'):
-        return get_color_from_hex(s[1:])
+        s = s[1:]
 
-    value = [int(x, 16) / 255.
-             for x in split('([0-9a-f]{2})', s.lower()) if x != '']
+    if fullmatch(r'[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8}', s,
+                 IGNORECASE) is None:
+        raise ValueError('Invalid hex color: %r' % s)
+    if len(s) < 6:
+        s = ''.join(c * 2 for c in s)
+    value = [int(s[i:i + 2], 16) / 255.
+             for i in range(0, len(s), 2)]
     if len(value) == 3:
         value.append(1.0)
     return value

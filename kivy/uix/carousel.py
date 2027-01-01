@@ -702,12 +702,24 @@ class Carousel(StencilView):
             return
 
     def add_widget(self, widget, index=0, *args, **kwargs):
+        '''Add a widget as a new slide.
+
+        `index` is the position of the new slide in :attr:`slides`, not in
+        :attr:`children` as in :meth:`Widget.add_widget
+        <kivy.uix.widget.Widget.add_widget>`. The default of 0 adds it as the
+        last slide, and -1 as the first one.
+
+        .. versionchanged:: 3.0.0
+            An `index` equal to or above the number of slides adds the widget
+            as the last slide. Before, it was added at the start or between
+            other slides.
+        '''
         container = RelativeLayout(
             size=self.size, x=self.x - self.width, y=self.y)
         container.add_widget(widget)
         super(Carousel, self).add_widget(container, index, *args, **kwargs)
         if index != 0:
-            self.slides.insert(index - len(self.slides), widget)
+            self.slides.insert(max(0, index), widget)
         else:
             self.slides.append(widget)
 

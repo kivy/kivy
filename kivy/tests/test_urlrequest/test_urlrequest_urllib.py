@@ -688,3 +688,51 @@ def test_file_path(kivy_clock, httpserver, tmp_path):
     assert obj.queue[-1][1] == 'success'
     assert out_path.exists()
     assert out_path.read_bytes() == body
+
+
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize('path, target', (
+    ('/get#section', '/get'),
+    ('/get?a=1#section', '/get?a=1'),
+    ('?a=1', '/?a=1'),
+    ('#section', '/'),
+))
+def test_request_target(kivy_clock, httpserver, path, target):
+    """The request target starts with "/" and never holds the fragment."""
+    httpserver.expect_request('/get').respond_with_data(b'ok')
+    httpserver.expect_request('/').respond_with_data(b'ok')
+    obj = UrlRequestQueue()
+
+    UrlRequest(
+        'http://{}:{}{}'.format(httpserver.host, httpserver.port, path),
+        on_success=obj._on_success,
+        on_error=obj._on_error,
+        on_failure=obj._on_failure,
+    )
+    wait_for_terminal_event(kivy_clock, obj.queue)
+    assert obj.queue[-1][1] == 'success'
+
+    request, _ = httpserver.log[-1]
+    assert request.environ['REQUEST_URI'] == target
+
+
+@pytest.mark.timeout(30)
+def test_proxy_request_line_has_no_fragment(kivy_clock, httpserver):
+    """The fragment is not sent to the proxy either."""
+    httpserver.expect_request('/get').respond_with_data(b'ok')
+    obj = UrlRequestQueue()
+
+    UrlRequest(
+        'http://example.invalid:8080/get?a=1#section',
+        on_success=obj._on_success,
+        on_error=obj._on_error,
+        on_failure=obj._on_failure,
+        proxy_host=httpserver.host,
+        proxy_port=httpserver.port,
+    )
+    wait_for_terminal_event(kivy_clock, obj.queue)
+    assert obj.queue[-1][1] == 'success'
+
+    request, _ = httpserver.log[-1]
+    assert request.environ['REQUEST_URI'] == \
+        'http://example.invalid:8080/get?a=1'
