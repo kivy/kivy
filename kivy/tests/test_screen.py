@@ -22,6 +22,21 @@ def test_switch_to():
     manager.switch_to(screen2)
 
 
+def test_next_and_previous():
+    import kivy.uix.screenmanager as sm
+    manager = sm.ScreenManager(transition=sm.NoTransition())
+    assert manager.next() is None
+    assert manager.previous() is None
+    for name in ('first', 'second', 'third'):
+        manager.add_widget(sm.Screen(name=name))
+    assert manager.next() == next(manager) == 'second'
+    assert manager.previous() == 'third'
+    manager.current = 'third'
+    manager.transition.stop()
+    assert manager.next() == next(manager) == 'first'
+    assert manager.previous() == 'second'
+
+
 @pytest.mark.parametrize('transition_cls_name', transition_cls_names)
 def test_switching_does_not_affect_a_list_of_screens(transition_cls_name):
     import kivy.uix.screenmanager as sm
