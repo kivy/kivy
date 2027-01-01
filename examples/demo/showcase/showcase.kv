@@ -1,6 +1,7 @@
 #:kivy 1.8.0
 #:import KivyLexer kivy.extras.highlight.KivyLexer
 #:import Factory kivy.factory.Factory
+#:import Window kivy.core.window.Window
 
 <ActionSpinnerOptions@SpinnerOption>
     background_color: .4, .4, .4, 1
@@ -45,7 +46,15 @@ BoxLayout:
             size: self.size
             source: 'data/background.png'
 
+    # One overlay example: grow the bar into the top inset.
     ActionBar:
+        height:
+            dp(48) + (0 if Window.fullscreen else Window.safe_area['top'])
+        padding:
+            0 if Window.fullscreen else Window.safe_area['left'], \
+            0 if Window.fullscreen else Window.safe_area['top'], \
+            0 if Window.fullscreen else Window.safe_area['right'], \
+            0
 
         ActionView:
             id: av
@@ -78,23 +87,46 @@ BoxLayout:
                 on_release: app.go_next_screen()
                 important: True
 
-    ScrollView:
-        id: sv
-        size_hint_y: None
-        height: 0
+    BoxLayout:
+        orientation: 'vertical'
+        padding:
+            0 if Window.fullscreen else Window.safe_area['left'], \
+            0, \
+            0 if Window.fullscreen else Window.safe_area['right'], \
+            0 if Window.fullscreen else Window.safe_area['bottom']
 
-        CodeInput:
-            id: sourcecode
-            lexer: KivyLexer()
-            text: app.sourcecode
-            readonly: True
+        BoxLayout:
             size_hint_y: None
-            font_size: '12sp'
-            height: self.minimum_height
+            height: '44dp'
+            padding: '8dp'
+            spacing: '8dp'
+            Label:
+                text: 'Window fullscreen'
+                text_size: self.size
+                valign: 'middle'
+            Switch:
+                size_hint_x: None
+                width: '86dp'
+                activated: True if Window.fullscreen else False
+                on_activated: app.set_window_fullscreen(self.activated)
 
-    ScreenManager:
-        id: sm
-        on_current_screen:
-            spnr.text = args[1].name
-            idx = app.screen_names.index(args[1].name)
-            if idx > -1: app.hierarchy.append(idx)
+        ScrollView:
+            id: sv
+            size_hint_y: None
+            height: 0
+
+            CodeInput:
+                id: sourcecode
+                lexer: KivyLexer()
+                text: app.sourcecode
+                readonly: True
+                size_hint_y: None
+                font_size: '12sp'
+                height: self.minimum_height
+
+        ScreenManager:
+            id: sm
+            on_current_screen:
+                spnr.text = args[1].name
+                idx = app.screen_names.index(args[1].name)
+                if idx > -1: app.hierarchy.append(idx)

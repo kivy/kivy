@@ -143,13 +143,13 @@ Available configuration tokens
         Path of the window icon. Use this if you want to replace the default
         icon.
     `window_shape`: str (default: '')
-        Specifies the default path to an image file that defines the window shape.
-        To change the window shape after initialization, use the
+        Specifies the default path to an image file that defines the window
+        shape. To change the window shape after initialization, use the
         :attr:`~kivy.core.window.WindowBase.shape_image` attribute.
 
         .. warning::
-            This option takes effect only if the `shaped` setting in the `[graphics]`
-            configuration section is set to `1`.
+            This option takes effect only if the `shaped` setting in the
+            `[graphics]` configuration section is set to `1`.
 
         .. warning::
             The image file must meet the requirements outlined in
@@ -191,8 +191,8 @@ Available configuration tokens
         If set to `1`, removes the window border/decoration. Window resizing
         must also be disabled to hide the resizing border.
     `custom_titlebar`: int, one of 0 or 1
-        If set to `1`, removes the window border and allows user to set a Widget
-        as a titlebar
+        If set to `1`, removes the window border and allows user to set a
+        Widget as a titlebar
         see :meth:`~kivy.core.window.WindowBase.set_custom_titlebar`
         for detailed usage
     `custom_titlebar_border`: int, defaults to 5
@@ -214,6 +214,11 @@ Available configuration tokens
         If you want to place the window in another display,
         use `fake`, or set the `borderless` option from the graphics section,
         then adjust `width`, `height`, `top` and `left`.
+        On iOS and Android, Kivy forces `auto` at startup. `auto` and
+        `1` hide OS chrome; `0` shows the system overlay on the same
+        edge-to-edge window. Manage the look with this setting and
+        :attr:`~kivy.core.window.WindowBase.safe_area`; see
+        :attr:`~kivy.core.window.WindowBase.fullscreen`.
     `height`: int
         Height of the :class:`~kivy.core.window.Window`, not used if
         `fullscreen` is set to `auto`.
@@ -283,7 +288,8 @@ Available configuration tokens
         Whether to check if code that changes any gl instructions is
         running outside the main thread and then raise an error.
     `shaped`: int, 0 or 1 (default: 0)
-        If set to `1`, the system will attempt to initialize the window as shapable.
+        If set to `1`, the system will attempt to initialize the window as
+        shapable.
         However, whether the window is actually shapable depends on the
         platform and implementation. To check if shaping is supported, inspect
         the window object's `shapable` property.
@@ -291,8 +297,10 @@ Available configuration tokens
         .. warning::
             For shaping to work reliably across platforms, set
             `Window.clearcolor` to `(0, 0, 0, 0)`.
-    `alpha_size`: int (default: 0 on the Raspberry Pi and 8 on all other platforms)
-        Specifies the minimum number of bits for the alpha channel of the color buffer.
+    `alpha_size`: int (default: 0 on the Raspberry Pi and 8 on all other
+    platforms)
+        Specifies the minimum number of bits for the alpha channel of the
+        color buffer.
         Set this to 0, so SDL3 works without X11.
         Only applicable for the SDL3 window provider.
 
@@ -562,7 +570,8 @@ class ConfigParser(PythonConfigParser, object):
             :meth:`read` now calls the callbacks if read changed any values.
 
         .. versionchanged:: 3.0.0
-            `filename` may be a :class:`os.PathLike` (e.g. :class:`pathlib.Path`)
+            `filename` may be a :class:`os.PathLike` (e.g.
+            :class:`pathlib.Path`)
             in addition to a ``str``. Passing multiple filenames (a list) is
             still rejected.
 
@@ -1026,7 +1035,8 @@ if not environ.get('KIVY_DOC_INCLUDE'):
             Config.setdefault("graphics", "show_taskbar_icon", "1")
 
         elif version == 27:
-            if Config.get("kivy", "window_shape") == "data/images/defaultshape.png":
+            if (Config.get("kivy", "window_shape") ==
+                    "data/images/defaultshape.png"):
                 Config.set("kivy", "window_shape", "")
 
         elif version == 28:

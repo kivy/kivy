@@ -3,31 +3,34 @@
 # https://kivy.org/
 #
 
+import logging
 import os
+import shutil
+import sys
+import sysconfig
+import tempfile
+import textwrap
+from collections import OrderedDict
+from copy import deepcopy
+from os import environ, makedirs, walk
+from os.path import basename, dirname, exists, isdir, join, relpath
+from pathlib import Path
+from time import sleep
+
+import Cython
+from packaging import version
+from setuptools import Distribution, Extension, find_packages, setup
+from setuptools.command.build_ext import build_ext
 
 # sys.argv belongs to setuptools here, so stop Kivy from parsing it on import.
 os.environ['KIVY_NO_ARGS'] = '1'
 
-from kivy.tools.packaging.factory import FactoryBuild
-from kivy.tools.packaging.cython_cfg import get_cython_versions, get_cython_msg
-from kivy.tools.packaging.skia_cfg import (
+from kivy.tools.packaging.cython_cfg import (  # noqa: E402
+    get_cython_msg, get_cython_versions)
+from kivy.tools.packaging.factory import FactoryBuild  # noqa: E402
+from kivy.tools.packaging.skia_cfg import (  # noqa: E402
     SOURCES as SKIA_SOURCES, find_skia, get_skia_flags)
-import kivy
-from setuptools.command.build_ext import build_ext
-from setuptools import Distribution, Extension, find_packages, setup
-import tempfile
-import textwrap
-import sysconfig
-import logging
-from pathlib import Path
-from time import sleep
-from collections import OrderedDict
-from os import walk, environ, makedirs
-from os.path import join, dirname, exists, basename, isdir, relpath
-import shutil
-from copy import deepcopy
-from kivy.utils import pi_version
-import sys
+from kivy.utils import pi_version  # noqa: E402
 
 
 if sys.version_info[0] == 2:
@@ -98,9 +101,10 @@ def check_c_source_compiles(code, include_dirs=None):
 
     def get_compiler():
         """Get the compiler instance used by setuptools.
-        This is a bit hacky, but seems the only way to get the compiler instance
-        used by setuptools, without using private APIs or the deprecated
-        distutils module. (See: https://github.com/pypa/setuptools/issues/2806)
+        This is a bit hacky, but seems the only way to get the compiler
+        instance used by setuptools, without using private APIs or the
+        deprecated distutils module.
+        (See: https://github.com/pypa/setuptools/issues/2806)
         """
         fake_dist_build_ext = Distribution().get_command_obj("build_ext")
         fake_dist_build_ext.finalize_options()
@@ -209,10 +213,14 @@ if platform == 'ios':
 
     ios_data = OrderedDict()
 
-    sdl3_xc = join(KIVY_DEPS_ROOT, 'dist', 'Frameworks', 'SDL3.xcframework')
-    sdl3_image_xc = join(KIVY_DEPS_ROOT, 'dist', 'Frameworks', 'SDL3_image.xcframework')
-    sdl3_mixer_xc = join(KIVY_DEPS_ROOT, 'dist', 'Frameworks', 'SDL3_mixer.xcframework')
-    sdl3_ttf_xc = join(KIVY_DEPS_ROOT, 'dist', 'Frameworks', 'SDL3_ttf.xcframework')
+    sdl3_xc = join(
+        KIVY_DEPS_ROOT, 'dist', 'Frameworks', 'SDL3.xcframework')
+    sdl3_image_xc = join(
+        KIVY_DEPS_ROOT, 'dist', 'Frameworks', 'SDL3_image.xcframework')
+    sdl3_mixer_xc = join(
+        KIVY_DEPS_ROOT, 'dist', 'Frameworks', 'SDL3_mixer.xcframework')
+    sdl3_ttf_xc = join(
+        KIVY_DEPS_ROOT, 'dist', 'Frameworks', 'SDL3_ttf.xcframework')
 
     sdl3_fw = join(sdl3_xc, plat_arch, 'SDL3.framework')
     sdl3_image_fw = join(sdl3_image_xc, plat_arch, 'SDL3_image.framework')
@@ -224,8 +232,10 @@ if platform == 'ios':
     sdl3_mixer_headers = join(sdl3_mixer_fw, 'Headers')
     sdl3_ttf_headers = join(sdl3_ttf_fw, 'Headers')
 
-    egl_xc = join(KIVY_DEPS_ROOT, 'dist', 'Frameworks', 'libEGL.xcframework')
-    gles_xc = join(KIVY_DEPS_ROOT, 'dist', 'Frameworks', 'libGLESv2.xcframework')
+    egl_xc = join(
+        KIVY_DEPS_ROOT, 'dist', 'Frameworks', 'libEGL.xcframework')
+    gles_xc = join(
+        KIVY_DEPS_ROOT, 'dist', 'Frameworks', 'libGLESv2.xcframework')
 
     egl_fw = join(egl_xc, plat_arch, 'libEGL.framework')
     gles_fw = join(gles_xc, plat_arch, 'libGLESv2.framework')
@@ -385,8 +395,8 @@ class KivyBuildExt(build_ext, object):
 
         # Build the extensions in parallel if the options has not been set
         if hasattr(self, 'parallel') and self.parallel is None:
-            # Use a maximum of 4 cores. If cpu_count returns None, then parallel
-            # build will be disabled
+            # Use a maximum of 4 cores. If cpu_count returns None, then
+            # parallel build will be disabled
             self.parallel = min(4, os.cpu_count() or 0)
             if self.parallel:
                 print('Building extensions in parallel using {} cores'.format(
@@ -484,8 +494,9 @@ class KivyBuildExt(build_ext, object):
         self.copy_windows_binary_deps()
 
     def copy_windows_binary_deps(self):
-        # Windows: ANGLE and the native dependencies' licenses ship in the
-        # wheel in a fixed folder, kivy/binary_deps (kivy.kivy_binary_deps_dir).
+        # Windows: ANGLE and the native dependencies' licenses ship in
+        # the wheel in a fixed folder, kivy/binary_deps
+        # (kivy.kivy_binary_deps_dir).
         # Nothing links against ANGLE: the sdl3 window loads it by absolute
         # path for angle_sdl3. The DLLs that the extensions do link against
         # (SDL3 and friends) are added by delvewheel when the wheel is
@@ -542,8 +553,6 @@ CYTHON_REQUIRES_STRING, MIN_CYTHON_STRING, MAX_CYTHON_STRING, \
 cython_min_msg, cython_max_msg, cython_unsupported_msg = get_cython_msg()
 
 
-import Cython
-from packaging import version
 print('\nFound Cython at', Cython.__file__)
 
 cy_version_str = Cython.__version__
@@ -592,7 +601,14 @@ if platform == 'ios':
     print('IOS environment detect, use it.')
     c_options['use_ios'] = True
     c_options['use_sdl3'] = True
-
+elif (not c_options['use_ios'] and 'USE_IOS' not in environ and
+      environ.get('IPHONEOS_DEPLOYMENT_TARGET')):
+    # kivy-ios cross-builds keep sys.platform == 'darwin'. The toolchain
+    # always exports IPHONEOS_DEPLOYMENT_TARGET; turn on USE_IOS so Cython
+    # keeps iOS window/chrome paths (fullscreen/status bar). USE_IOS=0/1
+    # in the environment still wins via the loop above.
+    print('IPHONEOS_DEPLOYMENT_TARGET set, enabling USE_IOS.')
+    c_options['use_ios'] = True
 elif platform == 'android':
     print('Android environment detect, use it.')
     c_options['use_android'] = True
@@ -737,7 +753,8 @@ if c_options['use_sdl3'] or can_autodetect_sdl3:
             'library_dirs': [],
         }
 
-        # Add base include dir for internal SDL3 includes like <SDL3/SDL_stdinc.h>
+        # Add base include dir for internal SDL3 includes like
+        # <SDL3/SDL_stdinc.h>
         include_base = join(root, 'dist', 'include')
         if exists(include_base):
             sdl3_flags['include_dirs'].append(include_base)
@@ -755,7 +772,8 @@ if c_options['use_sdl3'] or can_autodetect_sdl3:
         lib_dir = join(root, 'dist', 'libs', current_abi)
         if exists(lib_dir):
             sdl3_flags['library_dirs'].append(lib_dir)
-            print('Found SDL3 libraries for {}: {}'.format(current_abi, lib_dir))
+            print('Found SDL3 libraries for {}: {}'.format(
+                current_abi, lib_dir))
 
         sdl3_source = 'android-prebuilt'
 
@@ -1339,7 +1357,7 @@ def determine_sdl3():
         # set LD_LIBRARY_PATH every time. Windows loads the DLLs via
         # PATH / add_dll_directory / delvewheel instead.
         flags["extra_link_args"] = [
-            f"-Wl,-rpath,{l_path}"
+            '-Wl,-rpath,{}'.format(l_path)
             for l_path in sdl3_paths
             if l_path.endswith("lib")
         ]
@@ -1552,7 +1570,8 @@ if platform in ('darwin', 'ios'):
         sources['core/window/window_info.pyx'], osx_flags)
 
 if c_options['use_avfoundation']:
-    # ios app we need xcode >=16.0 for app store support which requires macos >=14.5
+    # ios app we need xcode >=16.0 for app store support which
+    # requires macos >=14.5
     mac_ver_ok = True
     if platform == 'darwin':
         import platform as _platform
@@ -1856,8 +1875,9 @@ def get_extensions_from_sources(sources):
         module_name = '.'.join(['kivy'] + pyx[:-4].split('/'))
         # setuptools' wheel/editable-wheel builders require ext_modules source
         # and depends paths to be relative to the project root (the setup.py
-        # directory). Under PEP 517/660 builds __file__ is absolute, which would
-        # otherwise make these paths absolute and abort the build.
+        # directory). Under PEP 517/660 builds __file__ is absolute,
+        # which would otherwise make these paths absolute and abort the
+        # build.
         flags_clean = {'depends': [relpath(x, src_path) for x in depends]}
         for key, value in flags.items():
             if len(value):
