@@ -7,6 +7,31 @@ def loop(request):
     return request.param
 
 
+def test_clear_widgets(loop):
+    from kivy.uix.carousel import Carousel
+    from kivy.uix.widget import Widget
+
+    carousel = Carousel(loop=loop)
+    first, second, third = Widget(), Widget(), Widget()
+    for slide in (first, second, third):
+        carousel.add_widget(slide)
+
+    visible = carousel.children[:]
+    carousel.clear_widgets([])
+    assert carousel.children == visible
+
+    carousel.clear_widgets([second])
+    assert carousel.slides == [first, third]
+    assert second.parent is None
+    assert carousel.current_slide is first
+    assert first.parent.parent is carousel
+    assert third.parent.parent is carousel
+
+    carousel.clear_widgets(carousel.slides)
+    assert carousel.slides == []
+    assert carousel.children == []
+
+
 def test_remove_widget(loop):
     from kivy.uix.carousel import Carousel
     from kivy.uix.widget import Widget
