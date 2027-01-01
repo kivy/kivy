@@ -1082,6 +1082,16 @@ class TransformationsTestCase(GraphicUnitTest):
         from kivy.graphics import Scale
         self.check_transform_works(Scale)
 
+    def test_matrix_instruction_matrix_argument(self):
+        from kivy.graphics import MatrixInstruction
+        from kivy.graphics.transformation import Matrix
+
+        matrix = Matrix().translate(10, 20, 0)
+        instruction = MatrixInstruction(matrix=matrix)
+        self.assertIs(instruction.matrix, matrix)
+
+        self.assertEqual(MatrixInstruction().matrix.get(), Matrix().get())
+
 
 class CallbackInstructionTest(GraphicUnitTest):
 
