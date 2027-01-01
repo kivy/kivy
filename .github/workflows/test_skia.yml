@@ -1,8 +1,8 @@
 name: Skia wrapper
 
 # Downloads Skia, builds only kivy.lib.skia, and tests it on each platform: on
-# Android in the emulator and on iOS in the simulator. The other workflows build
-# Kivy without Skia.
+# Android in the emulator and on iOS in the simulator. Of the other workflows,
+# only the iOS wheels include Skia.
 
 on:
   push:
