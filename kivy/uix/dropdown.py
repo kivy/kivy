@@ -193,6 +193,8 @@ class DropDown(ScrollView):
 
     _touch_started_inside = None
 
+    _dismiss_ev = None
+
     __events__ = ('on_select', 'on_dismiss')
 
     def __init__(self, **kwargs):
@@ -234,10 +236,24 @@ class DropDown(ScrollView):
         Depending on the position of the widget within the window and
         the height of the dropdown, the dropdown might be above or below
         that widget.
+
+        .. versionchanged:: 3.0.0
+            Calling :meth:`open` while the dropdown is open, or before a
+            pending :meth:`dismiss` has completed, no longer raises. If the
+            dropdown is already open on `widget` it stays open; otherwise it
+            is dismissed at once and opened on `widget`. A pending
+            :meth:`dismiss` is cancelled.
         '''
+        if self._dismiss_ev is not None:
+            self._dismiss_ev.cancel()
+            self._dismiss_ev = None
+
+        if self.attach_to is widget and self.parent is not None:
+            return
+
         # ensure we are not already attached
-        if self.attach_to is not None:
-            self.dismiss()
+        if self.attach_to is not None or self.parent is not None:
+            self._real_dismiss()
 
         # we will attach ourself to the main window, so ensure the
         # widget we are looking for have a window
@@ -257,9 +273,13 @@ class DropDown(ScrollView):
         '''Remove the dropdown widget from the window and detach it from
         the attached widget.
         '''
-        Clock.schedule_once(self._real_dismiss, self.min_state_time)
+        if self._dismiss_ev is not None:
+            self._dismiss_ev.cancel()
+        self._dismiss_ev = Clock.schedule_once(
+            self._real_dismiss, self.min_state_time)
 
     def _real_dismiss(self, *largs):
+        self._dismiss_ev = None
         if self.parent:
             self.parent.remove_widget(self)
         if self.attach_to:
