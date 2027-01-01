@@ -11,10 +11,11 @@ per application: please don't try to create more than one.
 __all__ = ('Keyboard', 'WindowBase', 'Window')
 
 from os.path import join, exists
-from os import getcwd
+from os import environ, getcwd
 from collections import defaultdict
 
-from kivy.core import core_select_lib, get_provider_modules, make_provider_tuple
+from kivy.core import (
+    core_select_lib, get_provider_modules, make_provider_tuple)
 from kivy.clock import Clock
 from kivy.config import Config
 from kivy.logger import Logger
@@ -225,6 +226,24 @@ def _textedit_range(text, start, length, platform, sdl_version):
     if platform == 'win' and sdl_version < 3004022:
         return _utf16_range_to_chars(text, start, length)
     return start, max(0, length)
+
+
+def _sdl_fullscreen_requested(mode):
+    '''True and ``'auto'`` request SDL fullscreen.'''
+    return mode is True or mode == 'auto'
+
+
+def _fullscreen_from_windowed_env(env_value, current):
+    '''Map ``IOS_IS_WINDOWED`` / ``P4A_IS_WINDOWED`` onto Window.fullscreen.
+
+    Packaging writes ``'True'`` for windowed overlay and ``'False'`` for
+    hide-on-fullscreen. Unset keeps ``current`` (Config, ``auto`` on mobile).
+    '''
+    if env_value == 'True':
+        return False
+    if env_value == 'False':
+        return 'auto'
+    return current
 
 
 class WindowBase(EventDispatcher):
@@ -791,8 +810,9 @@ class WindowBase(EventDispatcher):
     .. versionadded:: 1.9.0
 
     .. versionchanged:: 3.0.0
-        The Android/iOS height is now sourced from :mod:`kivy.mobile` instead of
-        the legacy ``android`` module. On iPad a floating or undocked keyboard
+        The Android/iOS height is now sourced from :mod:`kivy.mobile`
+        instead of the legacy ``android`` module. On iPad a floating or
+        undocked keyboard
         reports 0.
 
     :attr:`keyboard_height` is a read-only
@@ -823,11 +843,9 @@ class WindowBase(EventDispatcher):
     safe_area = DictProperty(
         {"top": 0.0, "left": 0.0, "bottom": 0.0, "right": 0.0}
     )
-    '''Safe-area insets for the current device and orientation.
-
-    Covers areas of the screen that should not be obscured by app content:
-    the status bar / Dynamic Island (top), the home indicator (bottom), and
-    the notch / rounded-corner overhang (left / right in landscape).
+    '''Safe-area insets for the current device and orientation:
+    status bar / Dynamic Island (top), home indicator (bottom), and
+    notch / rounded-corner overhang (left / right in landscape).
 
     The dictionary always contains the keys ``"top"``, ``"left"``,
     ``"bottom"``, and ``"right"``.  All values are in the same coordinate
@@ -838,14 +856,32 @@ class WindowBase(EventDispatcher):
     rotation changes.  On desktop platforms it remains
     ``{"top": 0, "left": 0, "bottom": 0, "right": 0}``.
 
-    Usage example::
+    Kivy does not apply these insets. Using them is up to the app.
+    Combine them with :attr:`fullscreen` (``False`` / ``'auto'`` /
+    ``True``) to manage chrome and layout together; see
+    :attr:`fullscreen`.
 
-        from kivy.core.window import Window
+    One overlay pattern (the Showcase demo) grows a top
+    :class:`~kivy.uix.actionbar.ActionBar` into the top inset so the
+    status bar sits on the bar background, and pads the content below::
 
-        def on_safe_area(window, insets):
-            print("top inset:", insets["top"])
+        #:import Window kivy.core.window.Window
 
-        Window.bind(safe_area=on_safe_area)
+        ActionBar:
+            height:
+                dp(48) + (0 if Window.fullscreen else Window.safe_area['top'])
+            padding:
+                0 if Window.fullscreen else Window.safe_area['left'], \\
+                0 if Window.fullscreen else Window.safe_area['top'], \\
+                0 if Window.fullscreen else Window.safe_area['right'], \\
+                0
+
+        BoxLayout:
+            padding:
+                0 if Window.fullscreen else Window.safe_area['left'], \\
+                0, \\
+                0 if Window.fullscreen else Window.safe_area['right'], \\
+                0 if Window.fullscreen else Window.safe_area['bottom']
 
     .. versionadded:: 3.0.0
 
@@ -921,12 +957,34 @@ class WindowBase(EventDispatcher):
         The 'fake' option has been deprecated, use the :attr:`borderless`
         property instead.
 
-    .. warning::
-        On iOS, setting :attr:`fullscreen` to `False` will not automatically
-        hide the status bar.
+    On iOS and Android (SDL3) this is chrome hide vs overlay, not a
+    smaller window. The SDL window stays edge-to-edge. You manage the
+    look of the app with this property together with :attr:`safe_area`:
 
-        To achieve this, you must set :attr:`fullscreen` to `False`, and
-        then also set :attr:`borderless` to `False`.
+    * ``False`` (off) shows the status bar / Dynamic Island and home
+      indicator on top of the window.
+    * ``True`` (on) or ``'auto'`` hide that chrome.
+
+    Kivy does not move widgets for you. Read :attr:`safe_area` and
+    pad, grow a title bar into an inset, or draw under the overlay —
+    whatever the app needs. Insets can still describe a notch /
+    Dynamic Island when chrome is hidden.
+
+    ::
+
+        from kivy.core.window import Window
+
+        Window.fullscreen = False   # overlay system bars
+        Window.fullscreen = 'auto'  # hide system bars
+        Window.fullscreen = True    # hide system bars
+
+    The Showcase demo is one overlay layout: it grows an ActionBar
+    into the top inset and pads the content below. See
+    :attr:`safe_area` for that kv.
+
+    Packaging (``IOS_IS_WINDOWED`` / ``P4A_IS_WINDOWED``) is the launch
+    default; changing this property later toggles the bars. Mobile
+    Config forces ``'auto'`` (hide-on-fullscreen).
     '''
 
     mouse_pos = ObjectProperty((0, 0))
@@ -1208,6 +1266,14 @@ class WindowBase(EventDispatcher):
             fullscreen = Config.get('graphics', 'fullscreen')
             if fullscreen not in ('auto', 'fake'):
                 fullscreen = fullscreen.lower() in ('true', '1', 'yes')
+            # Packaging windowed vs hide-on-fullscreen. Window.fullscreen
+            # stays the runtime switch after this.
+            if platform == 'ios':
+                fullscreen = _fullscreen_from_windowed_env(
+                    environ.get('IOS_IS_WINDOWED'), fullscreen)
+            elif platform == 'android':
+                fullscreen = _fullscreen_from_windowed_env(
+                    environ.get('P4A_IS_WINDOWED'), fullscreen)
             kwargs['fullscreen'] = fullscreen
         if 'width' not in kwargs:
             kwargs['width'] = Config.getint('graphics', 'width')
@@ -1385,7 +1451,7 @@ class WindowBase(EventDispatcher):
             only supported on desktop platforms.
         '''
         Logger.warning('Window: maximize() is not implemented in the current '
-                        'window provider.')
+                       'window provider.')
 
     def minimize(self):
         '''Minimizes the window. This method should be used on desktop
@@ -1398,7 +1464,7 @@ class WindowBase(EventDispatcher):
             only supported on desktop platforms.
         '''
         Logger.warning('Window: minimize() is not implemented in the current '
-                        'window provider.')
+                       'window provider.')
 
     def restore(self):
         '''Restores the size and position of a maximized or minimized window.
@@ -1411,7 +1477,7 @@ class WindowBase(EventDispatcher):
             only supported on desktop platforms.
         '''
         Logger.warning('Window: restore() is not implemented in the current '
-                        'window provider.')
+                       'window provider.')
 
     def hide(self):
         '''Hides the window. This method should be used on desktop
@@ -1424,7 +1490,7 @@ class WindowBase(EventDispatcher):
             only supported on desktop platforms.
         '''
         Logger.warning('Window: hide() is not implemented in the current '
-                        'window provider.')
+                       'window provider.')
 
     def show(self):
         '''Shows the window. This method should be used on desktop
@@ -1437,7 +1503,7 @@ class WindowBase(EventDispatcher):
             only supported on desktop platforms.
         '''
         Logger.warning('Window: show() is not implemented in the current '
-                        'window provider.')
+                       'window provider.')
 
     def raise_window(self):
         '''Raise the window. This method should be used on desktop
@@ -2504,7 +2570,8 @@ class WindowBase(EventDispatcher):
             set_keyboard_polling_active(active)
 
     def request_keyboard(
-            self, callback, target, input_type='text', keyboard_suggestions=True
+            self, callback, target, input_type='text',
+            keyboard_suggestions=True
     ):
         '''.. versionadded:: 1.0.4
 
@@ -2648,7 +2715,8 @@ class WindowBase(EventDispatcher):
             self.remove_widget(keyboard.widget)
             if key != 'single' and key in self._keyboards:
                 del self._keyboards[key]
-            if not any(kb.target is not None for kb in self._keyboards.values()):
+            if not any(kb.target is not None
+                       for kb in self._keyboards.values()):
                 self._set_mobile_keyboard_polling(False)
         else:
             callback = self._system_keyboard.callback
@@ -2780,7 +2848,8 @@ all_providers = get_provider_modules('window')
 window_impl = []
 
 if platform == 'linux' and (pi_version or 4) < 4:
-    window_impl.append(make_provider_tuple('egl_rpi', all_providers, 'WindowEglRpi'))
+    window_impl.append(
+        make_provider_tuple('egl_rpi', all_providers, 'WindowEglRpi'))
 if USE_SDL3:
     window_impl.append(make_provider_tuple('sdl3', all_providers, 'WindowSDL'))
 if platform == 'linux':

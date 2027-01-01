@@ -6,9 +6,13 @@ This showcases many features of Kivy. You should see a
 menu bar across the top with a demonstration area below. The
 first demonstration is the accordion layout. You can see, but not
 edit, the kv language code for any screen by pressing the bug or
-'show source' icon. Scroll through the demonstrations using the
-left and right icons in the top right or selecting from the menu
-bar.
+'show source' icon. The Window fullscreen switch toggles
+Window.fullscreen ('auto' / False) so OS chrome can be hidden or
+overlaid without a restart. Overlay (False) is one example of using
+Window.safe_area: the action bar grows into the top inset and the
+content below is padded. Scroll through the demonstrations using
+the left and right icons in the top right or selecting from the
+menu bar.
 
 The file showcase.kv describes the main container, while each demonstration
 pane is described in a separate .kv file in the data/screens directory.
@@ -28,6 +32,7 @@ copy/paste this directory into /sdcard/kivy/showcase on your Android device.
 from time import time
 from kivy.app import App
 from os.path import dirname, join
+from kivy.core.window import Window
 from kivy.lang import Builder
 from kivy.properties import (
     NumericProperty,
@@ -71,9 +76,15 @@ class ShowcaseApp(App):
             'Popups', 'ScreenManager'])
         self.screen_names = self.available_screens
         curdir = dirname(__file__)
-        self.available_screens = [join(curdir, 'data', 'screens',
-            '{}.kv'.format(fn).lower()) for fn in self.available_screens]
+        self.available_screens = [
+            join(curdir, 'data', 'screens', '{}.kv'.format(fn).lower())
+            for fn in self.available_screens]
         self.go_next_screen()
+
+    def set_window_fullscreen(self, hide_chrome):
+        wanted = 'auto' if hide_chrome else False
+        if Window.fullscreen != wanted:
+            Window.fullscreen = wanted
 
     def on_pause(self):
         return True
@@ -223,7 +234,7 @@ Button:
 
     def showcase_anchorlayout(self, layout):
 
-        def change_anchor(self, *l):
+        def change_anchor(*_args):
             if not layout.get_parent_window():
                 return
             anchor_x = ('left', 'center', 'right')

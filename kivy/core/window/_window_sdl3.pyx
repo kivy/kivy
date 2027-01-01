@@ -276,15 +276,15 @@ cdef class _WindowSDL3Storage:
             if borderless:
                 self.win_flags |= SDL_WINDOW_BORDERLESS
 
+        # iOS BORDERLESS: SDL prefersStatusBarHidden is FULLSCREEN|BORDERLESS.
+        fullscreen_on = fullscreen is True or fullscreen == 'auto'
         if USE_ANDROID:
-            # Android is handled separately because it is important to create the window with
-            # the same fullscreen setting as AndroidManifest.xml.
-            if environ.get('P4A_IS_WINDOWED', 'True') == 'False':
+            if fullscreen_on:
                 self.win_flags |= SDL_WINDOW_FULLSCREEN
         elif USE_IOS:
-            if environ.get('IOS_IS_WINDOWED', 'True') == 'False':
+            if fullscreen_on:
                 self.win_flags |= SDL_WINDOW_FULLSCREEN | SDL_WINDOW_BORDERLESS
-        elif fullscreen is True:
+        elif fullscreen_on:
             self.win_flags |= SDL_WINDOW_FULLSCREEN
         if state == 'maximized':
             self.win_flags |= SDL_WINDOW_MAXIMIZED
@@ -342,8 +342,8 @@ cdef class _WindowSDL3Storage:
         # it's a config property like e.g. fullscreen
         config_shaped = Config.getint('graphics', 'shaped')
 
-        # Due to the uncertainty regarding the window's capability for shaping 
-        # and multisampling, we iterate through all possible combinations in 
+        # Due to the uncertainty regarding the window's capability for shaping
+        # and multisampling, we iterate through all possible combinations in
         # the most correct order:
         # 1. Shaped window with multisampling
         # 2. Shaped window without multisampling
@@ -549,12 +549,19 @@ cdef class _WindowSDL3Storage:
         SDL_SetWindowBordered(self.win, not state)
 
     def set_fullscreen_mode(self, mode):
-        if mode is True:
-            mode = SDL_WINDOW_FULLSCREEN
+        fullscreen_on = mode is True or mode == 'auto'
+        if USE_IOS:
+            # prefersStatusBarHidden is FULLSCREEN|BORDERLESS (either flag).
+            # Create sets both; a runtime toggle must clear both or the overlay
+            # never appears. Border cannot change while fullscreen.
+            if fullscreen_on:
+                SDL_SetWindowBordered(self.win, False)
+                SDL_SetWindowFullscreen(self.win, True)
+            else:
+                SDL_SetWindowFullscreen(self.win, False)
+                SDL_SetWindowBordered(self.win, True)
         else:
-            mode = False
-
-        SDL_SetWindowFullscreen(self.win, mode)
+            SDL_SetWindowFullscreen(self.win, fullscreen_on)
 
     def wait_fullscreen_exit(self):
         # X11, Wayland and macOS can leave fullscreen asynchronously.
@@ -748,7 +755,7 @@ cdef class _WindowSDL3Storage:
         window_info = self.get_window_info()
         if window_info is None:
             return None
-        
+
         return window_info.native_handle
 
     def is_window_shapable(self):
@@ -786,7 +793,7 @@ cdef class _WindowSDL3Storage:
 
         if self.shape_surface != NULL:
             SDL_DestroySurface(self.shape_surface)
-        
+
         if self._shape_image_pixels != NULL:
             free(self._shape_image_pixels)
 
@@ -795,7 +802,7 @@ cdef class _WindowSDL3Storage:
 
         self._shape_image_pixels = <char *> malloc(_pitch * shape_image.height)
         memcpy(self._shape_image_pixels, <char *>shape_image.texture.pixels, _pitch * shape_image.height)
-        
+
 
         self.shape_surface = SDL_CreateSurfaceFrom(
             shape_image.width,
@@ -804,7 +811,7 @@ cdef class _WindowSDL3Storage:
             <char *>self._shape_image_pixels,
             _pitch,
         )
-            
+
         if not SDL_SetWindowShape(self.win, self.shape_surface):
             error = (<bytes>SDL_GetError()).decode('utf-8', 'replace')
             Logger.error(

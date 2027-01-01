@@ -22,7 +22,8 @@ from kivy.logger import Logger
 from kivy.base import EventLoop
 from kivy.clock import Clock
 from kivy.config import Config
-from kivy.core.window import WindowBase, _textedit_range
+from kivy.core.window import (
+    WindowBase, _sdl_fullscreen_requested, _textedit_range)
 try:
     from kivy.core.window._window_sdl3 import _WindowSDL3Storage
 except ImportError:
@@ -336,7 +337,8 @@ class WindowSDL(WindowBase):
                 self.fullscreen, resizable, state,
                 self.get_gl_backend_name())
 
-            # We don't have a density or dpi yet set, so let's ask for an update
+            # We don't have a density or dpi yet set, so let's ask for an
+            # update
             self._update_density()
             self._update_dpi()
 
@@ -354,12 +356,15 @@ class WindowSDL(WindowBase):
             w, h = self.system_size
             # Compare before leaving fullscreen, when SDL restores the
             # windowed size. Only override it for an explicit resize.
+            # True and 'auto' both stay in SDL fullscreen so a resize
+            # cannot drop iOS hide-on-fullscreen (UIScene status bar).
+            fullscreen_on = _sdl_fullscreen_requested(self.fullscreen)
             size_requested = [w, h] != self._win.window_size
-            if size_requested or self.fullscreen is True:
+            if size_requested or fullscreen_on:
                 # Replaced by the new request.
                 self._fullscreen_exit_size = None
-            if self.fullscreen is not True:
-                self._win.set_fullscreen_mode(self.fullscreen)
+            if not fullscreen_on:
+                self._win.set_fullscreen_mode(False)
                 if size_requested and not self._win.wait_fullscreen_exit():
                     # SDL ignores a resize until the exit completes. Follow
                     # the real size until then.
@@ -369,7 +374,7 @@ class WindowSDL(WindowBase):
             if size_requested:
                 self._win.resize_window(w, h)
             self._win.set_border_state(self.borderless or self.custom_titlebar)
-            if self.fullscreen is True:
+            if fullscreen_on:
                 self._win.set_fullscreen_mode(True)
                 # Desktop fullscreen can ignore a resize without sending
                 # a resize event to correct the requested size.
@@ -466,7 +471,8 @@ class WindowSDL(WindowBase):
         if filename is None:
             return
 
-        from kivy.graphics.opengl import glReadPixels, GL_RGBA, GL_UNSIGNED_BYTE
+        from kivy.graphics.opengl import (
+            glReadPixels, GL_RGBA, GL_UNSIGNED_BYTE)
         width, height = self.size
         # The back buffer is undefined after a buffer swap on some backends
         # (e.g. ANGLE/Metal), so redraw the current frame before reading it.
@@ -630,10 +636,12 @@ class WindowSDL(WindowBase):
                 # times = min(abs(times), 100)
                 # for k in range(times):
                 self._mouse_down = True
-                self.dispatch('on_mouse_down',
+                self.dispatch(
+                    'on_mouse_down',
                     self._mouse_x, self._mouse_y, btn, self.modifiers)
                 self._mouse_down = False
-                self.dispatch('on_mouse_up',
+                self.dispatch(
+                    'on_mouse_up',
                     self._mouse_x, self._mouse_y, btn, self.modifiers)
 
             elif action.startswith('drop'):
@@ -859,7 +867,7 @@ class WindowSDL(WindowBase):
             if event is None:
                 continue
 
-            action, args = event[0], event[1:]
+            action = event[0]
             if action in ('windowclose', 'quit'):
                 EventLoop.quit = True
                 break
@@ -899,7 +907,8 @@ class WindowSDL(WindowBase):
         self._modifiers = list(modifiers)
 
     def request_keyboard(
-            self, callback, target, input_type='text', keyboard_suggestions=True
+            self, callback, target, input_type='text',
+            keyboard_suggestions=True
     ):
         self._sdl_keyboard = super(WindowSDL, self).\
             request_keyboard(
