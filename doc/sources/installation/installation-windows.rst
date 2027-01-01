@@ -45,13 +45,16 @@ required, and they are available for free. You can either:
   `in the Kivy wiki <https://github.com/kivy/kivy/wiki/Using-Visual-C---Build-Tools-instead-of-Visual-Studio-on-Windows>`_.
 
 In addition to the compiler, Kivy's native dependencies (SDL3 and its satellite libraries,
-ANGLE and ThorVG) are built with ``tools/build_windows_dependencies.sh``, which needs:
+ANGLE, ThorVG and Skia) are built with ``tools/build_windows_dependencies.sh``, which needs:
 
 * `Git for Windows <https://gitforwindows.org>`_, for Git Bash to run the script in.
 * CMake, which comes with Visual Studio's *Desktop development with C++* workload.
 * **meson** and **ninja**, both available on PyPI::
 
     python -m pip install meson ninja
+
+Skia needs Visual Studio 2022 17.10 or newer. With an older version, the script skips it, and
+Kivy is built without ``kivy.lib.skia``.
 
 See :ref:`kivy-source-install-windows-deps` for how to run it.
 

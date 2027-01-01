@@ -43,8 +43,8 @@ jobs:
       uses: actions/cache@v5
       with:
         path: kivy-dependencies/dist
-        key: windows-deps-${{ matrix.arch }}-${{ hashFiles('tools/build_windows_dependencies.sh', 'tools/build_thorvg.sh', 'tools/thorvg-patches/*.patch') }}
-    - name: Build the dependencies (SDL3 and satellites, ANGLE, ThorVG)
+        key: windows-deps-${{ matrix.arch }}-${{ hashFiles('tools/build_windows_dependencies.sh', 'tools/build_thorvg.sh', 'tools/thorvg-patches/*.patch', 'tools/fetch_skia.sh') }}
+    - name: Build the dependencies (SDL3 and satellites, ANGLE, ThorVG, Skia)
       if: steps.deps-cache.outputs.cache-hit != 'true'
       shell: bash
       run: bash tools/build_windows_dependencies.sh
@@ -66,6 +66,9 @@ jobs:
         . .\.ci\windows_ci.ps1
         Install-kivy
     - name: Make wheels
+      env:
+        # Fail instead of leaving kivy.lib.skia out
+        USE_SKIA: 1
       run: |
         . .\.ci\windows_ci.ps1
         Generate-windows-wheels
@@ -153,6 +156,11 @@ jobs:
         run: |
           . .\.ci\windows_ci.ps1
           Install-kivy-wheel
+      - name: Check that the wheel includes Skia
+        # Not in the repository, where Python would find the source's kivy folder.
+        # The Skia tests are skipped when it's missing.
+        working-directory: ${{ runner.temp }}
+        run: python -c "from kivy.lib import skia; skia.init_icu(); print(skia.MILESTONE)"
       - name: Test Kivy Wheel
         run: |
           . .\.ci\windows_ci.ps1
@@ -199,8 +207,8 @@ jobs:
         uses: actions/cache@v5
         with:
           path: kivy-dependencies/dist
-          key: windows-deps-x64-${{ hashFiles('tools/build_windows_dependencies.sh', 'tools/build_thorvg.sh', 'tools/thorvg-patches/*.patch') }}
-      - name: Build the dependencies (SDL3 and satellites, ANGLE, ThorVG)
+          key: windows-deps-x64-${{ hashFiles('tools/build_windows_dependencies.sh', 'tools/build_thorvg.sh', 'tools/thorvg-patches/*.patch', 'tools/fetch_skia.sh') }}
+      - name: Build the dependencies (SDL3 and satellites, ANGLE, ThorVG, Skia)
         if: steps.deps-cache.outputs.cache-hit != 'true'
         shell: bash
         run: bash tools/build_windows_dependencies.sh

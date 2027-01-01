@@ -220,6 +220,21 @@ cp "$ROOT/build/angle/libEGL.dll" "$ROOT/build/angle/libGLESv2.dll"   "$ROOT/bui
 echo "-- Build ThorVG (static)"
 bash "$(dirname "$0")/build_thorvg.sh"
 
+# Prebuilt and static. When it isn't here, Kivy leaves kivy.lib.skia out.
+case "${VSCMD_ARG_TGT_ARCH:-x64} ${VCToolsVersion:-}" in
+  "x64 14."[0-3][0-9].*)
+    echo "-- Skip Skia: it needs Visual Studio 2022 17.10 (MSVC 14.40) or newer"
+    ;;
+  x64*)
+    echo "-- Download Skia"
+    SKIA_INSTALL_PREFIX="$DIST/skia" \
+      bash "$(dirname "$0")/fetch_skia.sh" windows-x64
+    ;;
+  *)
+    echo "-- Skip Skia: it has no build for $VSCMD_ARG_TGT_ARCH"
+    ;;
+esac
+
 echo "-- Collect licenses"
 # Everything above ends up in the wheel (SDL3*.dll via delvewheel, ANGLE and
 # these licenses via setup.py, ThorVG linked into kivy.lib.thorvg), most of

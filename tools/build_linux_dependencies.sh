@@ -185,3 +185,12 @@ echo "-- Build ThorVG (shared)"
 # ``kivy-dependencies/dist/lib/`` where setup.py picks it up via
 # ``-lthorvg-1``.
 THORVG_SHARED=1 bash "$(dirname "$0")/build_thorvg.sh"
+
+# Skia is prebuilt and linked statically into kivy.lib.skia. There is no build
+# for 32 bit, such as the Raspberry Pi wheels; Kivy then leaves the wrapper out.
+case "$(uname -m)" in
+  x86_64 | aarch64)
+    echo "-- Download Skia"
+    bash "$(dirname "$0")/fetch_skia.sh"
+    ;;
+esac

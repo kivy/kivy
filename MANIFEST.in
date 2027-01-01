@@ -7,6 +7,7 @@ recursive-include kivy/tests *.py *.png
 recursive-include kivy/tests/audio_fixtures *
 recursive-include kivy/tests/text_fixtures *
 include kivy/lib/skia/*_glue.cpp kivy/lib/skia/*_shim.cpp kivy/lib/skia/exports.map
+include kivy/lib/skia/LICENSES.txt
 recursive-include kivy *.pyd *.pyx *.c *.pxi *.h *.pxd *.m
 recursive-include kivy *.mm
 include kivy/lib/libtess2/LICENSE.txt

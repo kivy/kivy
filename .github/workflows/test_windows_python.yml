@@ -43,8 +43,8 @@ jobs:
       uses: actions/cache@v5
       with:
         path: kivy-dependencies/dist
-        key: windows-deps-${{ matrix.arch }}-${{ hashFiles('tools/build_windows_dependencies.sh', 'tools/build_thorvg.sh', 'tools/thorvg-patches/*.patch') }}
-    - name: Build the dependencies (SDL3 and satellites, ANGLE, ThorVG)
+        key: windows-deps-${{ matrix.arch }}-${{ hashFiles('tools/build_windows_dependencies.sh', 'tools/build_thorvg.sh', 'tools/thorvg-patches/*.patch', 'tools/fetch_skia.sh') }}
+    - name: Build the dependencies (SDL3 and satellites, ANGLE, ThorVG, Skia)
       if: steps.deps-cache.outputs.cache-hit != 'true'
       shell: bash
       run: bash tools/build_windows_dependencies.sh

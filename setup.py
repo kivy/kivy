@@ -1935,6 +1935,7 @@ setup(
             glob_paths('tests/**/*.*') +
             [
                 'setupconfig.py',
+                'lib/skia/LICENSES.txt',
             ] + binary_deps
     },
     data_files=[] if split_examples else list(examples.items()),
