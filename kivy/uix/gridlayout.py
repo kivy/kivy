@@ -283,6 +283,8 @@ class GridLayout(Layout):
         fbind('row_default_height', update)
         fbind('col_force_default', update)
         fbind('row_force_default', update)
+        fbind('cols_minimum', update)
+        fbind('rows_minimum', update)
         fbind('cols', update)
         fbind('rows', update)
         fbind('parent', update)
@@ -463,7 +465,8 @@ class GridLayout(Layout):
         if self.col_force_default:
             cols = [self.col_default_width] * len(self._cols)
             for index, value in self.cols_minimum.items():
-                cols[index] = value
+                if index < len(cols):
+                    cols[index] = value
             self._cols = cols
         else:
             cols = self._cols
@@ -491,7 +494,8 @@ class GridLayout(Layout):
         if self.row_force_default:
             rows = [self.row_default_height] * len(self._rows)
             for index, value in self.rows_minimum.items():
-                rows[index] = value
+                if index < len(rows):
+                    rows[index] = value
             self._rows = rows
         else:
             rows = self._rows
