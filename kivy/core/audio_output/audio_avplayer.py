@@ -185,8 +185,7 @@ def _objc():
                 self, player, flag: bool) -> None:
             sound = self.sound
             if sound is not None:
-                sound._post(sound._on_finished, self.token, sound._starts,
-                            bool(flag))
+                sound._on_native_end(self.token, bool(flag))
 
         @objc_method
         def audioPlayerDecodeErrorDidOccur_error_(
@@ -514,12 +513,14 @@ class SoundAvplayer(Sound):
         self._seek_to = None
         self._seek_id = 0
         self._settings = None
-        # Playback commands requested, and the last one _apply() took.
+        # Playback commands requested, and the last one _apply() carried out.
         self._requested = 0
         self._applied = 0
-        # Native play() calls, counted on the queue; an end reported before
-        # the latest one is stale.
-        self._starts = 0
+        # Used on the queue only, each the load generation of the player or
+        # None: the player was started and hasn't been stopped, paused or
+        # reported at its end; commands wait for the report of its end.
+        self._running = None
+        self._waiting = None
         super().__init__(**kwargs)
 
     def load(self):
@@ -723,11 +724,12 @@ class SoundAvplayer(Sound):
             player = self._avplayer
             if player is None:
                 return
+            generation = self._generation
             prepare, self._prepare = self._prepare, False
             target = self._target
             seek, seek_id = self._seek_to, self._seek_id
             volume, rate, loops = self._settings
-            requested = self._applied = self._requested
+            requested = self._requested
         if prepare:
             if platform == 'ios':
                 # prepareToPlay activates the session; activated with
@@ -737,10 +739,22 @@ class SoundAvplayer(Sound):
         player.volume = volume
         player.rate = rate
         player.numberOfLoops = loops
+        if requested == self._applied:
+            # Only a setting changed. Don't go on to play(): a player that
+            # isn't playing has reached its end.
+            return
+        playing = player.isPlaying()
+        here = float(player.currentTime)
+        if not playing and here == 0 and self._running == generation:
+            # The player has reached its end (it rewinds), but the main run
+            # loop hasn't reported it yet. Until then AVAudioPlayer ignores
+            # play(), or stops again when the report arrives. Wait for it:
+            # _check_end() applies the command. (A player the system
+            # stopped, for example for a phone call, isn't at 0.)
+            self._waiting = generation
+            return
         if target == 'play':
             if seek is not None:
-                playing = player.isPlaying()
-                here = float(player.currentTime)
                 # Setting currentTime while playing does not rewind a WAV
                 # on macOS 26: get_pos() keeps the old position. stop()
                 # first. A paused player needs that too, or the next
@@ -751,21 +765,30 @@ class SoundAvplayer(Sound):
                 if (playing and seek == 0.) or (
                         not playing and here > 0 and here != seek):
                     player.stop()
+                    playing = False
                 player.currentTime = seek
             if not player.isPlaying():
-                self._starts += 1
-                if not player.play():
+                if playing:
+                    # It reached its end just now.
+                    self._waiting = generation
+                    return
+                if player.play():
+                    self._running = generation
+                else:
+                    self._running = None
                     self._post(self._on_play_failed, requested)
         else:
+            self._running = None
             if target == 'stop':
                 # Rewinding a paused player without stop() can make the
                 # next play() of a FLAC end at once (about 1 in 13 times).
-                if player.isPlaying() or player.currentTime > 0:
+                if playing or here > 0:
                     player.stop()
-            elif player.isPlaying():
+            elif playing:
                 player.pause()
             if seek is not None:
                 player.currentTime = seek
+        self._applied = requested
         with self._lock:
             if self._seek_id == seek_id:
                 self._seek_to = None
@@ -777,13 +800,39 @@ class SoundAvplayer(Sound):
         self._do_error('AVAudioPlayer could not start playback; the audio '
                        'data may be damaged')
 
-    def _on_finished(self, token, starts, successfully):
-        # A pending command decides the outcome instead, for example a
-        # seek or restart that arrived as the sound ended, and so does one
-        # the queue already ran: it started the player again after the end.
+    def _on_native_end(self, token, successfully):
+        # On the main thread, when its run loop gets to it: by then there
+        # may be newer commands. Sort that out on the queue, where no
+        # command is halfway through.
+        _objc().enqueue(partial(self._check_end, token, successfully))
+
+    def _check_end(self, token, successfully):
+        with self._lock:
+            player = self._avplayer
+            if player is None or token != self._generation:
+                return
+        if player.isPlaying():
+            # Started again between the report and now.
+            return
+        if not self._end_wait(token):
+            self._post(self._on_finished, token, self._applied, successfully)
+
+    def _end_wait(self, token):
+        # On the queue: the player stopped by itself and has said so.
+        # Returns True if commands were waiting for that.
+        if self._running == token:
+            self._running = None
+        if self._waiting != token:
+            return False
+        self._waiting = None
+        self._apply()
+        return True
+
+    def _on_finished(self, token, applied, successfully):
+        # A command issued since the player was seen at its end decides the
+        # outcome instead, for example a seek or restart.
         if (token != self._generation or self.state != 'play'
-                or self._applied != self._requested
-                or starts != self._starts):
+                or applied != self._requested):
             return
         self._request('stop', 0.)
         if successfully:
@@ -793,6 +842,8 @@ class SoundAvplayer(Sound):
                            'decoded')
 
     def _on_decode_error(self, token, error):
+        # No end may be reported after this.
+        _objc().enqueue(partial(self._end_wait, token))
         if token != self._generation or self.state == 'stop':
             return
         self._request('stop', 0.)

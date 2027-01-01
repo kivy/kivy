@@ -26,6 +26,8 @@ from pathlib import Path
 
 import pytest
 
+from kivy.tests.audio_common import timeout
+
 _MODULE_PATH = (
     Path(__file__).parent.parent / "core" / "audio_output" /
     "audio_avplayer.py"
@@ -46,6 +48,9 @@ class _FakePlayer:
         self.duration = 2.5
         self.play_result = True
         self.playing = False
+        # At its end, which the main run loop hasn't reported yet.
+        self.end_unreported = False
+        self.ignores_play = False
 
     def prepareToPlay(self):
         self.calls.append(("prepareToPlay", self.enableRate))
@@ -56,16 +61,28 @@ class _FakePlayer:
 
     def play(self):
         self.calls.append(("play",))
-        self.playing = self.play_result
+        if not self.ignores_play:
+            self.playing = self.play_result
         return self.play_result
 
     def pause(self):
         self.calls.append(("pause",))
-        self.playing = False
+        self.playing = self.ignores_play = False
 
     def stop(self):
         self.calls.append(("stop",))
+        self.playing = self.ignores_play = False
+
+    def reach_end(self):
+        # As measured on macOS 26: until the end is reported, play() does
+        # nothing, or after stop() or pause(), plays until the report.
         self.playing = False
+        self._current_time = 0.
+        self.end_unreported = self.ignores_play = True
+
+    def report_end(self):
+        if self.end_unreported:
+            self.playing = self.end_unreported = self.ignores_play = False
 
     @property
     def currentTime(self):
@@ -445,57 +462,169 @@ def test_stop_when_paused_stops_the_player(module, media):
 
 
 def _played(module, media):
+    """A sound the player is playing, and the events from then on."""
     sound = _load(module, media())
     sound.play()
     module.objc.run()
-    # the end isn't early (see Sound._ended_early)
-    sound._start_mark = None
-    sound._avplayer.playing = False
     return sound, _Events(sound)
+
+
+def _reach_end(sound):
+    # The end isn't early (see Sound._ended_early).
+    sound._start_mark = None
+    sound._avplayer.reach_end()
+
+
+def _report_end(module, sound, successfully=True):
+    sound._avplayer.report_end()
+    sound._on_native_end(sound._generation, successfully)
+    module.objc.run()
 
 
 def test_end_of_sound_dispatches_on_eos(module, media):
     sound, events = _played(module, media)
-    sound._on_finished(sound._generation, sound._starts, True)
-    sound._on_finished(sound._generation, sound._starts, True)
+    _reach_end(sound)
+    _report_end(module, sound)
+    _report_end(module, sound)
     assert sound.state == "stop"
     assert events == ["on_eos", "on_stop"]
 
 
-def test_end_before_a_pending_command_is_ignored(module, media):
+@pytest.mark.parametrize("command, position", [
+    (lambda sound: sound.seek(0.2), 0.2),
+    (lambda sound: sound.play(), 0.),
+    (lambda sound: (sound.stop(), sound.play()), 0.),
+    (lambda sound: (sound.pause(), sound.seek(0.2), sound.resume()), 0.2),
+])
+@pytest.mark.parametrize("apply_each", [False, True])
+def test_restart_before_the_end_is_reported(module, media, command, position,
+                                            apply_each):
+    # The player ends, but the main run loop reports it only after a command
+    # has started the sound again. The report used to count as the end of
+    # the new start, which looked like damaged audio (on_error).
     sound, events = _played(module, media)
-    sound.seek(0.2)
-    sound._on_finished(sound._generation, sound._starts, True)
+    _reach_end(sound)
+    if apply_each:
+        schedule = sound._schedule
+        sound._schedule = lambda: (schedule(), module.objc.run())
+    command(sound)
+    module.objc.run()
+    del events[:]
+    assert sound.get_pos() == position
+    _report_end(module, sound)
     assert sound.state == "play"
     assert events == []
+    assert sound._avplayer.playing
+    assert sound._avplayer.currentTime == position
+    # the new start's own end still counts
+    _reach_end(sound)
+    _report_end(module, sound)
+    assert events == ["on_eos", "on_stop"]
+
+
+def test_stop_before_the_end_is_reported(module, media):
+    sound, events = _played(module, media)
+    _reach_end(sound)
+    sound.stop()
+    module.objc.run()
+    _report_end(module, sound)
+    assert sound.state == "stop"
+    assert events == ["on_stop"]
+    assert not sound._avplayer.playing
+    sound.play()
     module.objc.run()
     assert sound._avplayer.playing
-    assert sound._avplayer.currentTime == 0.2
 
 
-def test_end_reported_before_a_restart_is_ignored(module, media):
-    # The player ends and AVFoundation reports it, but before Kivy's next
-    # frame delivers the report, a seek has started the player again.
+def test_end_while_a_seek_is_applied(module, media):
+    # The player ends between the check whether it plays and the seek.
     sound, events = _played(module, media)
-    starts = sound._starts
+    player = sound._avplayer
+    player.currentTime = 2.4
+    is_playing = player.isPlaying
+
+    def end_after_this_check():
+        player.isPlaying = is_playing
+        result = is_playing()
+        player.reach_end()
+        return result
+
+    player.isPlaying = end_after_this_check
     sound.seek(0.2)
     module.objc.run()
-    assert sound._avplayer.playing
-    sound._on_finished(sound._generation, starts, True)
-    assert sound.state == "play"
+    _report_end(module, sound)
+    assert player.playing
+    assert player.currentTime == 0.2
     assert events == []
+
+
+def test_play_after_the_system_stopped_the_player(module, media):
+    # A phone call on iOS, for example: no end will be reported.
+    sound, events = _played(module, media)
+    sound._avplayer.currentTime = 0.7
+    sound._avplayer.playing = False
+    sound.play()
+    module.objc.run()
+    assert sound._avplayer.playing
+    assert sound._avplayer.currentTime == 0
+
+
+def test_end_of_an_unloaded_player_does_not_block_the_next(module, media):
+    sound, events = _played(module, media)
+    _reach_end(sound)
+    sound.play()
+    module.objc.run()
+    sound.source = media("b.m4a")
+    sound.play()
+    module.objc.run()
+    assert sound._avplayer.playing
+    _reach_end(sound)
+    del events[:]
+    _report_end(module, sound)
+    assert events == ["on_eos", "on_stop"]
+
+
+def test_command_after_the_end_was_checked_wins(module, media):
+    # The queue sees the player at its end, but before Kivy's next frame
+    # delivers that, a seek arrives.
+    sound, events = _played(module, media)
+    posted = []
+    sound._post = lambda callback, *args: posted.append((callback, args))
+    _reach_end(sound)
+    _report_end(module, sound)
+    assert len(posted) == 1
+    sound.seek(0.2)
+    module.objc.run()
+    callback, args = posted[0]
+    callback(*args)
+    assert sound.state == "play"
+    assert sound._avplayer.playing
+    assert events == []
+
+
+def test_setting_after_the_end_does_not_start_the_player(module, media):
+    sound, events = _played(module, media)
+    _reach_end(sound)
+    sound.volume = 0.3
+    module.objc.run()
+    assert not sound._avplayer.playing
+    _report_end(module, sound)
+    assert events == ["on_eos", "on_stop"]
 
 
 def test_end_from_an_unloaded_player_is_ignored(module, media):
     sound, events = _played(module, media)
-    sound._on_finished(sound._generation - 1, sound._starts, True)
+    _reach_end(sound)
+    sound._on_native_end(sound._generation - 1, True)
+    module.objc.run()
     assert sound.state == "play"
     assert events == []
 
 
 def test_unsuccessful_end_dispatches_on_error(module, media):
     sound, events = _played(module, media)
-    sound._on_finished(sound._generation, sound._starts, False)
+    _reach_end(sound)
+    _report_end(module, sound, successfully=False)
     assert sound.state == "stop"
     assert events == ["on_error"]
 
@@ -507,6 +636,18 @@ def test_decode_error_dispatches_on_error(module, media):
     assert sound.state == "stop"
     assert events == ["on_error"]
     assert not sound._avplayer.playing
+
+
+def test_play_after_a_decode_error(module, media):
+    # The error may come instead of an end; play() must not wait for one.
+    sound, events = _played(module, media)
+    sound._avplayer.playing = False
+    sound._avplayer._current_time = 0.
+    sound._on_decode_error(sound._generation, "bad packet")
+    module.objc.run()
+    sound.play()
+    module.objc.run()
+    assert sound._avplayer.playing
 
 
 def test_unload_releases_the_player(module, media):
@@ -524,7 +665,8 @@ def test_unload_releases_the_player(module, media):
     # a callback the old player sent before the release is dropped
     sound.source = media("b.m4a")
     sound.play()
-    sound._on_finished(delegate.token, sound._starts, True)
+    sound._on_native_end(delegate.token, True)
+    module.objc.run()
     assert sound.state == "play"
 
 
@@ -931,6 +1073,36 @@ def test_real_play_and_stop(tmp_path):
         sound.stop()
         assert sound.state == "stop"
         assert sound.get_pos() == 0
+    finally:
+        sound.unload()
+
+
+@_needs_avfoundation
+@_needs_audio
+def test_real_seek_after_unnoticed_end_plays_on(kivy_clock):
+    # The player ends while nothing runs the main run loop, which delivers
+    # the report only after the seek has started the player again. It used
+    # to count as the end of the new start: damaged audio (on_error).
+    from kivy.core.audio_output import audio_avplayer
+
+    sound = audio_avplayer.SoundAvplayer(
+        source=str(_FIXTURES / "short1.mp3"), volume=0.1)
+    events = _Events(sound)
+    try:
+        sound.play()
+        _drain()
+        deadline = time.monotonic() + timeout(3)
+        while sound._avplayer.isPlaying():
+            assert time.monotonic() < deadline, "the player did not end"
+            time.sleep(0.01)
+        assert sound.state == "play"
+        sound.seek(0.3)
+        _drain()
+        # It only ends again if it really plays.
+        deadline = time.monotonic() + timeout(3)
+        while sound.state == "play" and time.monotonic() < deadline:
+            _pump(kivy_clock)
+        assert events == ["on_play", "on_eos", "on_stop"]
     finally:
         sound.unload()
 
