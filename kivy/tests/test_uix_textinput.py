@@ -559,6 +559,50 @@ class TextInputGraphicTest(GraphicUnitTest):
         assert tibubble.but_paste.parent == tibubble.content
         assert tibubble.but_selectall.parent == tibubble.content
 
+<<<<<<< Updated upstream
+=======
+    def test_multiline_false_text_shortened_resets_scroll_x(self):
+        ti = TextInput(
+            multiline=False, size_hint=(None, None), size=(100, 40)
+        )
+        self.render(ti)
+
+        ti.text = 'a' * 100
+        self.advance_frames(1)
+        self.assertGreater(ti.scroll_x, 0)
+
+        ti.text = 'hello'
+        self.advance_frames(1)
+        self.assertEqual(ti.scroll_x, 0)
+
+    def test_multiline_false_text_shortened_clamps_scroll_x(self):
+        ti = TextInput(
+            multiline=False, size_hint=(None, None), size=(100, 40)
+        )
+        self.render(ti)
+
+        ti.text = 'a' * 100
+        self.advance_frames(1)
+        long_scroll = ti.scroll_x
+        self.assertGreater(long_scroll, 0)
+
+        ti.text = 'b' * 30
+        self.advance_frames(1)
+        self.assertEqual(ti.scroll_x, ti.get_max_scroll_x())
+        self.assertLess(ti.scroll_x, long_scroll)
+
+    def test_cursor_clipped_by_top_padding_only(self):
+        ti = TextInput(
+            text='hello', size_hint=(None, None), size=(200, 100),
+            padding=(0, 0, 0, 40)
+        )
+        self.render(ti)
+        ti.cursor = (0, 0)
+        self.advance_frames(1)
+
+        self.assertEqual(ti._cursor_visual_pos[1], int(ti.cursor_pos[1]))
+
+>>>>>>> Stashed changes
 
 def ti_height_for_x_lines(ti, x):
     """Calculate TextInput height required to display x lines in viewport.
