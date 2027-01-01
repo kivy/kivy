@@ -145,6 +145,7 @@ from os.path import basename, dirname, join, splitext
 from kivy.event import EventDispatcher
 from kivy.logger import Logger
 from kivy.properties import AliasProperty, DictProperty, ListProperty
+from kivy.utils import path_to_str
 import os
 
 
@@ -183,7 +184,7 @@ class Atlas(EventDispatcher):
     '''
 
     def __init__(self, filename):
-        self._filename = filename
+        self._filename = path_to_str(filename)
         super(Atlas, self).__init__()
         self._load()
 
@@ -202,7 +203,8 @@ class Atlas(EventDispatcher):
         filename = filename.replace('/', os.sep)
 
         Logger.debug('Atlas: Load <%s>' % filename)
-        with open(filename, 'r') as fd:
+        # utf-8-sig also accepts a byte order mark, which some editors add
+        with open(filename, 'r', encoding='utf-8-sig') as fd:
             meta = json.load(fd)
 
         Logger.debug('Atlas: Need to load %d images' % len(meta))

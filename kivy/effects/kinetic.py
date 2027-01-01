@@ -40,6 +40,7 @@ __all__ = ('KineticEffect', )
 
 
 from time import time
+from collections import deque
 from kivy.event import EventDispatcher
 from kivy.properties import NumericProperty, BooleanProperty
 from kivy.clock import Clock
@@ -115,10 +116,14 @@ class KineticEffect(EventDispatcher):
     '''
 
     def __init__(self, **kwargs):
-        self.history = []
+        self.history = deque(maxlen=kwargs.get("max_history", self.max_history))
         self.trigger_velocity_update = Clock.create_trigger(
             self.update_velocity, 0)
         super(KineticEffect, self).__init__(**kwargs)
+        self.bind(max_history=self._resize_history)
+
+    def _resize_history(self, *args):
+        self.history = deque(self.history, maxlen=self.max_history)
 
     def apply_distance(self, distance):
         if abs(distance) < self.min_distance:
@@ -138,7 +143,8 @@ class KineticEffect(EventDispatcher):
         self.is_manual = True
         t = t or time()
         self.velocity = 0
-        self.history = [(t, val)]
+        self.history.clear()
+        self.history.append((t, val))
 
     def update(self, val, t=None):
         '''Update the movement.
@@ -149,8 +155,6 @@ class KineticEffect(EventDispatcher):
         distance = val - self.history[-1][1]
         self.apply_distance(distance)
         self.history.append((t, val))
-        if len(self.history) > self.max_history:
-            self.history.pop(0)
 
     def stop(self, val, t=None):
         '''Stop the movement.
@@ -168,6 +172,7 @@ class KineticEffect(EventDispatcher):
                 break
             old_sample = sample
         distance = newest_sample[1] - old_sample[1]
+        # Why abs()? Needs a comment.
         duration = abs(newest_sample[0] - old_sample[0])
         self.velocity = (distance / max(duration, 0.0001))
         self.trigger_velocity_update()
@@ -180,6 +185,13 @@ class KineticEffect(EventDispatcher):
         self.is_manual = False
         self.trigger_velocity_update()
 
+    def _apply_friction(self, dt):
+        # The velocity loses `friction` of itself every `std_dt` seconds.
+        # Compounding the loss, instead of scaling it with `dt`, means a slow
+        # frame can't remove more velocity than there is, which would send the
+        # movement backwards.
+        self.velocity *= max(0, 1 - self.friction) ** (dt / self.std_dt)
+
     def update_velocity(self, dt):
         '''(internal) Update the velocity according to the frametime and
         friction.
@@ -188,6 +200,25 @@ class KineticEffect(EventDispatcher):
             self.velocity = 0
             return
 
-        self.velocity -= self.velocity * self.friction * dt / self.std_dt
+        self._apply_friction(dt)
         self.apply_distance(self.velocity * dt)
         self.trigger_velocity_update()
+
+    def halt(self):
+        '''Stop the movement immediately without momentum.
+        This method immediately stops any ongoing kinetic scrolling effect by:
+        - Cancelling any scheduled velocity updates to prevent further movement
+        - Setting is_manual to False to indicate no manual interaction is in progress
+
+        Unlike the stop() method which calculates final velocity for momentum
+        scrolling, this method provides instant cessation of movement without
+        any residual animation.
+
+        This is useful when you need to programmatically stop scrolling in
+        response to user actions or when the scroll position needs to be fixed
+        immediately.  The halt() method is called by ScrollView.scroll_to to
+        stop scrolling animation prior to moving to the target widget.
+        '''
+        self.is_manual = False
+        self.velocity = 0
+        self.trigger_velocity_update.cancel()

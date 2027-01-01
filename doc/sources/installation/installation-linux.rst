@@ -66,13 +66,14 @@ Using apt::
 
     sudo apt-get update
 
-    # Install build tools, and dependencies to perform a full build (including SDL2 dependencies)
+    # Install build tools, and dependencies to perform a full build (including SDL3 dependencies)
     sudo apt-get -y install python3-dev build-essential git make autoconf automake libtool \
-          pkg-config cmake ninja-build libasound2-dev libpulse-dev libaudio-dev \
+          pkg-config cmake meson ninja-build libasound2-dev libpulse-dev libaudio-dev \
           libjack-dev libsndio-dev libsamplerate0-dev libx11-dev libxext-dev \
           libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libwayland-dev \
           libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev \
-          libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev fcitx-libs-dev
+          libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev fcitx-libs-dev \
+          libayatana-appindicator3-dev
 
 
 Fedora
@@ -82,14 +83,15 @@ Using dnf::
 
     sudo dnf install epel-release
 
-    # Install build tools, and dependencies to perform a full build (including SDL2 dependencies)
+    # Install build tools, and dependencies to perform a full build (including SDL3 dependencies)
     yum -y install autoconf automake cmake gcc gcc-c++ git make pkgconfig \
-            ninja-build alsa-lib-devel pulseaudio-libs-devel \
+            meson ninja-build alsa-lib-devel pulseaudio-libs-devel \
             libX11-devel libXext-devel libXrandr-devel libXcursor-devel libXfixes-devel \
             libXi-devel libXScrnSaver-devel dbus-devel ibus-devel fcitx-devel \
             systemd-devel mesa-libGL-devel libxkbcommon-devel mesa-libGLES-devel \
             mesa-libEGL-devel wayland-devel wayland-protocols-devel \
-            libdrm-devel mesa-libgbm-devel libsamplerate-devel
+            libdrm-devel mesa-libgbm-devel libsamplerate-devel \
+            libayatana-appindicator-gtk3-devel
 
     # Install xclip in case you run a kivy app using your computer, and the app requires a CutBuffer provider:
     sudo dnf install -y xclip
@@ -100,6 +102,35 @@ Using dnf::
     #  cc1: error: fail to initialize plugin /usr/lib/gcc/86_64-redhat-linux/8/plugin/annobin.so
     # This has been resolved in later updates after the on-disk release of Fedora 28, so upgrade your packages:
     #  sudo dnf -y upgrade
+
+.. _install-gstreamer-linux:
+
+Video and audio with GStreamer
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Kivy plays video through the system's GStreamer (the ``gstplayer`` provider,
+:class:`~kivy.core.video.video_gstplayer.VideoGstplayer`). The provider is part
+of Kivy's Linux wheels and is also built from source without GStreamer's
+``-dev`` packages: only the runtime is needed, at version 1.22 or newer. Many
+desktops already have most of it; for local files, HTTP, HLS and DASH install:
+
+Ubuntu, Debian and Raspberry Pi OS::
+
+    sudo apt-get install -y gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+        gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl
+
+Fedora (H.264 and some other formats need the RPM Fusion repository above)::
+
+    sudo dnf install -y gstreamer1-plugins-base gstreamer1-plugins-good \
+        gstreamer1-plugins-bad-free gstreamer1-plugin-libav
+
+Hardware decoding uses GStreamer's ``va`` plugin (in ``-bad``) with the GPU's
+VA-API driver, or NVIDIA's ``nvcodec``. Decoded frames reach Kivy without a copy
+when Kivy's GL context is EGL, which it is by default (see
+``SDL_VIDEO_FORCE_EGL`` in :ref:`environment`); the provider logs which path
+and decoder it uses. A format with no installed decoder fires
+:meth:`~kivy.core.video.VideoBase.on_error` with ``missing GStreamer plugin:``
+and the plugin's name.
 
 .. _linux-ppa:
 

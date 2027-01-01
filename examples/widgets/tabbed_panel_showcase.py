@@ -200,7 +200,7 @@ Builder.load_string('''
             source: 'data/images/defaulttheme-0.png'
         VideoPlayer:
             id: tab_3_content
-            source: 'cityCC0.mpg'
+            source: 'cityCC0.mp4'
     TabbedPanelHeader:
         id: def_tab
         content:default_content.__self__
@@ -216,7 +216,7 @@ Builder.load_string('''
             orientation: 'vertical'
             Image:
                 source: 'sequenced_images/data/images/info.png'\
-                    if tph.state == 'normal' else 'cityCC0.png'
+                    if not tph.activated else 'cityCC0.png'
             Label:
                 text: 'text & img'
     TabbedPanelHeader:
@@ -234,7 +234,7 @@ Builder.load_string('''
             Image:
                 id: img
                 source: 'sequenced_images/data/images/info.png'\
-                    if my_header.state == 'normal' else 'cityCC0.png'
+                    if my_header.activated else 'cityCC0.png'
                 size: my_header.size
                 fit_mode: "fill"
 ''')

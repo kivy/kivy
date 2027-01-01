@@ -7,9 +7,6 @@ RecycleView Layouts
 The Layouts handle the presentation of views for the
 :class:`~kivy.uix.recycleview.RecycleView`.
 
-.. warning::
-    This module is highly experimental, its API may change in the future and
-    the documentation is not complete at this time.
 '''
 from kivy.factory import Factory
 from kivy.properties import StringProperty, ObjectProperty
@@ -86,7 +83,11 @@ class LayoutSelectionBehavior(CompoundSelectionBehavior):
 
     def get_index_of_node(self, node, selectable_nodes):
         # the indices of the data is used as the nodes, so node
-        return self._nodes_map[node]
+        try:
+            return self._nodes_map[node]
+        except KeyError:
+            # callers expect the same error as list.index
+            raise ValueError(f'{node} is not selectable') from None
 
     def goto_node(self, key, last_node, last_node_idx):
         node, idx = super(LayoutSelectionBehavior, self).goto_node(
@@ -241,9 +242,11 @@ refresh_view_layout`.
                 adapter.invalidate()
 
     def goto_view(self, index):
-        '''Moves the views so that the view corresponding to `index` is
-        visible.
-        '''
+        """Moves the views so that the view corresponding to `index` is
+        visible.  A negative index is allowed.
+        """
+        # implement this method in the subclass, RecycleBoxLayout
+        # or RecycleGridLayout
         pass
 
     def on_viewclass(self, instance, value):

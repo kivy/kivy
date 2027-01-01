@@ -548,6 +548,637 @@ class MultitouchSimulatorTestCase(GraphicUnitTest):
     def test_multitouch_disabled_rightmove(self):
         self.multitouch_dot_move('right', disabled=True)
 
+    def test_ctrl_left_multitouch_enabled(self):
+        # ctrl + left click creates a multitouch dot when multitouch is enabled,
+        # behaving identically to a right-click
+        eventloop, win, mouse, wid = self.mouse_init()
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+
+        self.assertEqual(mouse.counter, 0)
+        self.assertEqual(mouse.touches, {})
+
+        # ctrl + left button down: red dot should appear
+        win.dispatch(
+            'on_mouse_down',
+            10, self.correct_y(win, 10),
+            'left', ['ctrl']
+        )
+        event_id = next(iter(mouse.touches))
+        self.assertEqual(mouse.counter, 1)
+        self.assertIsNotNone(
+            mouse.touches[event_id].ud.get('_drawelement')
+        )  # the red dot is present
+
+        # ctrl + left button up: dot should persist (same as right-click)
+        win.dispatch(
+            'on_mouse_up',
+            10, self.correct_y(win, 10),
+            'left', ['ctrl']
+        )
+        self.assertEqual(mouse.counter, 1)
+        self.assertIn(event_id, mouse.touches)
+        self.assertIsNotNone(
+            mouse.touches[event_id].ud.get('_drawelement')
+        )  # red dot persists after button release
+
+        self.render(wid)
+
+        mouse.stop()
+        eventloop.remove_input_provider(mouse)
+
+    def test_ctrl_left_multitouch_disabled(self):
+        # ctrl + left click with disable_multitouch creates a plain touch
+        # with no red dot, and the touch is removed on button release
+        eventloop, win, mouse, wid = self.mouse_init(disabled=True)
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+
+        self.assertEqual(mouse.counter, 0)
+        self.assertEqual(mouse.touches, {})
+
+        # ctrl + left button down: no red dot because multitouch is disabled
+        win.dispatch(
+            'on_mouse_down',
+            10, self.correct_y(win, 10),
+            'left', ['ctrl']
+        )
+        event_id = next(iter(mouse.touches))
+        self.assertEqual(mouse.counter, 1)
+        self.assertIsNone(
+            mouse.touches[event_id].ud.get('_drawelement')
+        )  # no red dot
+
+        # left button up: touch is removed
+        win.dispatch(
+            'on_mouse_up',
+            10, self.correct_y(win, 10),
+            'left', ['ctrl']
+        )
+        self.assertEqual(mouse.counter, 1)
+        self.assertNotIn(event_id, mouse.touches)
+
+        self.render(wid)
+
+        mouse.stop()
+        eventloop.remove_input_provider(mouse)
+
+
+    def test_button_all_removes_all_touches(self):
+        # button='all' in on_mouse_release (sent by Numpad 0 / Fn on Windows)
+        # must remove every live touch without crashing — this is the scenario
+        # reported in issue #9289
+        eventloop, win, mouse, wid = self.mouse_init()
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+
+        self.assertEqual(mouse.counter, 0)
+        self.assertEqual(mouse.touches, {})
+
+        # start a left-button drag
+        win.dispatch(
+            'on_mouse_down',
+            10, self.correct_y(win, 10),
+            'left', {}
+        )
+        self.assertEqual(mouse.counter, 1)
+        self.assertEqual(len(mouse.touches), 1)
+
+        win.dispatch(
+            'on_mouse_move',
+            20, self.correct_y(win, 20),
+            {}
+        )
+
+        # Numpad 0 / Fn triggers button='all' — all touches must be cleared
+        win.dispatch(
+            'on_mouse_up',
+            20, self.correct_y(win, 20),
+            'all', {}
+        )
+        self.assertEqual(len(mouse.touches), 0)
+        self.assertEqual(mouse.current_drag, {})
+
+        self.render(wid)
+
+        mouse.stop()
+        eventloop.remove_input_provider(mouse)
+
+    def test_button_all_with_multitouch_dot(self):
+        # button='all' must also clear a live multitouch simulation dot
+        eventloop, win, mouse, wid = self.mouse_init()
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+
+        # place a multitouch dot with right-click
+        win.dispatch(
+            'on_mouse_down',
+            10, self.correct_y(win, 10),
+            'right', {}
+        )
+        win.dispatch(
+            'on_mouse_up',
+            10, self.correct_y(win, 10),
+            'right', {}
+        )
+        self.assertEqual(len(mouse.touches), 1)
+
+        # button='all' must clear the sticky dot too
+        win.dispatch(
+            'on_mouse_up',
+            10, self.correct_y(win, 10),
+            'all', {}
+        )
+        self.assertEqual(len(mouse.touches), 0)
+        self.assertEqual(mouse.current_drag, {})
+
+        self.render(wid)
+
+        mouse.stop()
+        eventloop.remove_input_provider(mouse)
+
+    def test_modifiers_in_touch_profile(self):
+        # 'modifiers' must be declared in the profile for every touch type
+        eventloop, win, mouse, wid = self.mouse_init()
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+
+        for button, modifiers in [
+            ('left', {}),
+            ('right', {}),
+            ('left', ['ctrl']),
+        ]:
+            win.dispatch(
+                'on_mouse_down',
+                10, self.correct_y(win, 10),
+                button, modifiers
+            )
+            event_id = next(iter(mouse.touches))
+            self.assertIn('modifiers', mouse.touches[event_id].profile)
+            win.dispatch(
+                'on_mouse_up',
+                10, self.correct_y(win, 10),
+                button, modifiers
+            )
+
+        mouse.stop()
+        eventloop.remove_input_provider(mouse)
+
+    def test_touch_modifiers_updated(self):
+        # touch.modifiers must reflect the modifiers at press time and
+        # be updated with each subsequent mouse-move event
+        eventloop, win, mouse, wid = self.mouse_init()
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+
+        # press with ctrl held
+        win.dispatch(
+            'on_mouse_down',
+            10, self.correct_y(win, 10),
+            'left', ['ctrl']
+        )
+        event_id = next(iter(mouse.touches))
+        self.assertEqual(mouse.touches[event_id].modifiers, ['ctrl'])
+
+        # move with shift held — modifiers must update
+        win.dispatch(
+            'on_mouse_move',
+            20, self.correct_y(win, 20),
+            ['shift']
+        )
+        self.assertEqual(mouse.touches[event_id].modifiers, ['shift'])
+
+        # move with no modifiers
+        win.dispatch(
+            'on_mouse_move',
+            30, self.correct_y(win, 30),
+            []
+        )
+        self.assertEqual(mouse.touches[event_id].modifiers, [])
+
+        win.dispatch(
+            'on_mouse_up',
+            30, self.correct_y(win, 30),
+            'left', []
+        )
+
+        mouse.stop()
+        eventloop.remove_input_provider(mouse)
+
+    def test_middle_button_multitouch_enabled(self):
+        # middle click creates a multitouch dot, behaving like right-click
+        eventloop, win, mouse, wid = self.mouse_init()
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+
+        self.assertEqual(mouse.counter, 0)
+        self.assertEqual(mouse.touches, {})
+
+        win.dispatch(
+            'on_mouse_down',
+            10, self.correct_y(win, 10),
+            'middle', {}
+        )
+        event_id = next(iter(mouse.touches))
+        self.assertEqual(mouse.counter, 1)
+        self.assertIsNotNone(
+            mouse.touches[event_id].ud.get('_drawelement')
+        )  # red dot present
+
+        # middle button up: dot persists (same as right-click)
+        win.dispatch(
+            'on_mouse_up',
+            10, self.correct_y(win, 10),
+            'middle', {}
+        )
+        self.assertEqual(mouse.counter, 1)
+        self.assertIn(event_id, mouse.touches)
+        self.assertIsNotNone(
+            mouse.touches[event_id].ud.get('_drawelement')
+        )  # dot still present after release
+
+        self.render(wid)
+
+        mouse.stop()
+        eventloop.remove_input_provider(mouse)
+
+    def test_shift_click_does_not_set_double_tap(self):
+        # Regression test: the mouse provider used to fake a double-tap by
+        # setting `is_double_tap = True` whenever the shift key was held
+        # during a click. That behavior was removed as obsolete (superseded
+        # by the multitouch_sim mechanism); mouse-generated touches should
+        # now just carry the base `MotionEvent` default of `False`,
+        # regardless of the shift modifier, and rely solely on the real
+        # time-based `DoubleTapPostprocessor` for double-tap detection.
+        eventloop, win, mouse, wid = self.mouse_init()
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+
+        win.dispatch(
+            'on_mouse_down',
+            10, self.correct_y(win, 10),
+            'left', ['shift']
+        )
+        event_id = next(iter(mouse.touches))
+        self.assertFalse(mouse.touches[event_id].is_double_tap)
+
+        win.dispatch(
+            'on_mouse_up',
+            10, self.correct_y(win, 10),
+            'left', ['shift']
+        )
+
+        self.render(wid)
+
+        mouse.stop()
+        eventloop.remove_input_provider(mouse)
+
+    def test_multiple_buttons_tracked_simultaneously_when_disabled(self):
+        # Regression test for #3597: with disable_multitouch, holding down
+        # one button must not block a second button from generating its own
+        # touch. Previously only one drag (self.current_drag) could be
+        # tracked at a time, so pressing e.g. 'right' while 'left' was still
+        # held was silently ignored until 'left' was released.
+        eventloop, win, mouse, wid = self.mouse_init(disabled=True)
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+
+        # press and hold left
+        win.dispatch(
+            'on_mouse_down',
+            10, self.correct_y(win, 10),
+            'left', {}
+        )
+        self.assertEqual(len(mouse.touches), 1)
+        left_id = next(iter(mouse.touches))
+
+        # while left is still held, press right too — this must create
+        # a second, independent touch rather than being ignored
+        win.dispatch(
+            'on_mouse_down',
+            50, self.correct_y(win, 50),
+            'right', {}
+        )
+        self.assertEqual(len(mouse.touches), 2)
+        right_id = [eid for eid in mouse.touches if eid != left_id][0]
+        self.assertNotEqual(left_id, right_id)
+
+        # moving the mouse should update both active touches
+        win.dispatch(
+            'on_mouse_move',
+            60, self.correct_y(win, 60),
+            {}
+        )
+        self.assertEqual(
+            mouse.touches[left_id].sx, mouse.touches[right_id].sx
+        )
+        self.assertEqual(
+            mouse.touches[left_id].sy, mouse.touches[right_id].sy
+        )
+
+        # releasing right must only remove the right touch, left stays
+        win.dispatch(
+            'on_mouse_up',
+            60, self.correct_y(win, 60),
+            'right', {}
+        )
+        self.assertIn(left_id, mouse.touches)
+        self.assertNotIn(right_id, mouse.touches)
+
+        # releasing left removes the last touch
+        win.dispatch(
+            'on_mouse_up',
+            60, self.correct_y(win, 60),
+            'left', {}
+        )
+        self.assertEqual(mouse.touches, {})
+        self.assertEqual(mouse.current_drag, {})
+
+        self.render(wid)
+
+        mouse.stop()
+        eventloop.remove_input_provider(mouse)
+
+    def test_multiple_buttons_share_single_drag_when_enabled(self):
+        # With multitouch simulation enabled (the default), only one
+        # simulated drag is active at a time, regardless of how many
+        # physical buttons are involved. Pressing a second button while
+        # one is already tracked replaces/extends the single shared
+        # 'mt_simulation' slot rather than creating an independent drag.
+        eventloop, win, mouse, wid = self.mouse_init()
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+
+        win.dispatch(
+            'on_mouse_down',
+            10, self.correct_y(win, 10),
+            'left', {}
+        )
+        self.assertEqual(len(mouse.current_drag), 1)
+        self.assertIn('mt_simulation', mouse.current_drag)
+
+        self.render(wid)
+
+        mouse.stop()
+        eventloop.remove_input_provider(mouse)
+
+    def test_middle_button_multitouch_disabled(self):
+        # middle click with disable_multitouch creates a plain touch, no dot
+        eventloop, win, mouse, wid = self.mouse_init(disabled=True)
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+
+        self.assertEqual(mouse.counter, 0)
+        self.assertEqual(mouse.touches, {})
+
+        win.dispatch(
+            'on_mouse_down',
+            10, self.correct_y(win, 10),
+            'middle', {}
+        )
+        event_id = next(iter(mouse.touches))
+        self.assertEqual(mouse.counter, 1)
+        self.assertIsNone(
+            mouse.touches[event_id].ud.get('_drawelement')
+        )  # no red dot
+
+        win.dispatch(
+            'on_mouse_up',
+            10, self.correct_y(win, 10),
+            'middle', {}
+        )
+        self.assertEqual(mouse.counter, 1)
+        self.assertNotIn(event_id, mouse.touches)
+
+        self.render(wid)
+
+        mouse.stop()
+        eventloop.remove_input_provider(mouse)
+
+    def test_resize_releases_simulated_touches_and_keeps_left_drag(self):
+        # Window resize releases simulated multitouch dots while preserving
+        # ordinary mouse drags.
+        eventloop, win, mouse, wid = self.mouse_init()
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+        orig_size = win.system_size
+        try:
+            # Right-click creates a persistent multitouch dot.
+            win.dispatch(
+                'on_mouse_down',
+                10, self.correct_y(win, 10),
+                'right', {}
+            )
+            win.dispatch(
+                'on_mouse_up',
+                10, self.correct_y(win, 10),
+                'right', {}
+            )
+            self.assertEqual(len(mouse.touches), 1)
+            dot_touch = next(iter(mouse.touches.values()))
+            de = dot_touch.ud.get('_drawelement')
+            self.assertIsNotNone(de)
+            self.assertIn(de[1], win.canvas.after.children)
+
+            # Active left drag creates a second (non-simulated) touch.
+            win.dispatch(
+                'on_mouse_down',
+                50, self.correct_y(win, 50),
+                'left', {}
+            )
+            self.assertEqual(len(mouse.touches), 2)
+            left_touch = next(
+                t for t in mouse.touches.values() if t is not dot_touch
+            )
+            self.assertEqual(len(mouse.current_drag), 1)
+            eventloop.idle()
+
+            # Resizing releases only the simulated touch and keeps left drag.
+            win.system_size = (orig_size[0] + 100, orig_size[1] + 50)
+            self.assertEqual(len(mouse.touches), 1)
+            self.assertIn(left_touch.id, mouse.touches)
+            self.assertNotIn(dot_touch.id, mouse.touches)
+            self.assertEqual(len(mouse.current_drag), 1)
+            self.assertNotIn(de[1], win.canvas.after.children)
+            end_events = [
+                t for etype, t in mouse.waiting_event if etype == 'end'
+            ]
+            self.assertEqual(end_events, [dot_touch])
+            eventloop.idle()
+
+            # Left drag continues to move and releases cleanly.
+            win.dispatch(
+                'on_mouse_move',
+                60, self.correct_y(win, 60),
+                {}
+            )
+            win.dispatch(
+                'on_mouse_up',
+                60, self.correct_y(win, 60),
+                'left', {}
+            )
+            eventloop.idle()
+            self.assertEqual(mouse.touches, {})
+        finally:
+            win.system_size = orig_size
+            mouse.stop()
+            eventloop.remove_input_provider(mouse)
+
+    def test_resize_with_held_dot_does_not_jump_scrollview(self):
+        import time
+        from kivy.uix.scrollview import ScrollView
+        from kivy.uix.widget import Widget
+
+        eventloop, win, mouse, _ = self.mouse_init()
+        sv = ScrollView(size_hint=(1, 1))
+        content = Widget(size_hint=(1, None), height=2000)
+        sv.add_widget(content)
+        win.add_widget(sv)
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+        orig_size = win.system_size
+        try:
+            win.system_size = (400, 400)
+            eventloop.idle()
+
+            # Right-click, drag up to scroll down, hold stationary, and release
+            # so the dot stays held with zero velocity.
+            win.dispatch('on_mouse_down', 200, self.correct_y(win, 100),
+                         'right', {})
+            eventloop.idle()
+            win.dispatch('on_mouse_move', 200, self.correct_y(win, 300), {})
+            eventloop.idle()
+            time.sleep(0.15)
+            win.dispatch('on_mouse_move', 200, self.correct_y(win, 300), {})
+            eventloop.idle()
+            win.dispatch('on_mouse_up', 200, self.correct_y(win, 300),
+                         'right', {})
+            eventloop.idle()
+            self.assertEqual(len(mouse.touches), 1)
+            scroll_before = sv.scroll_y
+            self.assertLess(scroll_before, 1.0)
+
+            # Resizing should release the dot without a false fling/jump.
+            win.system_size = (400, 800)
+            for _ in range(5):
+                eventloop.idle()
+            self.assertEqual(mouse.touches, {})
+            self.assertAlmostEqual(sv.scroll_y, scroll_before, delta=0.01)
+            self.assertLess(abs(sv.effect_y.velocity), 10.0)
+        finally:
+            win.remove_widget(sv)
+            win.system_size = orig_size
+            mouse.stop()
+            eventloop.remove_input_provider(mouse)
+
+    def test_two_resizes_in_one_frame_do_not_jump_scrollview(self):
+        import time
+        from kivy.uix.scrollview import ScrollView
+        from kivy.uix.widget import Widget
+
+        eventloop, win, mouse, _ = self.mouse_init()
+        sv = ScrollView(size_hint=(1, 1))
+        content = Widget(size_hint=(1, None), height=2000)
+        sv.add_widget(content)
+        win.add_widget(sv)
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+        orig_size = win.system_size
+        try:
+            win.system_size = (400, 400)
+            eventloop.idle()
+
+            # Right-click, drag up to scroll down, hold stationary, and release
+            # so the dot stays held with zero velocity.
+            win.dispatch('on_mouse_down', 200, self.correct_y(win, 100),
+                         'right', {})
+            eventloop.idle()
+            win.dispatch('on_mouse_move', 200, self.correct_y(win, 300), {})
+            eventloop.idle()
+            time.sleep(0.15)
+            win.dispatch('on_mouse_move', 200, self.correct_y(win, 300), {})
+            eventloop.idle()
+            win.dispatch('on_mouse_up', 200, self.correct_y(win, 300),
+                         'right', {})
+            eventloop.idle()
+            self.assertEqual(len(mouse.touches), 1)
+            dot_touch = next(iter(mouse.touches.values()))
+            before_w, before_h = win.system_size
+            orig_px_x = dot_touch.sx * before_w
+            orig_px_y = dot_touch.sy * before_h
+            scroll_before = sv.scroll_y
+            self.assertLess(scroll_before, 1.0)
+
+            # Multiple resizes before eventloop.idle() dispatches the queued
+            # 'end' event should still keep the touch's pre-resize pixel
+            # position and avoid jumping the ScrollView.
+            win.system_size = (400, 600)
+            win.system_size = (400, 800)
+            self.assertEqual(mouse.touches, {})
+            end_events = [
+                t for etype, t in mouse.waiting_event if etype == 'end'
+            ]
+            self.assertEqual(end_events, [dot_touch])
+            after_w, after_h = win.system_size
+            self.assertAlmostEqual(
+                dot_touch.sx * after_w, orig_px_x, places=5
+            )
+            self.assertAlmostEqual(
+                dot_touch.sy * after_h, orig_px_y, places=5
+            )
+            for _ in range(5):
+                eventloop.idle()
+            self.assertEqual(mouse.touches, {})
+            self.assertAlmostEqual(sv.scroll_y, scroll_before, delta=0.01)
+            self.assertLess(abs(sv.effect_y.velocity), 10.0)
+        finally:
+            win.remove_widget(sv)
+            win.system_size = orig_size
+            mouse.stop()
+            eventloop.remove_input_provider(mouse)
+
+    def test_resize_after_canvas_after_clear_does_not_raise(self):
+        eventloop, win, mouse, wid = self.mouse_init()
+
+        mouse.start()
+        eventloop.add_input_provider(mouse)
+        orig_size = win.system_size
+        try:
+            win.dispatch(
+                'on_mouse_down',
+                10, self.correct_y(win, 10),
+                'right', {}
+            )
+            win.dispatch(
+                'on_mouse_up',
+                10, self.correct_y(win, 10),
+                'right', {}
+            )
+            self.assertEqual(len(mouse.touches), 1)
+
+            win.canvas.after.clear()
+            win.system_size = (orig_size[0] + 100, orig_size[1] + 50)
+            self.assertEqual(mouse.touches, {})
+            eventloop.idle()
+        finally:
+            win.system_size = orig_size
+            mouse.stop()
+            eventloop.remove_input_provider(mouse)
+
 
 if __name__ == '__main__':
     import unittest

@@ -20,7 +20,6 @@ __all__ = (
     'stopTouchApp',
 )
 
-import sys
 import os
 from kivy.config import Config
 from kivy.logger import Logger
@@ -132,11 +131,19 @@ class EventLoopBase(EventDispatcher):
 
     def ensure_window(self):
         '''Ensure that we have a window.
+
+        .. versionchanged:: 3.0.0
+            Raises :class:`~kivy.core.CoreCriticalException` if there is no
+            window, instead of calling `sys.exit(1)`.
         '''
         import kivy.core.window  # NOQA
         if not self.window:
+            from kivy.core import CoreCriticalException, _provider_errors
             Logger.critical('App: Unable to get a Window, abort.')
-            sys.exit(1)
+            msg = 'Unable to get a Window'
+            if _provider_errors.get('window'):
+                msg += ' ({})'.format(_provider_errors['window'])
+            raise CoreCriticalException(msg)
 
     def set_window(self, window):
         '''Set the window used for the event loop.
@@ -236,13 +243,20 @@ class EventLoopBase(EventDispatcher):
             self.postproc_modules.remove(mod)
 
     def remove_android_splash(self, *args):
-        '''Remove android presplash in SDL2 bootstrap.'''
+        '''Let the Android bootstrap dismiss its boot splash, now that the
+        first frame has been drawn.
+
+        A bootstrap with no splash to dismiss is not an error and warns nothing;
+        the backend treats the absence as the no-op it is.  The ImportError here
+        covers only the case this method should never have reached — no Android
+        platform backend at all.
+        '''
         try:
-            from android import remove_presplash
+            from kivy.mobile._platform.android import remove_presplash
             remove_presplash()
         except ImportError:
             Logger.warning(
-                'Base: Failed to import "android" module. '
+                'Base: Failed to import the android platform backend. '
                 'Could not remove android presplash.')
             return
 

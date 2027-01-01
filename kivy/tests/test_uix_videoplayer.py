@@ -104,6 +104,21 @@ async def test_custom_annotations_reset_no_fail(
 
     kivy_app.root.annotations = ""
 
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+@async_run(app_cls_func=videoplayer_app)
+async def test_non_ascii_annotations(kivy_app, tmp_path, encoding):
+    path = tmp_path / "video.jsa"
+    path.write_text(
+        '[{"start": 0, "duration": 2, "text": "Zürich 名古屋"}]',
+        encoding=encoding)
+
+    kivy_app.root.annotations = str(path)
+
+    labels = kivy_app.root._annotations_labels
+    assert [label.text for label in labels] == ["Zürich 名古屋"]
+
+
 if __name__ == "__main__":
     pytest.main(
         args=[

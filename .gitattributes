@@ -1,6 +1,10 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 
+# Source patches must keep LF endings to apply to upstream tarballs,
+# even in a Windows checkout with core.autocrlf=true.
+*.patch text eol=lf
+
 # Custom for Visual Studio
 *.cs     diff=csharp
 *.sln    merge=union

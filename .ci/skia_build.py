@@ -1,0 +1,39 @@
+"""
+Builds only the ``kivy.lib.skia._skia`` extension, in place, for
+``.github/workflows/test_skia.yml``. It uses the same flags as ``setup.py``.
+
+Run ``tools/fetch_skia.sh`` first, then from the repository root::
+
+    python .ci/skia_build.py build_ext --inplace
+"""
+
+import os
+import shutil
+import sys
+
+# As in setup.py: import kivy without its compiled modules
+os.environ['KIVY_DOC_INCLUDE'] = '1'
+sys.path.insert(0, os.getcwd())
+
+from Cython.Build import cythonize  # noqa: E402
+from setuptools import Extension, setup  # noqa: E402
+
+from kivy.tools.packaging.skia_cfg import (  # noqa: E402
+    find_skia, get_skia_flags)
+
+SOURCE_DIR = 'kivy/lib/skia'
+
+skia_dir = find_skia(
+    sys.platform, os.environ.get('KIVY_DEPS_ROOT', 'kivy-dependencies'))
+if skia_dir is None:
+    sys.exit('Skia was not found. Run tools/fetch_skia.sh first.')
+
+extension = Extension(
+    'kivy.lib.skia._skia',
+    [SOURCE_DIR + '/_skia.pyx', SOURCE_DIR + '/skia_glue.cpp'],
+    **get_skia_flags(sys.platform, skia_dir, SOURCE_DIR))
+
+setup(name='kivy-skia', packages=[], ext_modules=cythonize([extension]))
+
+if sys.platform == 'win32':
+    shutil.copy(os.path.join(skia_dir, 'lib', 'icudtl.dat'), SOURCE_DIR)

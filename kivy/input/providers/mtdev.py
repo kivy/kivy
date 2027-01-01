@@ -324,7 +324,7 @@ else:
                         continue
 
                     # fill the slot
-                    if not (_slot in l_points):
+                    if _slot not in l_points:
                         l_points[_slot] = dict()
                     point = l_points[_slot]
                     ev_value = data.value
@@ -374,7 +374,7 @@ else:
                 while True:
                     event_type, touch = self.queue.popleft()
                     dispatch_fn(event_type, touch)
-            except:
+            except Exception:
                 pass
 
     MotionEventFactory.register('mtdev', MTDMotionEventProvider)

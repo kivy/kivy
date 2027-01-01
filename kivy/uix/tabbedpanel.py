@@ -162,13 +162,19 @@ class TabbedPanelHeader(ToggleButton):
 
     # only allow selecting the tab if not already selected
     def on_touch_down(self, touch):
-        if self.state == 'down':
+        if self.activated:
             # dispatch to children, not to self
             for child in self.children:
                 child.dispatch('on_touch_down', touch)
             return
         else:
             super(TabbedPanelHeader, self).on_touch_down(touch)
+
+    def on_touch_up(self, touch):
+        if not self.collide_point(*touch.pos):
+            self.activated = True
+            self.parent.tabbed_panel.current_tab.activated = True
+        super(TabbedPanelHeader, self).on_touch_up(touch)
 
     def on_release(self, *largs):
         # Tabbed panel header is a child of tab_strib which has a
@@ -331,12 +337,25 @@ class TabbedPanel(GridLayout):
     def get_current_tab(self):
         return self._current_tab
 
-    current_tab = AliasProperty(get_current_tab, None, bind=('_current_tab', ))
-    '''Links to the currently selected or active tab.
+    def set_current_tab(self, header):
+        if not isinstance(header, TabbedPanelHeader):
+            raise TabbedPanelException(
+                '`current_tab` should be a `TabbedPanelHeader`')
+        # header can be a weak proxy, as in switch_to()
+        if header.__self__ is not self._current_tab:
+            self.switch_to(header)
+
+    current_tab = AliasProperty(get_current_tab, set_current_tab,
+                                bind=('_current_tab', ))
+    '''Links to the currently selected or active tab. Set it to one of the
+    panel's tabs to switch to that tab, as with :meth:`switch_to`.
 
     .. versionadded:: 1.4.0
 
-    :attr:`current_tab` is an :class:`~kivy.AliasProperty`, read-only.
+    .. versionchanged:: 3.0.0
+        It can be set. Before, it was read-only.
+
+    :attr:`current_tab` is an :class:`~kivy.properties.AliasProperty`.
     '''
 
     tab_pos = OptionProperty(
@@ -452,6 +471,8 @@ class TabbedPanel(GridLayout):
         if not issubclass(new_tab.__class__, TabbedPanelHeader):
             raise TabbedPanelException('`default_tab_class` should be\
                 subclassed from `TabbedPanelHeader`')
+        # new_tab can be a weak proxy too, as in switch_to()
+        new_tab = new_tab.__self__
         if self._default_tab == new_tab:
             return
         oltab = self._default_tab
@@ -459,7 +480,7 @@ class TabbedPanel(GridLayout):
         self.remove_widget(oltab)
         self._original_tab = None
         self.switch_to(new_tab)
-        new_tab.state = 'down'
+        new_tab.activated = True
 
     default_tab = AliasProperty(get_def_tab, set_def_tab,
                                 bind=('_default_tab', ))
@@ -477,8 +498,8 @@ class TabbedPanel(GridLayout):
     def get_def_tab_content(self):
         return self.default_tab.content
 
-    def set_def_tab_content(self, *l):
-        self.default_tab.content = l[0]
+    def set_def_tab_content(self, *args):
+        self.default_tab.content = args[0]
 
     default_tab_content = AliasProperty(get_def_tab_content,
                                         set_def_tab_content)
@@ -509,10 +530,13 @@ class TabbedPanel(GridLayout):
 
         self.fbind('size', self._reposition_tabs)
         if not self.do_default_tab:
-            Clock.schedule_once(self._switch_to_first_tab)
+            Clock.schedule_once(self._select_initial_tab)
             return
+        # a kv rule of a subclass can already have selected a tab
+        tab = self._current_tab
+        selected = tab in self.tab_list
         self._setup_default_tab()
-        self.switch_to(self.default_tab)
+        self.switch_to(tab if selected else self.default_tab)
 
     def switch_to(self, header, do_scroll=False):
         '''Switch to a specific panel header.
@@ -528,24 +552,31 @@ class TabbedPanel(GridLayout):
         <https://github.com/kivy/kivy/issues/3493#issuecomment-121567969>`_
         for full example.
         '''
-        header_content = header.content
-        self._current_tab.state = 'normal'
-        header.state = 'down'
+        # header can be a weak proxy (a kv id): use the widget itself, so that
+        # the panel keeps its current tab alive
+        header = header.__self__
+        self._current_tab.activated = False
+        header.activated = True
         self._current_tab = header
-        self.clear_widgets()
-        if header_content is None:
+        if self._current_tab is not header:
+            # an on_current_tab handler switched to another tab
             return
-        # if content has a previous parent remove it from that parent
-        parent = header_content.parent
-        if parent:
-            parent.remove_widget(header_content)
-        self.add_widget(header_content)
+        # the handler can also change the content of the tab
+        header_content = header.content
+        self.clear_widgets()
+        if header_content is not None:
+            # if content has a previous parent remove it from that parent
+            parent = header_content.parent
+            if parent:
+                parent.remove_widget(header_content)
+            self.add_widget(header_content)
 
-        if do_scroll:
-            tabs = self._tab_strip
+        tabs = self._tab_strip
+        # the tab strip has no parent before the first layout
+        if do_scroll and tabs.parent:
             tabs.parent.scroll_to(header)
 
-    def clear_tabs(self, *l):
+    def clear_tabs(self, *args):
         self_tabs = self._tab_strip
         self_tabs.clear_widgets()
         if self.do_default_tab:
@@ -581,11 +612,12 @@ class TabbedPanel(GridLayout):
         if widget in (content, self._tab_layout):
             super(TabbedPanel, self).remove_widget(widget, *args, **kwargs)
         elif isinstance(widget, TabbedPanelHeader):
+            widget = widget.__self__
             if not (self.do_default_tab and widget is self._default_tab):
                 self_tabs = self._tab_strip
                 self_tabs.width -= widget.width
                 self_tabs.remove_widget(widget)
-                if widget.state == 'down' and self.do_default_tab:
+                if widget.activated and self.do_default_tab:
                     self._default_tab.on_release()
                 self._reposition_tabs()
             else:
@@ -619,24 +651,24 @@ class TabbedPanel(GridLayout):
                 self._switch_to_first_tab()
                 self._default_tab = self._current_tab
         else:
-            self._current_tab.state = 'normal'
+            self._current_tab.activated = False
             self._setup_default_tab()
 
     def on_default_tab_text(self, *args):
         self._default_tab.text = self.default_tab_text
 
-    def on_tab_width(self, *l):
+    def on_tab_width(self, *args):
         ev = self._update_tab_ev
         if ev is None:
             ev = self._update_tab_ev = Clock.create_trigger(
                 self._update_tab_width, 0)
         ev()
 
-    def on_tab_height(self, *l):
+    def on_tab_height(self, *args):
         self._tab_layout.height = self._tab_strip.height = self.tab_height
         self._reposition_tabs()
 
-    def on_tab_pos(self, *l):
+    def on_tab_pos(self, *args):
         # ensure canvas
         self._reposition_tabs()
 
@@ -664,7 +696,7 @@ class TabbedPanel(GridLayout):
 
         default_tab.height = self.tab_height
         default_tab.group = '__tab%r__' % _tabs.uid
-        default_tab.state = 'down'
+        default_tab.activated = True
         default_tab.width = self.tab_width if self.tab_width else 100
         default_tab.content = content
 
@@ -679,7 +711,21 @@ class TabbedPanel(GridLayout):
             Clock.schedule_once(self._load_default_tab_content)
         self._current_tab = default_tab
 
-    def _switch_to_first_tab(self, *l):
+    def _select_initial_tab(self, dt):
+        # keep a tab that was selected before the first frame
+        tab = self._current_tab
+        if tab not in self.tab_list:
+            self._switch_to_first_tab()
+        elif self._needs_loading(tab):
+            self.switch_to(tab)
+
+    def _needs_loading(self, tab):
+        # the content can be set after the tab was selected, as in a kv rule
+        content = tab.content
+        return not tab.activated or (
+            content is not None and content.parent is not self.content)
+
+    def _switch_to_first_tab(self, *args):
         ltl = len(self.tab_list) - 1
         if ltl > -1:
             self._current_tab = dt = self._original_tab \
@@ -687,17 +733,21 @@ class TabbedPanel(GridLayout):
             self.switch_to(dt)
 
     def _load_default_tab_content(self, dt):
-        if self.default_tab:
-            self.switch_to(self.default_tab)
+        # keep a tab that was selected in the meantime
+        tab = self._current_tab
+        if tab not in self.tab_list:
+            tab = self.default_tab
+        if tab and (tab is self.default_tab or self._needs_loading(tab)):
+            self.switch_to(tab)
 
-    def _reposition_tabs(self, *l):
+    def _reposition_tabs(self, *args):
         ev = self._update_tabs_ev
         if ev is None:
             ev = self._update_tabs_ev = Clock.create_trigger(
                 self._update_tabs, 0)
         ev()
 
-    def _update_tabs(self, *l):
+    def _update_tabs(self, *args):
         self_content = self.content
         if not self_content:
             return
@@ -828,7 +878,7 @@ class TabbedPanel(GridLayout):
         for widg in widget_list:
             add(widg)
 
-    def _update_tab_width(self, *l):
+    def _update_tab_width(self, *args):
         if self.tab_width:
             for tab in self.tab_list:
                 tab.size_hint_x = 1
@@ -863,7 +913,7 @@ class TabbedPanel(GridLayout):
         else:
             sctr.top = self.top - (self.height - scrl_v_width) / 2
 
-    def _update_scrollview(self, scrl_v, *l):
+    def _update_scrollview(self, scrl_v, *args):
         self_tab_pos = self.tab_pos
         self_tabs = self._tab_strip
         if self_tab_pos[0] == 'b' or self_tab_pos[0] == 't':

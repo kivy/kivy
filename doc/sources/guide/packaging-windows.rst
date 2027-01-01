@@ -61,32 +61,30 @@ to the examples as ``examples-path``. The touchtracer example is in
    For more options, please consult the
    `PyInstaller Manual <https://pyinstaller.readthedocs.io/en/stable/>`_.
 
-#. The spec file will be ``touchtracer.spec`` located in ``TouchApp``. Now we
-   need to edit the spec file to add the dependencies hooks to correctly build
-   the exe. Open the spec file with your favorite editor and add these lines
-   at the beginning of the spec (assuming sdl2 is used, the default now)::
-
-    from kivy_deps import sdl2, glew
-
-   Then, find ``COLLECT()`` and add the data for touchtracer
-   (`touchtracer.kv`, `particle.png`, ...): Change the line to add a ``Tree()``
-   object, e.g. ``Tree('examples-path\\demo\\touchtracer\\')``. This Tree will
-   search and add every file found in the touchtracer directory to your final
-   package.
-
-   To add the dependencies, before the first keyword argument in COLLECT add a
-   Tree object for every path of the dependencies. E.g.
-   ``*[Tree(p) for p in (sdl2.dep_bins + glew.dep_bins)]`` so it'll look
-   something like::
+#. The spec file will be ``touchtracer.spec`` located in ``TouchApp``. Open
+   it with your favorite editor, find ``COLLECT()`` and add the data for
+   touchtracer (`touchtracer.kv`, `particle.png`, ...): Change the line to add
+   a ``Tree()`` object, e.g. ``Tree('examples-path\\demo\\touchtracer\\')``.
+   This Tree will search and add every file found in the touchtracer directory
+   to your final package, so it'll look something like::
 
     coll = COLLECT(exe, Tree('examples-path\\demo\\touchtracer\\'),
                    a.binaries,
                    a.zipfiles,
                    a.datas,
-                   *[Tree(p) for p in (sdl2.dep_bins + glew.dep_bins)],
                    strip=False,
                    upx=True,
                    name='touchtracer')
+
+   Kivy's native dependencies need no lines in the spec: Kivy's wheel carries
+   them (SDL3 and its satellite libraries in ``kivy.libs``, ANGLE in
+   ``kivy\\binary_deps\\angle``), and PyInstaller collects them through Kivy's
+   hook.
+
+   .. versionchanged:: 3.0.0
+       ``kivy_deps.sdl3`` and ``kivy_deps.angle`` are gone, and with them
+       ``from kivy_deps import sdl3`` and ``*[Tree(p) for p in
+       sdl3.dep_bins]`` in the spec. Remove them from existing spec files.
 
 #. Now we build the spec file in ``TouchApp`` with::
 
@@ -101,14 +99,13 @@ Next, we will modify the example above to package the **touchtracer** example pr
 
      python -m PyInstaller --onefile --name touchtracer examples-path\demo\touchtracer\main.py
 
-#. As before, this will generate touchtracer.spec, which we will edit to add the dependencies. In this instance, edit the arguments to the EXE command so that it will look something like this::
+#. As before, this will generate touchtracer.spec, which we will edit to add the touchtracer data. In this instance, edit the arguments to the EXE command so that it will look something like this::
 
      exe = EXE(pyz, Tree('examples-path\\demo\\touchtracer\\'),
           a.scripts,
           a.binaries,
           a.zipfiles,
           a.datas,
-          *[Tree(p) for p in (sdl2.dep_bins + glew.dep_bins)],
           upx=True,
           name='touchtracer')
 
@@ -142,38 +139,36 @@ We will again modify the previous example to include bundled data files. PyInsta
 Packaging a video app with gstreamer
 ------------------------------------
 
-Following we'll slightly modify the example above to package a app that uses
-gstreamer for video. We'll use the ``videoplayer`` example found at
-``examples-path\widgets\videoplayer.py``. Create a folder somewhere called
-``VideoPlayer`` and on the command line change your current directory to that
-folder and do::
+.. note::
 
-    python -m PyInstaller --name gstvideo examples-path\widgets\videoplayer.py
+    Since Kivy 3.0.0, video on Windows plays through Windows' own Media
+    Foundation by default, which needs no extra binaries in the package.
+    This section only applies if your app selects the GStreamer provider
+    (``KIVY_VIDEO=gstplayer``), for example to play a format Windows has
+    no decoder for.
 
-to create the ``gstvideo.spec`` file. Edit as above and this time include the
-gstreamer dependency as well::
+.. versionchanged:: 3.0.0
+    ``kivy_deps.gstreamer`` and its ``gstreamer.dep_bins`` are gone. The
+    ``gstplayer`` provider now loads GStreamer when the app runs, from the
+    official ``gstreamer-*`` wheels (``kivy[gstreamer]``) or installer.
 
-    from kivy_deps import sdl2, glew, gstreamer
+To bundle GStreamer's official wheels, pass them to ``Analysis`` with
+:func:`~kivy.tools.packaging.pyinstaller_hooks.get_gstreamer_datas`::
 
-and add the ``Tree()`` to include the video files, e.g.
-``Tree('examples-path\\widgets')`` as well as the gstreamer dependencies so it
-should look something like::
+    from kivy.tools.packaging.pyinstaller_hooks import get_gstreamer_datas
 
-    coll = COLLECT(exe, Tree('examples-path\\widgets'),
-                   a.binaries,
-                   a.zipfiles,
-                   a.datas,
-                   *[Tree(p) for p in (sdl2.dep_bins + glew.dep_bins + gstreamer.dep_bins)],
-                   strip=False,
-                   upx=True,
-                   name='gstvideo')
+    a = Analysis(['main.py'],
+                 ...
+                 datas=get_gstreamer_datas(),
+                 ...)
 
-Then build the spec file in ``VideoPlayer`` with::
-
-    python -m PyInstaller gstvideo.spec
-
-and you should find gstvideo.exe in ``VideoPlayer\dist\gstvideo``,
-which when run will play a video.
+Each installed ``gstreamer-*`` wheel is bundled whole, under its own package
+name. That covers GStreamer's libraries and plugins, the plugin scanner, and
+GLib's TLS module for HTTPS. The provider finds them at run time just as it
+does in a virtual environment. The wheels add about 260 MB, more with
+``kivy[gstreamer-restricted]``. The first video an app plays on a machine
+waits for GStreamer to scan its plugins in the background, which can take
+10 seconds or more; later launches don't scan again.
 
 .. _overwrite-win-hook:
 
@@ -184,9 +179,7 @@ Including/excluding video and audio and reducing app size
 ---------------------------------------------------------
 
 PyInstaller includes a hook for kivy that by default adds **all** the core
-modules used by kivy, e.g. audio, video, spelling etc (you still need to
-package the gstreamer dlls manually with ``Tree()`` - see the example above)
-and their dependencies. If the hook is not installed or to reduce app size some
+modules used by kivy, e.g. audio, video, spelling etc and their dependencies. If the hook is not installed or to reduce app size some
 of these modules may be excluded, e.g. if no audio/video is used, with
 an alternative hook.
 
@@ -214,7 +207,7 @@ One can also generate a alternate hook which literally lists every kivy
 provider module and those not required can be commented out. See
 :mod:`~kivy.tools.packaging.pyinstaller_hooks`.
 
-To use the the alternate hooks with the examples above modify as following to
+To use the alternate hooks with the examples above modify as following to
 add the hooks with ``hookspath()`` and ``runtime_hooks`` (if required)
 and ``**get_deps_minimal()`` or ``**get_deps_all()`` to specify the providers.
 
@@ -253,10 +246,8 @@ video in this example) with
 Alternate installations
 -----------------------
 
-The previous examples used e.g.
-``*[Tree(p) for p in (sdl2.dep_bins + glew.dep_bins + gstreamer.dep_bins)],``
-to make PyInstaller add all the dlls used by these dependencies. If kivy
-was not installed using the wheels method these commands will not work and e.g.
-``kivy_deps.sdl2`` will fail to import. Instead, one must find the location
-of these dlls and manually pass them to the ``Tree`` class in a similar fashion
-as the example.
+A Kivy built from source (see :ref:`kivy-source-install`) uses the SDL3 DLLs
+from the ``KIVY_DEPS_ROOT`` it was built with: ``kivy`` adds
+``KIVY_DEPS_ROOT\dist\bin`` to the DLL search path when it is imported, and
+PyInstaller follows that path the same way it follows ``kivy.libs`` in a
+wheel. ANGLE is in ``kivy\binary_deps\angle`` either way.

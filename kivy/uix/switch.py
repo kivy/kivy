@@ -13,7 +13,7 @@ Switch
 The :class:`Switch` widget is active or inactive, like a mechanical light
 switch. The user can swipe to the left/right to activate/deactivate it::
 
-    switch = Switch(active=True)
+    switch = Switch(activated=True)
 
 To attach a callback that listens to the activation state::
 
@@ -21,7 +21,7 @@ To attach a callback that listens to the activation state::
         print('the switch', instance, 'is', value)
 
     switch = Switch()
-    switch.bind(active=callback)
+    switch.bind(activated=callback)
 
 By default, the representation of the widget is static. The minimum size
 required is 83x32 pixels (defined by the background image). The image is
@@ -43,7 +43,7 @@ Kv Example::
         Switch:
             id: switch
         Label:
-            text: 'woooooooooooh' if switch.active else ''
+            text: 'woooooooooooh' if switch.activated else ''
 '''
 
 
@@ -55,11 +55,17 @@ from kivy.properties import BooleanProperty, ObjectProperty, NumericProperty
 class Switch(Widget):
     '''Switch class. See module documentation for more information.
     '''
-    active = BooleanProperty(False)
-    '''Indicate whether the switch is active or inactive.
+    activated = BooleanProperty(False)
+    '''Indicate whether the switch is activated (on) or deactivated (off).
 
-    :attr:`active` is a :class:`~kivy.properties.BooleanProperty` and defaults
-    to False.
+    :attr:`activated` is a :class:`~kivy.properties.BooleanProperty` and
+    defaults to False.
+
+    .. versionchanged:: 3.0.0
+        Renamed from ``active`` (and ``on_active`` to ``on_activated``) to
+        match :class:`~kivy.uix.checkbox.CheckBox` and
+        :class:`~kivy.uix.behaviors.togglebutton.ToggleButtonBehavior`.
+        There is no deprecated alias.
     '''
 
     touch_control = ObjectProperty(None, allownone=True)
@@ -86,6 +92,16 @@ class Switch(Widget):
     and defaults to 0.
     '''
 
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.fbind('activated', self._cancel_settle)
+
+    def _cancel_settle(self, *args):
+        # The kv rule moves the knob when activated changes. Stop the settle
+        # animation of an earlier release, so it cannot move the knob back
+        # to the old state.
+        Animation.cancel_all(self, 'active_norm_pos')
+
     def on_touch_down(self, touch):
         if self.disabled or self.touch_control is not None:
             return
@@ -108,10 +124,19 @@ class Switch(Widget):
         touch.ungrab(self)
         # depending of the distance, activate by norm pos or invert
         if abs(touch.ox - touch.x) < 5:
-            self.active = not self.active
+            activated = not self.activated
         else:
-            self.active = self.active_norm_pos > 0.5
-        Animation(active_norm_pos=int(self.active), t='out_quad',
+            activated = self.active_norm_pos > 0.5
+        # The kv rule computes active_norm_pos from activated and
+        # touch_distance. Reset the distance so later changes of activated
+        # move the knob fully, but keep the knob where it was released so
+        # the animation below settles it from there.
+        norm_pos = self.active_norm_pos
+        self.touch_distance = 0
+        self.activated = activated
+        self.active_norm_pos = norm_pos
+        Animation.cancel_all(self, 'active_norm_pos')
+        Animation(active_norm_pos=int(self.activated), t='out_quad',
                   d=.2).start(self)
         self.touch_control = None
         return True

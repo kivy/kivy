@@ -11,12 +11,12 @@ BoxLayout:
             text: 'keep_within_parent?'
         CheckBox:
             id: in_parent_box
-            active: False
+            activated: False
         Label:
             text: 'rescale_with_parent?'
         CheckBox:
             id: rescale_box
-            active: False
+            activated: False
     BoxLayout:
         orientation: 'horizontal'
         Button:
@@ -29,8 +29,8 @@ BoxLayout:
             BoxLayout:
                 Splitter:
                     sizable_from: 'right'
-                    keep_within_parent: in_parent_box.active
-                    rescale_with_parent: rescale_box.active
+                    keep_within_parent: in_parent_box.activated
+                    rescale_with_parent: rescale_box.activated
                     Button:
                         text: 'Btn5'
                 Button:
@@ -45,14 +45,14 @@ BoxLayout:
                             text: "Btn1"
                         Splitter:
                             sizable_from: 'top'
-                            keep_within_parent: in_parent_box.active
-                            rescale_with_parent: rescale_box.active
+                            keep_within_parent: in_parent_box.activated
+                            rescale_with_parent: rescale_box.activated
                             Button:
                                 text: "Btn2"
                     Splitter:
                         sizable_from: 'left'
-                        keep_within_parent: in_parent_box.active
-                        rescale_with_parent: rescale_box.active
+                        keep_within_parent: in_parent_box.activated
+                        rescale_with_parent: rescale_box.activated
                         Button:
                             text: "Btn3"
         BoxLayout:
@@ -62,8 +62,8 @@ BoxLayout:
                 text: 'right btn'
             Splitter:
                 sizable_from: 'bottom'
-                keep_within_parent: in_parent_box.active
-                rescale_with_parent: rescale_box.active
+                keep_within_parent: in_parent_box.activated
+                rescale_with_parent: rescale_box.activated
                 Button:
                     text: 'Btn7'
             Button:

@@ -379,6 +379,10 @@ class EffectBase(EventDispatcher):
 
     :attr:`source` is a :class:`~kivy.properties.StringProperty` and
     defaults to ''.
+
+    .. versionchanged:: 3.0.0
+        The file is always read as UTF-8. Before, the encoding depended on
+        the system.
     '''
 
     fbo = ObjectProperty(None, allownone=True)
@@ -418,7 +422,8 @@ class EffectBase(EventDispatcher):
         if filename is None:
             return Logger.error('Error reading file {filename}'.
                                 format(filename=source))
-        with open(filename) as fileh:
+        # utf-8-sig also accepts a byte order mark, which some editors add
+        with open(filename, encoding='utf-8-sig') as fileh:
             self.glsl = fileh.read()
 
 

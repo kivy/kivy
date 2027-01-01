@@ -53,6 +53,9 @@ cdef class NumericProperty(Property):
 cdef class StringProperty(Property):
     pass
 
+cdef class PathProperty(Property):
+    pass
+
 cdef class ListProperty(Property):
     pass
 
@@ -108,6 +111,7 @@ cdef class AliasPropertyStorage(PropertyStorage):
     cdef object getter
     cdef object setter
     cdef int alias_initial
+    cdef int alias_dispatched
 
 
 cdef class AliasProperty(Property):

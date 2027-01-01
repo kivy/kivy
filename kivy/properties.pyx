@@ -268,14 +268,18 @@ __all__ = ('Property',
            'ObjectProperty', 'BooleanProperty', 'BoundedNumericProperty',
            'OptionProperty', 'ReferenceListProperty', 'AliasProperty',
            'DictProperty', 'VariableListProperty', 'ConfigParserProperty',
-           'ColorProperty')
+           'ColorProperty', 'PathProperty')
 
 include "include/config.pxi"
 
 
+from copy import deepcopy
 from weakref import ref
+from os import fspath, PathLike
+from pathlib import Path
 from kivy.config import ConfigParser
 from functools import partial
+from math import isclose
 from kivy.clock import Clock
 from kivy.weakmethod import WeakMethod
 from kivy.logger import Logger
@@ -628,9 +632,9 @@ cdef class Property:
 cdef class NumericProperty(Property):
     '''Property that represents a numeric value.
 
-    It only accepts the int or float numeric data type or a string that can be
-    converted to a number as shown below. For other numeric types use ObjectProperty
-    or use errorhandler to convert it to an int/float.
+    It accepts a plain int or float, a string that can be converted to a number,
+    or a (value, unit) pair as shown below. Convert other numeric types with
+    int() or float() before assigning them, or use ObjectProperty.
 
     It does not support numpy numbers so they must be manually converted to int/float.
     E.g. ``widget.num = np.arange(4)[0]`` will raise an exception. Numpy arrays are not
@@ -748,10 +752,12 @@ cdef class NumericProperty(Property):
             return self.parse_list(obj, x[0], x[1], ps)
         else:
             raise ValueError(
-                '%s.%s has an invalid format (got %r). Consider using ObjectProperty '
-                'or use errorhandler to convert to a number' % (
-                obj.__class__.__name__,
-                self.name, x))
+                f'{obj.__class__.__name__}.{self.name} has an invalid format '
+                f'(got value {x!r}, of type {type.__repr__(tp)}), '
+                'expected a plain int or float, a str, or a (value, unit) pair. '
+                'Convert other number types with int() or float() first, '
+                'or use ObjectProperty.'
+            )
 
     cdef float parse_str(
             self, EventDispatcher obj, value, NumericPropertyStorage ps) except *:
@@ -785,10 +791,23 @@ cdef class StringProperty(Property):
         `defaultvalue`: string, defaults to ''
             Specifies the default value of the property.
 
+    .. versionchanged:: 3.0.0
+        :class:`os.PathLike` values (such as :class:`pathlib.Path`) are now
+        accepted and coerced to their string representation via
+        :func:`os.fspath`. Any other value type is left unchanged, so a
+        non-string, non-path value still raises ``ValueError``. The stored
+        value is always a ``str``; use :class:`PathProperty` to keep a
+        :class:`pathlib.Path`.
+
     '''
 
     def __init__(self, defaultvalue='', **kw):
         super(StringProperty, self).__init__(defaultvalue, **kw)
+
+    cdef convert(self, EventDispatcher obj, x, PropertyStorage property_storage):
+        if isinstance(x, PathLike):
+            return fspath(x)
+        return x
 
     cdef check(self, EventDispatcher obj, value, PropertyStorage property_storage):
         if Property.check(self, obj, value, property_storage):
@@ -797,6 +816,87 @@ cdef class StringProperty(Property):
             raise ValueError('%s.%s accept only str' % (
                 obj.__class__.__name__,
                 self.name))
+
+
+cdef object _to_path(object x):
+    '''Return `x` as a :class:`pathlib.Path`, or None if `x` does not name a
+    path. A :class:`pathlib.Path` that names a path is returned unchanged.
+    '''
+    spelled = fspath(x) if isinstance(x, PathLike) else x
+    if not isinstance(spelled, str) or not spelled or '\x00' in spelled:
+        return None
+    return x if isinstance(x, Path) else Path(spelled)
+
+
+cdef class PathProperty(Property):
+    '''Property that represents a filesystem path as a :class:`pathlib.Path`.
+
+    :Parameters:
+        `defaultvalue`: :class:`pathlib.Path`, str or None, defaults to None
+            Specifies the default value of the property.
+
+    A ``str`` or any other :class:`os.PathLike` value is converted to a
+    :class:`pathlib.Path` when it is set, so the value read back always
+    supports path operations such as :meth:`~pathlib.Path.iterdir`::
+
+        class FolderView(EventDispatcher):
+            folder = PathProperty(Path('folder-name'))
+
+        view = FolderView()
+        view.folder = 'other-folder'
+        files = list(view.folder.iterdir())
+
+    Assigning the same path again as a different type, such as
+    ``'other-folder'`` after ``Path('other-folder')``, does not dispatch.
+
+    Only values that can name a path are accepted: a non-empty ``str``, or an
+    :class:`os.PathLike` whose :func:`os.fspath` is a ``str``, with no null
+    characters. Anything else raises ``ValueError``. An empty string is
+    rejected because ``Path('')`` is the current directory; use None with
+    ``allownone=True`` to represent no path. The filesystem is never accessed
+    on assignment: the path does not have to exist, and relative paths are not
+    resolved.
+
+    Kivy resource strings such as ``atlas://`` or ``http://`` URLs are not
+    filesystem paths; use a :class:`StringProperty` for them.
+
+    kv rules that read attributes of the path, such as
+    ``text: root.folder.name``, are re-evaluated when the path changes.
+
+    .. note::
+
+        `errorvalue` and the result of `errorhandler` are checked but not
+        converted, so they must be a :class:`pathlib.Path`.
+
+    .. versionadded:: 3.0.0
+    '''
+
+    def __init__(self, defaultvalue=None, **kw):
+        if defaultvalue is not None and _to_path(defaultvalue) is None:
+            raise ValueError(
+                'PathProperty default must be a non-empty str or '
+                'os.PathLike without null characters (got %r)' % (
+                    defaultvalue, ))
+        super(PathProperty, self).__init__(defaultvalue, **kw)
+
+    @property
+    def rebind(self):
+        # kv binds an intermediate attr such as `path` in `self.path.name`
+        # only when its property rebinds; a Path has no properties to bind.
+        return True
+
+    cdef convert(self, EventDispatcher obj, x, PropertyStorage property_storage):
+        path = _to_path(x)
+        return x if path is None else path
+
+    cdef check(self, EventDispatcher obj, value, PropertyStorage property_storage):
+        if Property.check(self, obj, value, property_storage):
+            return True
+        if not isinstance(value, Path) or _to_path(value) is None:
+            raise ValueError(
+                '%s.%s accept only a non-empty str or os.PathLike without '
+                'null characters (got %r)' % (
+                    obj.__class__.__name__, self.name, value))
 
 
 cdef inline void observable_list_dispatch(object self) except *:
@@ -813,6 +913,13 @@ class ObservableList(list):
         self.obj = ref(largs[1])
         self.last_op = '', None
         super(ObservableList, self).__init__(*largs[2:])
+
+    def __deepcopy__(self, memo):
+        # The property can't be copied, so return a plain list.
+        copied = memo[id(self)] = []
+        for value in self:
+            copied.append(deepcopy(value, memo))
+        return copied
 
     def __setitem__(self, key, value):
         list.__setitem__(self, key, value)
@@ -913,6 +1020,8 @@ cdef class ListProperty(Property):
             >>> print(my_list, widget.my_list)
             [1, 5, {'hi': 'bye'}, 10] [1, 5, {'hi': 'bye'}]
 
+    A deep copy of the property's value, made with :func:`copy.deepcopy`, is a
+    plain `list` that is not connected to the property.
     '''
     def __init__(self, defaultvalue=0, **kw):
         defaultvalue = [] if defaultvalue == 0 else defaultvalue
@@ -951,6 +1060,13 @@ class ObservableDict(dict):
         self.obj = largs[1]
         super(ObservableDict, self).__init__(*largs[2:])
 
+    def __deepcopy__(self, memo):
+        # The property can't be copied, so return a plain dict.
+        copied = memo[id(self)] = {}
+        for key, value in dict.items(self):
+            copied[deepcopy(key, memo)] = deepcopy(value, memo)
+        return copied
+
     def _weak_return(self, item):
         if isinstance(item, ref):
             return item()
@@ -960,8 +1076,9 @@ class ObservableDict(dict):
         try:
             return self._weak_return(self.__getitem__(attr))
         except KeyError:
-            return self._weak_return(
-                            super(ObservableDict, self).__getattr__(attr))
+            raise AttributeError(
+                f"{type(self).__name__!r} object has no attribute {attr!r}"
+            ) from None
 
     def __setattr__(self, attr, value):
         if attr in ('prop', 'obj'):
@@ -1022,6 +1139,9 @@ cdef class DictProperty(Property):
         Similar to :class:`ListProperty`, when assigning a dict to a
         :class:`DictProperty`, the dict stored in the property is a shallow copy of the
         dict and not the original dict. See :class:`ListProperty` for details.
+
+    A deep copy of the property's value, made with :func:`copy.deepcopy`, is a
+    plain `dict` that is not connected to the property.
     '''
     def __init__(self, defaultvalue=0, rebind=False, **kw):
         defaultvalue = {} if defaultvalue == 0 else defaultvalue
@@ -1131,6 +1251,39 @@ cdef class BoundedNumericProperty(Property):
             numeric value that will be accepted.
             If a `max` parameter is included, this specifies the maximum
             numeric value that will be accepted.
+
+    .. note:: **Limits and floating point**
+
+        The type of `min` and `max` decides how a value is compared:
+
+        - `int` limits are exact.
+        - `float` limits are stored in single precision (about 7 digits), so
+          a value that is past the limit by up to about 1 part in a million is
+          accepted. :attr:`bounds`, :meth:`get_min` and :meth:`get_max` can
+          return a slightly different number, e.g. 0.10000000149 for 0.1.
+        - A limit of zero is always exact.
+
+        A `float` limit can't tell apart steps that are too small. As a rule, if
+        the limit divided by the smallest step is more than about 500,000, use
+        `int` instead. A step of 0.01 is fine with `max=100.0`, but with
+        `max=10000.0` the value 10000.01 is accepted.
+
+        Repeated steps also add up rounding errors: subtracting 0.05 from 1.0
+        twenty times ends slightly below 0, so `min=0.0` raises a ValueError.
+
+        To avoid this, use `int` for both the limits and the values, and convert
+        when you need the fraction::
+
+            class Player(EventDispatcher):
+                # percent, use volume / 100 to get 0.0 - 1.0
+                volume = BoundedNumericProperty(50, min=0, max=100)
+
+        The same works for cents or milliseconds. If you need floats, limit the
+        result with an `errorhandler`::
+
+            shade = BoundedNumericProperty(
+                0.5, min=0.0, max=1.0,
+                errorhandler=lambda x: max(0.0, min(1.0, x)))
     '''
     def __cinit__(self):
         self.use_min = 0
@@ -1270,7 +1423,7 @@ cdef class BoundedNumericProperty(Property):
                     self.name, _min))
         elif ps.bnum_use_min == 2:
             _f_min = ps.bnum_f_min
-            if value < _f_min:
+            if value < _f_min and not isclose(value, _f_min, rel_tol=1e-6):
                 raise ValueError('%s.%s is below the minimum bound (%f)' % (
                     obj.__class__.__name__,
                     self.name, _f_min))
@@ -1282,7 +1435,7 @@ cdef class BoundedNumericProperty(Property):
                     self.name, _max))
         elif ps.bnum_use_max == 2:
             _f_max = ps.bnum_f_max
-            if value > _f_max:
+            if value > _f_max and not isclose(value, _f_max, rel_tol=1e-6):
                 raise ValueError('%s.%s is above the maximum bound (%f)' % (
                     obj.__class__.__name__,
                     self.name, _f_max))
@@ -1580,6 +1733,20 @@ cdef class AliasProperty(Property):
             interacted with in any way because the ``getter`` won't be called
             early.
 
+    .. versionchanged:: 3.0.0
+        Dispatch on changes to the ``bind`` properties follows these rules:
+
+        - With ``cache=True``, the alias property dispatches when the getter
+          returns a new value. The first change to a ``bind`` property after
+          the object is created always dispatches, even if the getter returns
+          the same value, and whether or not the alias property was read
+          before. Previously a read before that change suppressed the
+          dispatch.
+        - With ``cache=False``, the alias property dispatches on every change
+          to a ``bind`` property, including when the getter returns `None`.
+          Previously a change that made the getter return `None` was not
+          dispatched.
+
     .. versionchanged:: 1.9.0
         `rebind` has been introduced.
 
@@ -1619,6 +1786,7 @@ cdef class AliasProperty(Property):
         s.getter = self.getter
         s.setter = self.setter
         s.alias_initial = 1
+        s.alias_dispatched = 0
 
     cdef PropertyStorage create_property_storage(self):
         return AliasPropertyStorage.__new__(AliasPropertyStorage)
@@ -1639,10 +1807,15 @@ cdef class AliasProperty(Property):
     cpdef trigger_change(self, EventDispatcher obj, value):
         cdef AliasPropertyStorage ps = self.get_property_storage(obj)
         dvalue = ps.getter(obj)
-        if ps.value != dvalue:
-            if self.use_cache:
-                ps.alias_initial = 0
-                ps.value = dvalue
+        # Without a cache the getter may depend on state the alias property
+        # cannot see, so the last value is not a reliable baseline. A read
+        # primes the cache (alias_initial) but must not use up the first
+        # dispatch (alias_dispatched).
+        if (not self.use_cache or not ps.alias_dispatched
+                or ps.value != dvalue):
+            ps.alias_initial = 0
+            ps.alias_dispatched = 1
+            ps.value = dvalue
             self._dispatch(obj, ps)
 
     cdef check(self, EventDispatcher obj, value, PropertyStorage property_storage):
@@ -1660,12 +1833,12 @@ cdef class AliasProperty(Property):
     cpdef set(self, EventDispatcher obj, value):
         cdef AliasPropertyStorage ps = self.get_property_storage(obj)
         if ps.setter(obj, value):
-            if self.use_cache:
-                if ps.alias_initial:
-                    ps.alias_initial = 0
-                ps.value = ps.getter(obj)
+            ps.alias_initial = 0
+            ps.alias_dispatched = 1
+            ps.value = ps.getter(obj)
             self._dispatch(obj, ps)
         elif self.force_dispatch:
+            ps.alias_dispatched = 1
             self._dispatch(obj, ps)
 
     cdef _dispatch(self, EventDispatcher obj, PropertyStorage ps):
@@ -1796,9 +1969,12 @@ cdef class VariableListProperty(Property):
             try:
                 original = list(x)
             except Exception as e:
-                raise ValueError('%s.%s has an invalid format (got %r)' % (
-                    obj.__class__.__name__,
-                    self.name, x)) from e
+                raise ValueError(
+                    f'{obj.__class__.__name__}.{self.name} has an invalid format '
+                    f'(got value {x!r}, of type {type.__repr__(tp)}), '
+                    'expected a plain int or float, a str, or a list or tuple '
+                    'of these. Convert other number types with int() or float() first.'
+                ) from e
 
             l = len(original)
             if l == 1:
@@ -1860,9 +2036,12 @@ cdef class VariableListProperty(Property):
                     self.name, x))
             return self.parse_list(obj, x[0], x[1], ps)
         except Exception as e:
-            raise ValueError('%s.%s has an invalid format (got %r)' % (
-                obj.__class__.__name__,
-                self.name, x)) from e
+            raise ValueError(
+                f'{obj.__class__.__name__}.{self.name} has an invalid format '
+                f'(got value {x!r}, of type {type.__repr__(tp)}), '
+                'expected a plain int or float, a str, or a (value, unit) pair. '
+                'Convert other number types with int() or float() first.'
+            ) from e
 
     cdef float parse_str(
             self, EventDispatcher obj, value, VariableListPropertyStorage ps
@@ -2191,7 +2370,7 @@ cdef class ColorProperty(Property):
     '''Property that represents a color. The assignment can take either:
 
     - a collection of 3 or 4 float values between 0-1 (kivy default)
-    - a string in the format #rrggbb or #rrggbbaa
+    - a string in the format #rgb, #rgba, #rrggbb or #rrggbbaa
     - a string representing color name (eg. 'red', 'yellow', 'green')
 
     Object :obj:`~kivy.utils.colormap` is used to retrieve color from color
@@ -2213,6 +2392,9 @@ cdef class ColorProperty(Property):
         with float values between 0-1.
         Assingning color name as value is now supported.
         Value `None` is allowed as default value for property.
+
+    .. versionchanged:: 3.0.0
+        Shorthand hex strings ``#rgb`` and ``#rgba`` are now accepted.
     '''
 
     def __init__(self, defaultvalue=0, **kw):

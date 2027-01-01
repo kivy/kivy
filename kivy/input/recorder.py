@@ -183,11 +183,12 @@ class Recorder(EventDispatcher):
             # manually set the current window
             from kivy.core.window import Window
             self.window = Window
-        self.window.bind(
+        self._window_bindings = dict(
             on_motion=self.on_motion,
             on_key_up=partial(self.on_keyboard, 'keyup'),
             on_key_down=partial(self.on_keyboard, 'keydown'),
             on_keyboard=partial(self.on_keyboard, 'keyboard'))
+        self.window.bind(**self._window_bindings)
 
     def on_motion(self, window, etype, motionevent):
         if not self.record:
@@ -215,17 +216,15 @@ class Recorder(EventDispatcher):
         self.counter += 1
 
     def release(self):
-        self.window.unbind(
-            on_motion=self.on_motion,
-            on_key_up=self.on_keyboard,
-            on_key_down=self.on_keyboard)
+        self.window.unbind(**self._window_bindings)
+        self._window_bindings.clear()
 
     def on_record(self, instance, value):
         if value:
             # generate a record filename
             self.counter = 0
             self.record_time = time()
-            self.record_fd = open(self.filename, 'w')
+            self.record_fd = open(self.filename, 'w', encoding='utf-8')
             self.record_fd.write('#RECORDER1.0\n')
             Logger.info('Recorder: Recording inputs to %r' % self.filename)
         else:
@@ -250,7 +249,7 @@ class Recorder(EventDispatcher):
                 self.filename))
             return
 
-        with open(self.filename, 'r') as fd:
+        with open(self.filename, 'r', encoding='utf-8') as fd:
             data = fd.read().splitlines()
 
         if len(data) < 2:

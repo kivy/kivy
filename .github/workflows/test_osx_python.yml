@@ -8,27 +8,55 @@ env:
   CC: clang
   CXX: clang
   FFLAGS: '-ff2c'
-  USE_SDL2: 1
+  USE_SDL3: 1
+  # Runners have no sound device; SDL3 plays to the dummy driver in real
+  # time, so the sdl3 audio behavior tests run.
+  SDL_AUDIO_DRIVER: dummy
+  # These audio providers must play here: their tests fail instead of
+  # skipping (kivy/tests/audio_common.py).
+  KIVY_TEST_AUDIO_REQUIRE: sdl3,avplayer
 
 jobs:
   unit_test:
     name: "unit_test (${{ matrix.runs_on }}, ${{ matrix.python }})"
     runs-on: ${{ matrix.runs_on }}
     strategy:
+      fail-fast: false
       matrix:
-        # macos-latest (ATM macos-14) runs on Apple Silicon,
-        # macos-13 runs on Intel
-        runs_on: ['macos-latest', 'macos-13']
+        # macos-15-intel runs on Intel x64
+        # macos-latest and macos-26 run on Apple Silicon ARM
+        runs_on: ['macos-15-intel', 'macos-26', 'macos-latest']
         python: ['3.x']
+        include:
+          - runs_on: 'macos-latest'
+            python: '3.14'
     steps:
-    - uses: actions/checkout@v4
+    - if: matrix.runs_on == 'macos-26'
+      run: xcodebuild -downloadComponent MetalToolchain
+    - uses: actions/checkout@v7
     - name: Set up Python ${{ matrix.python }}
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python }}
+        allow-prereleases: true
     - name: Install build dependencies
+      env:
+        # Don't upgrade formulae the runner image already ships (cmake,
+        # pkg-config, ...): on Intel the upgrade cascade can build from
+        # source and takes tens of minutes.
+        HOMEBREW_NO_INSTALL_UPGRADE: 1
       run: |
+        # we had cmake installed from installed a different Homebrew tap (local/pinned) in the past
+        brew uninstall cmake || true
+        # SDL3 / libpng dependencies.
         brew install pkg-config cmake ninja
+        # ``meson`` is required by ``tools/build_thorvg.sh`` (static ThorVG
+        # build for the kivy.lib.thorvg Cython wrapper). Install it with pip
+        # into the setup-python interpreter: Homebrew's meson pulls in
+        # Homebrew's own Python, which clashes with setup-python's files in
+        # /usr/local/bin on Intel runners and fails ``brew link``.
+        python -m pip install meson
+        meson --version
     - name: Install dependencies
       run: |
         source .ci/ubuntu_ci.sh
@@ -38,6 +66,14 @@ jobs:
         source .ci/ubuntu_ci.sh
         export KIVY_DEPS_ROOT=$(pwd)/kivy-dependencies
         install_kivy
+    - name: Choose the audio test formats
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        BEFORE_SHA: ${{ github.event.before }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: bash .ci/audio_formats.sh
     - name: Test Kivy
       run: |
         source .ci/ubuntu_ci.sh

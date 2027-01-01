@@ -1,5 +1,5 @@
-cibuildwheel~=2.19.1
-build~=1.2.1
-coveralls~=4.0.0
-twine~=5.1.0
-flake8~=7.1.0
+build~=1.6.0
+cibuildwheel~=4.2.0
+delvewheel~=1.13.4
+ruff>=0.8.3,<1.0.0
+twine~=6.2.0

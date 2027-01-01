@@ -172,6 +172,7 @@ __all__ = ('Settings', 'SettingsPanel', 'SettingItem', 'SettingString',
 
 import json
 import os
+import re
 import kivy.utils as utils
 from kivy.factory import Factory
 from kivy.metrics import dp
@@ -326,6 +327,22 @@ class SettingItem(FloatLayout):
         if not isinstance(value, str):
             value = str(value)
         panel.set_value(self.section, self.key, value)
+        # the config can hold another value now, e.g. the `errorvalue` of a
+        # ConfigParserProperty. A handler of on_config_change can also have
+        # removed the key.
+        config = panel.config
+        if not config or not config.has_option(self.section, self.key):
+            return
+        stored = panel.get_value(self.section, self.key)
+        if (isinstance(stored, str) and stored != value and
+                self._can_show_value(stored)):
+            self._show_stored_value(stored)
+
+    def _can_show_value(self, value):
+        return True
+
+    def _show_stored_value(self, value):
+        self.value = value
 
 
 class SettingBoolean(SettingItem):
@@ -349,6 +366,10 @@ class SettingBoolean(SettingItem):
     :attr:`values` is a :class:`~kivy.properties.ListProperty` and defaults to
     ['0', '1']
     '''
+
+    def _can_show_value(self, value):
+        # a ConfigParserProperty with a bool stores e.g. 'True' instead of '1'
+        return value in self.values
 
 
 class SettingString(SettingItem):
@@ -386,7 +407,7 @@ class SettingString(SettingItem):
             self.popup.dismiss()
         self.popup = None
 
-    def _validate(self, instance):
+    def _validate(self, *largs):
         self._dismiss()
         value = self.textinput.text.strip()
         self.value = value
@@ -482,7 +503,7 @@ class SettingPath(SettingItem):
             self.popup.dismiss()
         self.popup = None
 
-    def _validate(self, instance):
+    def _validate(self, *largs):
         self._dismiss()
         value = self.textinput.selection
 
@@ -490,6 +511,16 @@ class SettingPath(SettingItem):
             return
 
         self.value = os.path.realpath(value[0])
+
+    def _get_initial_path(self):
+        # If the path does not exist (anymore), start at its closest parent.
+        # The filechooser would be empty otherwise, and on Windows there is no
+        # way to leave a missing drive.
+        path = os.path.expanduser(self.value or '')
+        while path and not os.path.exists(path):
+            parent = os.path.dirname(path)
+            path = parent if parent != path else ''
+        return path or os.getcwd()
 
     def _create_popup(self, instance):
         # create popup layout
@@ -500,9 +531,8 @@ class SettingPath(SettingItem):
             width=popup_width)
 
         # create the filechooser
-        initial_path = self.value or os.getcwd()
         self.textinput = textinput = FileChooserListView(
-            path=initial_path, size_hint=(1, 1),
+            path=self._get_initial_path(), size_hint=(1, 1),
             dirselect=self.dirselect, show_hidden=self.show_hidden)
         textinput.bind(on_path=self._validate)
 
@@ -551,12 +581,15 @@ class SettingColor(SettingItem):
             self.popup.dismiss()
         self.popup = None
 
-    def _validate(self, instance):
+    def _can_show_value(self, value):
+        return re.fullmatch('#?([0-9a-f]{6}|[0-9a-f]{8})', value, re.I)
+
+    def _validate(self, *args):
         self._dismiss()
         value = utils.get_hex_from_color(self.colorpicker.color)
         self.value = value
 
-    def _create_popup(self, instance):
+    def _create_popup(self, *args):
         # create popup layout
         content = BoxLayout(orientation='vertical', spacing='5dp')
         popup_width = min(0.95 * Window.width, dp(500))
@@ -594,13 +627,24 @@ class SettingNumeric(SettingString):
     value.
     '''
 
-    def _validate(self, instance):
+    _is_float = False
+
+    def on_value(self, instance, value):
         # we know the type just by checking if there is a '.' in the original
         # value
-        is_float = '.' in str(self.value)
+        self._is_float = '.' in str(value)
+        super().on_value(instance, value)
+
+    def _show_stored_value(self, value):
+        # the config can hold e.g. '100.0' for an int, keep the type
+        is_float = self._is_float
+        super()._show_stored_value(value)
+        self._is_float = is_float
+
+    def _validate(self, *largs):
         self._dismiss()
         try:
-            if is_float:
+            if self._is_float:
                 self.value = str(float(self.textinput.text))
             else:
                 self.value = str(int(self.textinput.text))
@@ -635,7 +679,11 @@ class SettingOptions(SettingItem):
             return
         self.fbind('on_release', self._create_popup)
 
-    def _set_option(self, instance):
+    def _can_show_value(self, value):
+        # a ConfigParserProperty with a bool stores e.g. 'True', not 'Yes'
+        return value in self.options
+
+    def _set_option(self, instance, *args):
         self.value = instance.text
         self.popup.dismiss()
 
@@ -652,8 +700,8 @@ class SettingOptions(SettingItem):
         content.add_widget(Widget(size_hint_y=None, height=1))
         uid = str(self.uid)
         for option in self.options:
-            state = 'down' if option == self.value else 'normal'
-            btn = ToggleButton(text=option, state=state, group=uid)
+            activated = option == self.value
+            btn = ToggleButton(text=option, activated=activated, group=uid)
             btn.bind(on_release=self._set_option)
             content.add_widget(btn)
 
@@ -771,7 +819,7 @@ class InterfaceWithSidebar(BoxLayout):
     def __init__(self, *args, **kwargs):
         super(InterfaceWithSidebar, self).__init__(*args, **kwargs)
         self.menu.close_button.bind(
-            on_release=lambda j: self.dispatch('on_close'))
+            on_release=lambda *args: self.dispatch('on_close'))
 
     def add_panel(self, panel, name, uid):
         '''This method is used by Settings to add new panels for possible
@@ -828,7 +876,7 @@ class InterfaceWithSpinner(BoxLayout):
     def __init__(self, *args, **kwargs):
         super(InterfaceWithSpinner, self).__init__(*args, **kwargs)
         self.menu.close_button.bind(
-            on_release=lambda j: self.dispatch('on_close'))
+            on_release=lambda *args: self.dispatch('on_close'))
 
     def add_panel(self, panel, name, uid):
         '''This method is used by Settings to add new panels for possible
@@ -1032,7 +1080,9 @@ class Settings(BoxLayout):
     def on_config_change(self, config, section, key, value):
         pass
 
-    def add_json_panel(self, title, config, filename=None, data=None):
+    def add_json_panel(
+            self, title, config, filename=None,
+            data=None, encoding='utf-8'):
         '''Create and add a new :class:`SettingsPanel` using the configuration
         `config` with the JSON definition `filename`. If `filename` is not set,
         then the JSON definition is read from the `data` parameter instead.
@@ -1040,12 +1090,15 @@ class Settings(BoxLayout):
         Check the :ref:`settings_json` section in the documentation for more
         information about JSON format and the usage of this function.
         '''
-        panel = self.create_json_panel(title, config, filename, data)
+        panel = self.create_json_panel(
+            title, config, filename, data, encoding)
         uid = panel.uid
         if self.interface is not None:
             self.interface.add_panel(panel, title, uid)
 
-    def create_json_panel(self, title, config, filename=None, data=None):
+    def create_json_panel(
+            self, title, config,
+            filename=None, data=None, file_encoding='utf-8'):
         '''Create new :class:`SettingsPanel`.
 
         .. versionadded:: 1.5.0
@@ -1055,7 +1108,7 @@ class Settings(BoxLayout):
         if filename is None and data is None:
             raise Exception('You must specify either the filename or data')
         if filename is not None:
-            with open(filename, 'r') as fd:
+            with open(filename, 'r', encoding=file_encoding) as fd:
                 data = json.loads(fd.read())
         else:
             data = json.loads(data)
@@ -1188,7 +1241,7 @@ class InterfaceWithTabbedPanel(FloatLayout):
 
     def __init__(self, *args, **kwargs):
         super(InterfaceWithTabbedPanel, self).__init__(*args, **kwargs)
-        self.close_button.bind(on_release=lambda j: self.dispatch('on_close'))
+        self.close_button.bind(on_release=lambda *args: self.dispatch('on_close'))
 
     def add_panel(self, panel, name, uid):
         scrollview = ScrollView()
@@ -1285,7 +1338,7 @@ class MenuSidebar(FloatLayout):
 
         '''
 
-        label = SettingSidebarLabel(text=name, uid=uid, menu=self)
+        label = SettingSidebarLabel(text=name, panel_uid=uid, menu=self)
         if len(self.buttons_layout.children) == 0:
             label.selected = True
         if self.buttons_layout is not None:
@@ -1297,21 +1350,23 @@ class MenuSidebar(FloatLayout):
 
         '''
         for button in self.buttons_layout.children:
-            if button.uid != self.selected_uid:
+            if button.panel_uid != self.selected_uid:
                 button.selected = False
 
 
 class SettingSidebarLabel(Label):
     # Internal class, not documented.
     selected = BooleanProperty(False)
-    uid = NumericProperty(0)
+    # Not named uid: that would shadow EventDispatcher.uid and make this
+    # label share the panel's widget-destructor slot.
+    panel_uid = NumericProperty(0)
     menu = ObjectProperty(None)
 
     def on_touch_down(self, touch):
         if not self.collide_point(*touch.pos):
             return
         self.selected = True
-        self.menu.selected_uid = self.uid
+        self.menu.selected_uid = self.panel_uid
 
 
 if __name__ == '__main__':

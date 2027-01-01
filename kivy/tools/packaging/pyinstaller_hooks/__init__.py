@@ -64,6 +64,7 @@ import pkgutil
 import logging
 from os.path import dirname, join
 import importlib
+import importlib.util
 import subprocess
 import re
 import glob
@@ -112,6 +113,16 @@ if 'KIVY_DOC' not in environ:
         (kivy.kivy_modules_dir,
          os.path.join('kivy_install', os.path.basename(kivy.kivy_modules_dir)))
     ]
+    # Windows: the ANGLE in Kivy's wheel (kivy/binary_deps/angle), for
+    # angle_sdl3. The sdl3 window loads it by absolute path, so the import
+    # analysis can't find it; it keeps its place under kivy/ in the app.
+    # The native dependencies' licenses (kivy/binary_deps/licenses) go
+    # along with the DLLs they cover.
+    for _name in ('angle', 'licenses'):
+        _dir = os.path.join(kivy.kivy_binary_deps_dir, _name)
+        if os.path.isdir(_dir):
+            datas.append(
+                (_dir, os.path.join('kivy', 'binary_deps', _name)))
 '''List of data to be included by pyinstaller.
 '''
 
@@ -280,6 +291,43 @@ def get_deps_all():
         'excludes': []}
 
 
+GSTREAMER_WHEEL_PACKAGES = (
+    'gstreamer_libs', 'gstreamer_plugins', 'gstreamer_plugins_libs',
+    'gstreamer_ext_runtime', 'gstreamer_plugins_restricted',
+    'gstreamer_plugins_gpl', 'gstreamer_plugins_gpl_restricted')
+'''The packages of GStreamer's official Windows wheels that
+:func:`get_gstreamer_datas` bundles when they are installed.
+'''
+
+
+def get_gstreamer_datas():
+    '''Returns GStreamer's official wheels, installed with
+    ``kivy[gstreamer]`` on Windows, as ``datas`` for ``Analysis``::
+
+        a = Analysis(['main.py'],
+                     ...
+                     datas=get_gstreamer_datas())
+
+    Each installed package (:attr:`GSTREAMER_WHEEL_PACKAGES`) is bundled
+    whole, under its own name: the libraries, the plugins, the plugin scanner
+    and GLib's TLS module. That is where the ``gstplayer`` providers look for
+    GStreamer at run time, as in a virtual environment. Returns an empty list
+    when the wheels aren't installed.
+
+    .. versionadded:: 3.0.0
+    '''
+    datas = []
+    for name in GSTREAMER_WHEEL_PACKAGES:
+        try:
+            spec = importlib.util.find_spec(name)
+        except (ImportError, ValueError):
+            spec = None
+        if spec is None or not spec.submodule_search_locations:
+            continue
+        datas.append((list(spec.submodule_search_locations)[0], name))
+    return datas
+
+
 def get_factory_modules():
     '''Returns a list of all the modules registered in the kivy factory.
     '''
@@ -296,7 +344,7 @@ def add_dep_paths():
     if old_deps is not None:
         for importer, modname, ispkg in pkgutil.iter_modules(
                 old_deps.__path__):
-            if not ispkg:
+            if not ispkg or modname in kivy._OBSOLETE_DEPS:
                 continue
             try:
                 module_spec = importer.find_spec(modname)
@@ -315,7 +363,9 @@ def add_dep_paths():
 
     paths = []
     for importer, modname, ispkg in pkgutil.iter_modules(kivy_deps.__path__):
-        if not ispkg:
+        # Old kivy_deps packages Kivy no longer uses (kivy._OBSOLETE_DEPS)
+        # would put their DLLs ahead of the ones in Kivy's wheel.
+        if not ispkg or modname in kivy._OBSOLETE_DEPS:
             continue
         try:
             module_spec = importer.find_spec(modname)
@@ -343,7 +393,7 @@ def _find_gst_plugin_path():
         p = subprocess.Popen(
             ['gst-inspect-1.0', 'coreelements'],
             stdout=subprocess.PIPE, universal_newlines=True)
-    except:
+    except Exception:
         return []
     (stdoutdata, stderrdata) = p.communicate()
 

@@ -45,10 +45,10 @@ Our base class :class:`~kivy.event.EventDispatcher`, used by
 :doc:`/api-kivy.properties` for dispatching changes. This means when a widget
 changes its position or size, the corresponding event is automatically fired.
 
-In addition, you have the ability to create your own events using
-:meth:`~kivy.event.EventDispatcher.register_event_type`, as the
-`on_press` and `on_release` events in the :class:`~kivy.uix.button.Button`
-widget demonstrate.
+In addition, you have the ability to create your own events using the
+:attr:`~kivy.event.EventDispatcher.__events__` class attribute, as the
+`on_enter` and `on_leave` events in the
+:class:`~kivy.uix.screenmanager.Screen` widget demonstrate.
 
 Another thing to note is that if you override an event, you become responsible
 for implementing all its behaviour previously handled by the base class. The

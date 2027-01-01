@@ -11,30 +11,52 @@ env:
   KIVY_SPLIT_EXAMPLES: 1
   SERVER_IP: '159.203.106.198'
   GST_REGISTRY: '~/registry.bin'
-  KIVY_GL_BACKEND: 'angle_sdl2'
-  SETUPTOOLS_USE_DISTUTILS: local
+  KIVY_GL_BACKEND: 'angle_sdl3'
 
 jobs:
   windows_wheels_create:
     runs-on: windows-latest
     strategy:
       matrix:
-        python: ['3.8', '3.9', '3.10', '3.11', '3.12' ]
+        python: [ '3.11', '3.12', '3.13', '3.14' ]
         arch: ['x64']
     if: github.event_name == 'schedule' || (github.event_name == 'create' && github.event.ref_type == 'tag') || contains(github.event.head_commit.message, '[build wheel]') || contains(github.event.head_commit.message, '[build wheel win]') || contains(github.event.pull_request.title, '[build wheel]') || contains(github.event.pull_request.title, '[build wheel win]')
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python }}
         architecture: ${{ matrix.arch }}
+    - name: Set up MSVC toolchain
+      # Builds the dependencies (tools/build_windows_dependencies.sh)
+      # and Kivy's extensions.
+      uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: ${{ matrix.arch }}
+    - name: Install build tooling for the dependencies
+      run: |
+        python -m pip install --upgrade pip
+        python -m pip install --upgrade meson ninja
+    - name: Cache the dependencies
+      id: deps-cache
+      uses: actions/cache@v5
+      with:
+        path: kivy-dependencies/dist
+        key: windows-deps-${{ matrix.arch }}-${{ hashFiles('tools/build_windows_dependencies.sh', 'tools/build_thorvg.sh', 'tools/thorvg-patches/*.patch') }}
+    - name: Build the dependencies (SDL3 and satellites, ANGLE, ThorVG)
+      if: steps.deps-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: bash tools/build_windows_dependencies.sh
+    - name: Point the build at the dependencies
+      shell: bash
+      run: echo "KIVY_DEPS_ROOT=$(pwd -W)/kivy-dependencies" >> "$GITHUB_ENV"
     - name: Generate version metadata
       run: |
         . .\.ci\windows_ci.ps1
         Update-version-metadata
     - name: Generate sdist/kivy-examples
-      if: matrix.arch == 'x64' && matrix.python == '3.8'
+      if: matrix.arch == 'x64' && matrix.python == '3.11'
       # only windows kivy-examples is uploaded
       run: |
         . .\.ci\windows_ci.ps1
@@ -47,8 +69,12 @@ jobs:
       run: |
         . .\.ci\windows_ci.ps1
         Generate-windows-wheels
+    - name: Check distributions
+      run: |
+        python -m pip install -c .ci/cicd-requirements.txt twine
+        python -m twine check --strict dist/*
     - name: Upload wheels as artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: windows_wheels-${{ matrix.python }}-${{ matrix.arch }}
         path: dist
@@ -56,20 +82,22 @@ jobs:
   windows_wheel_upload:
     runs-on: windows-latest
     needs: windows_wheels_create
-    if: github.event_name != 'pull_request'
+    if: github.repository == 'kivy/kivy' && github.event_name != 'pull_request'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: 3.x
       - run: |
           python -m pip install -r .ci/cicd-requirements.txt
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: windows_wheels-*-*
           merge-multiple: true
           path: dist
+      - name: Check distributions
+        run: python -m twine check --strict dist/*
       - name: Fix wheel names
         if: github.event.ref_type != 'tag'
         run: |
@@ -86,7 +114,7 @@ jobs:
           . .\.ci\windows_ci.ps1
           Upload-windows-wheels-to-server -ip "$env:SERVER_IP"
       - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v2.0.6
+        uses: softprops/action-gh-release@v3
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: dist/*
@@ -104,16 +132,16 @@ jobs:
     needs: windows_wheels_create
     strategy:
       matrix:
-        python: ['3.8', '3.9', '3.10', '3.11', '3.12' ]
+        python: [ '3.11', '3.12', '3.13', '3.14' ]
         arch: [ 'x64' ]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up Python ${{ matrix.python }} on ${{ matrix.arch }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
           architecture: ${{ matrix.arch }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           # Only one windows_wheels-*-* artifact contains the kivy-examples
           # However, all artifacts are downloaded ATM, to avoid using
@@ -134,7 +162,7 @@ jobs:
           . .\.ci\windows_ci.ps1
           Test-kivy-benchmark
       - name: Upload benchmarks as artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: benchmarks-windows-wheels-python-${{ matrix.python }}-${{ matrix.arch }}
           path: .benchmarks-kivy
@@ -143,12 +171,12 @@ jobs:
     runs-on: windows-latest
     needs: windows_wheels_create
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
-          python-version: 3.x
-      - uses: actions/download-artifact@v4
+          python-version: '3.14'
+      - uses: actions/download-artifact@v8
         with:
           # Only one windows_wheels-*-* artifact contains the sdist
           # However, all artifacts are downloaded ATM, to avoid using
@@ -156,6 +184,29 @@ jobs:
           pattern: windows_wheels-*-*
           merge-multiple: true
           path: dist
+      - name: Set up MSVC toolchain
+        # Install-kivy-sdist builds Kivy from the sdist, against the same
+        # dependencies as windows_wheels_create.
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install build tooling for the dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --upgrade meson ninja
+      - name: Cache the dependencies
+        id: deps-cache
+        uses: actions/cache@v5
+        with:
+          path: kivy-dependencies/dist
+          key: windows-deps-x64-${{ hashFiles('tools/build_windows_dependencies.sh', 'tools/build_thorvg.sh', 'tools/thorvg-patches/*.patch') }}
+      - name: Build the dependencies (SDL3 and satellites, ANGLE, ThorVG)
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: bash tools/build_windows_dependencies.sh
+      - name: Point the build at the dependencies
+        shell: bash
+        run: echo "KIVY_DEPS_ROOT=$(pwd -W)/kivy-dependencies" >> "$GITHUB_ENV"
       - name: Install Kivy sdist
         env:
           KIVY_SPLIT_EXAMPLES: 0

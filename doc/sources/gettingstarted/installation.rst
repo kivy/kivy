@@ -14,7 +14,7 @@ Kivy |kivy_version| officially supports Python versions |python_versions_bold|.
 |w_logo|    Windows             :ref:`pip<install-pip>`                             :ref:`PyInstaller<packaging-win>`
 |m_logo|    macOS               :ref:`pip<install-pip>`, :ref:`Kivy.app<osx-app>`   :ref:`Kivy.app<packaging-osx-sdk>`, :ref:`PyInstaller<osx_pyinstaller>`
 |l_logo|    Linux               :ref:`pip<install-pip>`, :ref:`PPA<linux-ppa>`      ---
-|b_logo|    *BSD (FreeBSD,..)   :ref:`pip<install-pip>`                             ---
+|b_logo|    \*BSD (FreeBSD,..)  :ref:`pip<install-pip>`                             ---
 |r_logo|    RPi                 :ref:`pip<install-pip>`                             ---
 |a_logo|    Android             :ref:`python-for-android<packaging_android>`        :ref:`python-for-android<packaging_android>`
 |i_logo|    iOS                 :ref:`kivy-ios<packaging_ios>`                      :ref:`kivy-ios<packaging_ios>`
@@ -49,13 +49,13 @@ The easiest way to install Kivy is with ``pip``, which installs Kivy using eithe
 Kivy provides :ref:`pre-compiled wheels<kivy-wheel-install>` for the supported Python
 versions on Windows, macOS, Linux, and RPi.
 
-If no wheels are available ``pip`` will build the package from sources (i.e. on *BSD).
+If no wheels are available ``pip`` will build the package from sources (i.e. on \*BSD).
 
 Alternatively, installing :ref:`from source<kivy-source-install>` is required for newer Python versions not listed
 above or if the wheels do not work or fail to run properly.
 
-On RPi, when using a 32 bit OS, wheels are provided for Python 3.9 (Raspberry Pi OS Bullseye)
-and Python 3.11 (Raspberry Pi OS Bookworm) via the `PiWheels <https://www.piwheels.org/>`_ project.
+On RPi, when using a 32 bit OS, wheels are provided for Python 3.11 (Raspberry Pi OS Bookworm)
+via the `PiWheels <https://www.piwheels.org/>`_ project.
 
 For other Python versions, on 32 bit OSes, you will need to install from source.
 
@@ -121,6 +121,8 @@ from the kivy-team provided PyPi wheels. Simply do::
 This also installs the minimum dependencies of Kivy. To additionally install Kivy with
 **audio/video** support, install either ``kivy[base,media]`` or ``kivy[full]``.
 See :ref:`Kivy's dependencies<kivy-dependencies>` for the list of selectors.
+On Windows and macOS, video plays without these, through the operating system's own
+media framework (Media Foundation on Windows, AVFoundation on macOS).
 
 .. note::
 
@@ -160,8 +162,8 @@ First install the additional system dependencies listed for each platform:
     our CI uses to build the wheels. The SDL dependencies are built from source and installed into a
     specific directory.
 
-With all the build tools installed, you can now install the SDL dependencies from source for SDL support
-(this is not needed on Windows as we provide pre-built SDL dependencies for Windows)
+With all the build tools installed, you can now install the SDL dependencies from source for SDL support.
+On Windows, see :ref:`below<kivy-source-install-windows-deps>`.
 
 In order to do so, we provide a script that will download and build the SDL dependencies
 from source. This script is located in the ``tools`` directory of the Kivy repository.
@@ -192,10 +194,10 @@ The script will download and build the SDL dependencies from source. It will als
 the dependencies into a directory named `kivy-dependencies`. This directory will be used
 by Kivy to build and install Kivy from source with SDL support.
 
-On macOS it is still possible to build SDL2 with the Apple-provided OpenGL framework, but it is
+On macOS it is still possible to build SDL3 with the Apple-provided OpenGL framework, but it is
 deprecated by Apple and we recommend using (default) ANGLE via Metal backend for OpenGL support.
 
-To build SDL2 with Apple-provided OpenGL framework, you can run the script with the 
+To build SDL3 with Apple-provided OpenGL framework, you can run the script with the 
 ``USE_LEGACY_OPENGL`` environment variable set to ``1``::
 
     USE_LEGACY_OPENGL=1 ./build_kivy_deps.sh
@@ -207,6 +209,31 @@ variable with::
 
     export KIVY_DEPS_ROOT=$(pwd)/kivy-dependencies
 
+.. _kivy-source-install-windows-deps:
+
+On **Windows**, ``tools/build_windows_dependencies.sh`` builds SDL3 and its satellite libraries
+(SDL3_image, SDL3_mixer, SDL3_ttf), downloads ANGLE and builds ThorVG. It runs in Git Bash (from
+`Git for Windows <https://gitforwindows.org>`_) inside a Visual Studio developer environment, and
+needs CMake (part of Visual Studio's C++ workload), meson and ninja. From a
+*x64 Native Tools Command Prompt for VS*, in a clone of the Kivy repository::
+
+    python -m pip install meson ninja
+    "C:\Program Files\Git\bin\bash.exe" tools/build_windows_dependencies.sh
+
+The path of the clone can be at most 90 characters long, because the compiler can't open files
+with very long paths.
+
+Then, in PowerShell, from the same folder::
+
+    $env:KIVY_DEPS_ROOT = "$PWD\kivy-dependencies"
+
+or ``set KIVY_DEPS_ROOT=%CD%\kivy-dependencies`` in the command prompt. Kivy won't build
+on Windows without it. A Kivy built this way uses the DLLs in ``kivy-dependencies\dist\bin``,
+so keep that folder.
+
+.. versionchanged:: 3.0.0
+    Windows builds no longer use the ``kivy_deps.sdl3_dev`` and ``kivy_deps.angle`` packages.
+
 With the dependencies installed, and `KIVY_DEPS_ROOT` set you can now install Kivy into the virtual environment.
 
 To install the stable version of Kivy, from the terminal do::
@@ -217,7 +244,7 @@ To install the latest cutting-edge Kivy from **master**, instead do::
 
     python -m pip install "kivy[base] @ https://github.com/kivy/kivy/archive/master.zip"
 
-If ``USE_LEGACY_OPENGL=1`` has been used to build SDL2 with Apple-provided OpenGL framework, you will need to
+If ``USE_LEGACY_OPENGL=1`` has been used to build SDL3 with Apple-provided OpenGL framework, you will need to
 build Kivy without ANGLE support. To do so, you can set the ``USE_ANGLE_GL_BACKEND`` environment variable to
 ``0`` before while installing Kivy. For example::
 
@@ -244,7 +271,7 @@ current stable version, add the ``--pre`` flag to pip::
 
 This will only install a development version of Kivy if one was released to
 `PyPi <https://pypi.org/project/Kivy/#history>`_. Instead, one can also install the
-latest **cutting-edge** :ref:`Nightly wheels <nightly-win-wheels>` from the Kivy server with::
+latest **cutting-edge** :ref:`Nightly wheels <nightly-wheels>` from the Kivy server with::
 
     python -m pip install kivy --pre --no-deps --index-url  https://kivy.org/downloads/simple/
     python -m pip install "kivy[base]" --pre --extra-index-url https://kivy.org/downloads/simple/
@@ -266,7 +293,7 @@ The typical process is to clone Kivy locally with::
     git clone https://github.com/kivy/kivy.git
 
 This creates a kivy named folder in your current path. Next, follow the same steps of the
-:ref:`Installing from source <_kivy-source-install>` above, but instead of installing Kivy via a
+:ref:`Installing from source <kivy-source-install>` above, but instead of installing Kivy via a
 distribution package or zip file, install it as an
 `editable install <https://pip.pypa.io/en/stable/cli/pip_install/#editable-installs>`_.
 
@@ -295,7 +322,7 @@ or in bash or Linux::
 
     make test
 
-On *BSD Unix remember to use ``gmake`` (GNU) in place of ``make`` (BSD).
+On \*BSD Unix remember to use ``gmake`` (GNU) in place of ``make`` (BSD).
 
 Checking the demo
 ^^^^^^^^^^^^^^^^^
@@ -311,7 +338,7 @@ in bash, Linux and macOS::
 
     python kivy_venv/share/kivy-examples/demo/showcase/main.py
 
-on *BSD Unix:
+on \*BSD Unix:
 
     python3 kivy_venv/share/kivy-examples/demo/showcase/main.py
 
@@ -337,16 +364,16 @@ Do not use ``pip`` to install kivy if you're using Anaconda, unless you're insta
 Installing Kivy's dependencies
 ------------------------------
 
-Kivy supports one or more backends for its core providers. E.g. it supports glew, angle,
-and sdl2 for the graphics backend on Windows. For each category (window, graphics, video,
+Kivy supports one or more backends for its core providers. E.g. it supports sdl3 and
+angle_sdl3 for the graphics backend on Windows. For each category (window, graphics, video,
 audio, etc.), at least one backend must be installed to be able to use the category.
 
 To facilitate easy installation, we provide ``extras_require``
 `groups <https://setuptools.readthedocs.io/en/latest/userguide/dependency_management.html#optional-dependencies>`_
 that will install selected backends to ensure a working Kivy installation. So one can install
-Kivy more simply with e.g.``pip install "kivy[base,media,tuio]"``. The full list of selectors and
+Kivy more simply with e.g. ``pip install "kivy[base,media,tuio]"``. The full list of selectors and
 the packages they install is listed in
-`setup.py <https://github.com/kivy/kivy/blob/master/setup.cfg>`_. The exact packages in each selector
+`pyproject.toml <https://github.com/kivy/kivy/blob/master/pyproject.toml>`_. The exact packages in each selector
 may change in the future, but the overall goal of each selector will remain as described below.
 
 We offer the following selectors:
@@ -356,50 +383,65 @@ We offer the following selectors:
     `media`: Only the video/audio dependencies required for Kivy to
         be able to play media.
     `full`: All the typical dependencies required for Kivy to run, including video/audio and
-        most optional dependencies.
+        most optional dependencies. On Windows that includes the official GStreamer wheels
+        (the ``gstreamer`` selector below), but not ``gstreamer-restricted``; to get
+        everything, use ``pip install "kivy[full,gstreamer-restricted]"``.
     `dev`: All the additional dependencies required to run Kivy in development mode
         (i.e. it doesn't include the base/media/full dependencies). E.g. any headers required for
         compilation, and all dependencies required to run the tests and creating the docs.
     `tuio`: The dependencies required to make TUIO work (primarily oscpy).
+    `resvg`: The optional `resvg <https://github.com/linebender/resvg>`_ SVG provider
+        (``resvg-py``). ThorVG, which is built into Kivy, stays the default; resvg is
+        used for an SVG that ThorVG cannot load, or first when selected with the
+        ``KIVY_SVG`` and ``KIVY_IMAGE`` environment variables (see :ref:`environment`).
+        Not included in ``full``.
 
-The following selectors install backends packaged as wheels by kivy under the ``Kivy_deps`` namespace.
-They are typically released and versioned to match specific Kivy versions, so we provide selectors
-to facilitate installation (i.e. instead of having to do ``pip install kivy kivy_deps.sdl2==x.y.z``,
-you can now do ``pip install "kivy[sdl2]"`` to automatically install the correct sdl2 for the Kivy
-version).
+The following selectors install optional backends, pinned to the versions this Kivy release
+was tested with.
 
-    `gstreamer`: The gstreamer video/audio backend, if it's available
-        (currently only on Windows)
-    `angle`: A alternate OpenGL backend, if it's available
-        (currently only on Windows)
-    `sdl2`: The window/image/audio backend, if it's available (currently only on Windows,
-        on macOS, Linux and *BSD Unix is already included in the main Kivy wheel).
-    `glew`: A alternate OpenGL backend, if it's available (currently only on Windows)
+    `gstreamer`: GStreamer's official wheels (``gstreamer-libs``, ``gstreamer-plugins``,
+        ``gstreamer-plugins-libs``, ``gstreamer-ext-runtime``), all at one pinned version, for
+        the ``gstplayer`` video and audio providers. Windows only: on Linux GStreamer
+        comes from the system.
+    `gstreamer-restricted`: ``gstreamer`` plus upstream's ``gstreamer-plugins-restricted``
+        wheel, the plugins GStreamer considers patent-encumbered. Among them are the
+        MPEG-TS demuxer that most HLS streams need and the MPEG-PS demuxer for ``.mpg``
+        files. Never installed by another selector.
+        Windows only.
 
-Following are the ``kivy_deps`` dependency wheels:
+.. versionchanged:: 3.0.0
+    The ``angle`` and ``sdl3`` selectors are gone: every Kivy wheel includes SDL3, and the
+    Windows wheels include ANGLE.
 
-* `gstreamer <https://gstreamer.freedesktop.org>`_ (optional)
+Following are Kivy's native dependencies:
 
-  ``kivy_deps.gstreamer`` is an optional dependency which is only needed for audio/video support.
-  We only provide it on Windows, for other platforms it must be installed independently.
-  Alternatively, use `ffpyplayer <https://pypi.org/project/ffpyplayer/>`_  instead.
+* `GStreamer <https://gstreamer.freedesktop.org>`_ (optional)
 
-* `glew <https://glew.sourceforge.net/>`_ and/or
-  `angle <https://github.com/Microsoft/angle>`_
+  Since Kivy 3.0.0 the ``gstplayer`` providers are part of every Linux and Windows
+  wheel and load GStreamer when Kivy runs, so no GStreamer is needed to install Kivy.
+  On Linux, including the Raspberry Pi, they use the system's GStreamer (see the
+  installation page for your distribution). On Windows, Media Foundation plays video
+  by default; GStreamer is an alternative there, from the ``gstreamer`` selector or
+  GStreamer's official installer, selected with ``KIVY_VIDEO=gstplayer``. The old
+  ``kivy_deps.gstreamer`` wheels are no longer used. GStreamer 1.22 or newer is needed
+  on Linux and 1.24 or newer on Windows.
 
-  ``kivy_deps.glew`` and ``kivy_deps.angle`` are for `OpenGL <https://en.wikipedia.org/wiki/OpenGL>`_.
-  You can install both, that is no problem. It is only available on Windows. On other
-  platforms it is not required externally.
+* `angle <https://chromium.googlesource.com/angle/angle>`_
 
-  One can select which of these to use for OpenGL using the
-  ``KIVY_GL_BACKEND`` environment variable: By setting it to ``glew``
-  (the default), ``angle_sdl2``, or ``sdl2``. Here, ``angle_sdl2`` is a substitute for
-  ``glew`` but requires ``kivy_deps.sdl2`` to be installed as well.
+  ANGLE runs `OpenGL ES <https://en.wikipedia.org/wiki/OpenGL_ES>`_ on Direct3D 11 on Windows
+  (and on Metal on macOS and iOS). Kivy's Windows wheels include it, in
+  ``kivy\binary_deps\angle``; ``kivy_deps.angle`` is no longer used.
 
-* `sdl2 <https://libsdl.org>`_
+  The ``KIVY_GL_BACKEND`` environment variable selects how Kivy gets OpenGL on Windows:
+  ``sdl3`` (the default) uses the graphics driver's OpenGL, and ``angle_sdl3`` uses ANGLE,
+  for machines whose OpenGL driver is missing or older than 2.0 (virtual machines, Remote
+  Desktop). See :mod:`kivy.graphics.cgl`. Kivy 2's ``glew`` backend and ``kivy_deps.glew``
+  are no longer used.
 
-  ``kivy_deps.sdl2`` is for window/images/audio and optionally OpenGL. It is only available on Windows
-  and is included in the main Kivy wheel for other platforms.
+* `sdl3 <https://libsdl.org>`_
+
+  SDL3, with SDL3_image, SDL3_mixer and SDL3_ttf, is for window/images/audio/text and
+  OpenGL. Every Kivy wheel includes it; on Windows ``kivy_deps.sdl3`` is no longer used.
 
 Python glossary
 ---------------
@@ -431,7 +473,7 @@ Python is available by typing ``python --version``.
 How to use the command line
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-To execute any of the ``pip`` or ``wheel`` commands given here, you need a *command line* (here also called *console*, *terminal*, `shell <https://en.wikipedia.org/wiki/Unix_shell>`_ or `bash <https://en.wikipedia.org/wiki/Bash_(Unix_shell)>`_, where the last two refer to Linux / *BSD Unix style command lines) and Python must be on the `PATH <https://en.wikipedia.org/wiki/PATH_(variable)>`_.
+To execute any of the ``pip`` or ``wheel`` commands given here, you need a *command line* (here also called *console*, *terminal*, `shell <https://en.wikipedia.org/wiki/Unix_shell>`_ or `bash <https://en.wikipedia.org/wiki/Bash_(Unix_shell)>`_, where the last two refer to Linux / \*BSD Unix style command lines) and Python must be on the `PATH <https://en.wikipedia.org/wiki/PATH_(variable)>`_.
 
 The default command line on Windows is the
 `command prompt <https://www.computerhope.com/issues/chusedos.htm>`_, short *cmd*. The

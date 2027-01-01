@@ -2,7 +2,7 @@
 Image
 =====
 
-The :class:`Image` widget is used to display an image::
+The :class:`Image` widget is used to display an image.
 
 Example in python::
 
@@ -44,7 +44,7 @@ options include:
 - ``"fill"``: stretches to fill widget, may cause distortion.
 - ``"contain"``: maintains aspect ratio and resizes to fit inside widget.
 - ``"cover"``: maintains aspect ratio and stretches to fill widget, may clip
-image.
+  image.
 
 For more details, refer to the :attr:`~kivy.uix.image.Image.fit_mode`.
 
@@ -66,9 +66,57 @@ And in your kivy language file::
                 size: self.width + 20, self.height + 20
                 pos: self.x - 10, self.y - 10
 
+SVG Images
+----------
+
+.. versionadded:: 3.0.0
+
+SVG files are supported via the ThorVG image provider (``img_thorvg_svg``),
+which uses Kivy's internal :mod:`kivy.lib.thorvg` binding.  This binding is
+compiled into Kivy and ships with the official Kivy wheels, so ``.svg``
+files are loaded automatically with no extra install step::
+
+    Image(source='icons/house.svg')
+
+Because SVG is a vector format with no fixed pixel size, the provider
+rasterizes the file to a bitmap.  The rasterization size is determined by:
+
+1. An explicit ``size`` parameter in the ``@image_provider:`` URI (see below).
+2. The SVG's own declared width/height, subject to a configured minimum.
+3. The ``[svg] default_size`` config key (default ``512``), used when the SVG
+   has no declared size or when the declared size is smaller.
+
+To change the global minimum raster size::
+
+    from kivy.config import Config
+    Config.set('svg', 'default_size', '256')  # must be set before first load
+
+Explicit raster size via URI
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+To rasterize an SVG at a specific size (overriding the config default), use
+the ``@image_provider:`` URI with a ``size`` parameter::
+
+    # Rasterize at 128 pixels (aspect ratio preserved)
+    Image(source='@image_provider:thorvg_svg[size=128](icons/house.svg)')
+
+This is useful when you know the maximum display size and want to avoid
+rasterizing at the full 512-pixel default for small icons.
+
+Whatever the requested size, the texture is capped at ``[svg] max_size``
+(``4096`` pixels on the longest side by default), so an SVG with very large
+declared dimensions cannot allocate an unbounded buffer. The default is within
+the texture size limit of most GPUs; lower ``max_size`` for devices with a
+smaller limit. The cap bounds the texture, not the widget: with the default
+``fit_mode`` of ``"scale-down"`` the image is shown at the capped size rather
+than enlarged again. Set ``[svg] max_size`` to ``0`` to disable the cap.
+:class:`~kivy.uix.svg.SvgWidget` rasterizes through its own path and is not
+affected by this setting.
+
 '''
 __all__ = ('Image', 'AsyncImage')
 
+from kivy.clock import Clock
 from kivy.uix.widget import Widget
 from kivy.core.image import Image as CoreImage
 from kivy.resources import resource_find
@@ -266,6 +314,25 @@ class Image(Widget):
     to False.
     '''
 
+    image_provider = StringProperty(None, allownone=True)
+    '''Name of the image provider to use for loading (e.g., 'pil', 'sdl3').
+
+    If None, the default provider selection order is used.
+    Use :meth:`~kivy.core.image.Image.available_providers` to get a list
+    of valid provider names.
+
+    Animated ``webp`` files need the ``'pil'`` provider to play. Other
+    providers may only load the first frame.
+
+    For more information on ``image_provider`` and provider selection strict mode
+    (``KIVY_PROVIDER_STRICT``), see :mod:`kivy.core.image`.
+
+    .. versionadded:: 3.0.0
+
+    :attr:`image_provider` is a :class:`~kivy.properties.StringProperty` and
+    defaults to None.
+    '''
+
     def get_norm_image_size(self):
         if not self.texture:
             return list(self.size)
@@ -325,6 +392,7 @@ class Image(Widget):
         fbind = self.fbind
         fbind('source', update)
         fbind('mipmap', update)
+        fbind('image_provider', update)
 
         # NOTE: Compatibility code due to deprecated properties.
         fbind('keep_ratio', self._update_fit_mode)
@@ -351,11 +419,15 @@ class Image(Widget):
         if not resource:
             self._clear_core_image()
             return
-        source = resource_find(resource)
-        if not source:
-            Logger.error('Image: Not found <%s>' % resource)
-            self._clear_core_image()
-            return
+        # @image_provider: URIs are resolved inside ImageLoader; skip here.
+        if resource.startswith('@image_provider:'):
+            source = resource
+        else:
+            source = resource_find(resource)
+            if not source:
+                Logger.error('Image: Not found <%s>' % resource)
+                self._clear_core_image()
+                return
         if self._coreimage:
             self._coreimage.unbind(on_texture=self._on_tex_change)
         try:
@@ -364,7 +436,8 @@ class Image(Widget):
                 mipmap=self.mipmap,
                 anim_delay=self.anim_delay,
                 keep_data=self.keep_data,
-                nocache=self.nocache
+                nocache=self.nocache,
+                image_provider=self.image_provider
             )
         except Exception:
             Logger.error('Image: Error loading <%s>' % resource)
@@ -457,11 +530,20 @@ class AsyncImage(Image):
 
     def __init__(self, **kwargs):
         self._found_source = None
+        self._found_provider = None
         self._coreimage = None
+        # True while a request still has to report its result.
+        self._load_pending = False
+        self._trigger_cached_load = Clock.create_trigger(self._on_cached_load)
         global Loader
         if not Loader:
             from kivy.loader import Loader
+        # Setting source starts the request, so set the provider first.
+        if 'image_provider' in kwargs:
+            provider = kwargs.pop('image_provider')
+            kwargs = {'image_provider': provider, **kwargs}
         self.fbind('source', self._load_source)
+        self.fbind('image_provider', self._load_source)
         super().__init__(**kwargs)
 
     def _load_source(self, *args):
@@ -475,12 +557,21 @@ class AsyncImage(Image):
                 Logger.error('AsyncImage: Not found <%s>' % self.source)
                 self._clear_core_image()
                 return
+        # image_provider can change after the load has started, so keep the one
+        # that the image is cached with.
         self._found_source = source
+        self._found_provider = self.image_provider
+        if self._coreimage:
+            # A request that is replaced here must not report its result.
+            self._coreimage.unbind(
+                on_load=self._on_source_load, on_error=self._on_source_error
+            )
         self._coreimage = image = Loader.image(
             source,
             nocache=self.nocache,
             mipmap=self.mipmap,
-            anim_delay=self.anim_delay
+            anim_delay=self.anim_delay,
+            image_provider=self._found_provider
         )
         image.bind(
             on_load=self._on_source_load,
@@ -488,8 +579,21 @@ class AsyncImage(Image):
             on_texture=self._on_tex_change
         )
         self.texture = image.texture
+        if not image.loaded:
+            self._load_pending = True
+        elif self._load_pending:
+            # A cached image never fires on_load, but it replaced a request
+            # that would have. Wait a frame, so that handlers bound after the
+            # source still get the event.
+            self._trigger_cached_load()
+
+    def _on_cached_load(self, *args):
+        if self._load_pending and self._coreimage.loaded:
+            self._load_pending = False
+            self.dispatch('on_load')
 
     def _on_source_load(self, value):
+        self._load_pending = False
         image = self._coreimage.image
         if not image:
             return
@@ -497,6 +601,7 @@ class AsyncImage(Image):
         self.dispatch('on_load')
 
     def _on_source_error(self, instance, error=None):
+        self._load_pending = False
         self.dispatch('on_error', error)
 
     def on_error(self, error):
@@ -511,9 +616,12 @@ class AsyncImage(Image):
 
     def _clear_core_image(self):
         if self._coreimage:
-            self._coreimage.unbind(on_load=self._on_source_load)
+            self._coreimage.unbind(
+                on_load=self._on_source_load, on_error=self._on_source_error
+            )
         super()._clear_core_image()
         self._found_source = None
+        self._load_pending = False
 
     def _on_tex_change(self, *largs):
         if self._coreimage:
@@ -524,5 +632,7 @@ class AsyncImage(Image):
 
     def remove_from_cache(self):
         if self._found_source:
-            Loader.remove_from_cache(self._found_source)
+            Loader.remove_from_cache(
+                self._found_source, image_provider=self._found_provider
+            )
         super().remove_from_cache()

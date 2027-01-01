@@ -80,7 +80,7 @@ cdef class Context:
 
     cdef void dealloc_texture(self, Texture texture):
         cdef array arr
-        if texture._nofree or texture.__class__ is TextureRegion:
+        if texture._nofree or isinstance(texture, TextureRegion):
             return
         if texture.id > 0:
             arr = self.lr_texture
@@ -214,6 +214,9 @@ cdef class Context:
             Logger.trace('Context: unset texture id %r' % texture)
             texture._id = -1
 
+        # An exception in the last reload could have left images there.
+        Texture._sequenced_textures.clear()
+
         # First time, only reload base texture
         for item in l:
             texture = item()
@@ -222,6 +225,8 @@ cdef class Context:
             Logger.trace('Context: >> reload base texture %r' % texture)
             texture.reload()
             Logger.trace('Context: << reload base texture %r' % texture)
+
+        Texture._sequenced_textures.clear()
 
         # Second time, update texture region id
         for item in l:
@@ -276,6 +281,24 @@ cdef class Context:
         cgl.glFinish()
         dt = time() - start
         Logger.info('Context: Reloading done in %2.4fs' % dt)
+
+    cdef void reload_dependents(self, Texture owner):
+        '''(internal) Reload the regions and framebuffers of a texture whose
+        image was still being downloaded during :meth:`reload`.
+        '''
+        cdef Texture texture
+        cdef Fbo fbo
+        for item in self.l_texture[:]:
+            texture = item()
+            if isinstance(texture, TextureRegion) and texture.id == owner.id:
+                texture.reload()
+        for item in self.l_fbo[:]:
+            fbo = item()
+            if (fbo is not None and fbo._texture is not None and
+                    fbo._texture.id == owner.id):
+                # it was attached to the empty texture
+                self.dealloc_fbo(fbo)
+                fbo.reload()
 
     def flag_update_canvas(self):
         cdef Canvas canvas

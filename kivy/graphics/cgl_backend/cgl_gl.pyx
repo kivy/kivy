@@ -102,7 +102,7 @@ cdef extern from "gl_redirect.h":
     void (__stdcall *glSampleCoverage)(GLclampf value, GLboolean invert) nogil
     void (__stdcall *glScissor)(GLint, GLint, GLsizei, GLsizei) nogil
     void (__stdcall *glShaderBinary)(GLsizei, const GLuint *, GLenum, const void *, GLsizei) nogil
-    void (__stdcall *glShaderSource)(GLuint, GLsizei, const GLchar**, const GLint *) nogil
+    void (__stdcall *glShaderSource)(GLuint, GLsizei, const GLchar* const *, const GLint *) nogil
     void (__stdcall *glStencilFunc)(GLenum func, GLint ref, GLuint mask) nogil
     void (__stdcall *glStencilFuncSeparate)(GLenum face, GLenum func, GLint ref, GLuint mask) nogil
     void (__stdcall *glStencilMask)(GLuint mask) nogil
@@ -152,7 +152,9 @@ def init_backend():
 
 
 cpdef link_static():
-    IF USE_OPENGL_MOCK:
+    # On Windows the system OpenGL library only exports OpenGL 1.1: every
+    # backend there loads the functions at run time instead.
+    IF USE_OPENGL_MOCK or PLATFORM == "win32":
         pass
     ELSE:
         cgl.glActiveTexture = glActiveTexture

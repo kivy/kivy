@@ -103,8 +103,12 @@ class Cache(object):
 
         limit = cat['limit']
 
-        if limit is not None and len(Cache._objects[category]) >= limit:
-            Cache._purge_oldest(category)
+        if limit is not None:
+            objects = Cache._objects[category]
+            # replacing an existing key does not grow the category
+            new_size = len(objects) + (key not in objects)
+            if new_size > limit:
+                Cache._purge_oldest(category)
 
         Cache._objects[category][key] = {
             'object': obj,
@@ -193,14 +197,14 @@ class Cache(object):
         import heapq
         time = Clock.get_time()
         heap_list = []
-        for key in Cache._objects[category]:
+        for key in list(Cache._objects[category]):
             obj = Cache._objects[category][key]
             if obj['lastaccess'] == obj['timestamp'] == time:
                 continue
             heapq.heappush(heap_list, (obj['lastaccess'], key))
             Logger.trace('Cache: <<< %f' % obj['lastaccess'])
         n = 0
-        while n <= maxpurge:
+        while n < maxpurge:
             try:
                 n += 1
                 lastaccess, key = heapq.heappop(heap_list)
@@ -232,9 +236,10 @@ class Cache(object):
                 lastaccess = Cache._objects[category][key]['lastaccess']
                 objtimeout = Cache._objects[category][key]['timeout']
 
-                # take the object timeout if available
-                if objtimeout is not None:
-                    timeout = objtimeout
+                # take the object timeout if available, else the category's
+                timeout = (
+                    objtimeout if objtimeout is not None
+                    else Cache._categories[category]['timeout'])
 
                 # no timeout, cancel
                 if timeout is None:
