@@ -966,6 +966,17 @@ class TextInputGraphicTest(GraphicUnitTest):
         self.assertEqual(ti.scroll_x, ti.get_max_scroll_x())
         self.assertLess(ti.scroll_x, long_scroll)
 
+    def test_cursor_clipped_by_top_padding_only(self):
+        ti = TextInput(
+            text='hello', size_hint=(None, None), size=(200, 100),
+            padding=(0, 0, 0, 40)
+        )
+        self.render(ti)
+        ti.cursor = (0, 0)
+        self.advance_frames(1)
+
+        self.assertEqual(ti._cursor_visual_pos[1], int(ti.cursor_pos[1]))
+
 
 def ti_height_for_x_lines(ti, x):
     """Calculate TextInput height required to display x lines in viewport.
