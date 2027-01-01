@@ -98,10 +98,18 @@ def test_dynamic_glsl_change_updates_schedule(kivy_window):
 
 @requires_graphics
 def test_static_effect_redraws_initial_child_resize_and_glsl(kivy_window):
-    from kivy.base import EventLoop
+    from kivy.clock import Clock
     from kivy.graphics import Color, Rectangle
+    from kivy.lang import Builder
     from kivy.uix.effectwidget import EffectWidget, InvertEffect
     from kivy.uix.widget import Widget
+
+    def _render_frame():
+        Clock.tick()
+        Builder.sync()
+        Clock.tick_draw()
+        Builder.sync()
+        kivy_window.dispatch('on_draw')
 
     def _center_pixel(fbo):
         w, h = int(fbo.size[0]), int(fbo.size[1])
@@ -119,19 +127,19 @@ def test_static_effect_redraws_initial_child_resize_and_glsl(kivy_window):
     ew.add_widget(child)
     kivy_window.add_widget(ew)
     try:
-        EventLoop.idle()
+        _render_frame()
         r, g, b, a = _center_pixel(ew.fbo_list[-1])
         assert r < 200 and g == 255 and b == 255 and a == 255
 
         col.rgba = (0, 1, 0, 1)
-        EventLoop.idle()
+        _render_frame()
         r, g, b, a = _center_pixel(ew.fbo_list[-1])
         assert r == 255 and g < 200 and b == 255 and a == 255
 
         ew.size = (120, 120)
         child.size = (120, 120)
         rect.size = (120, 120)
-        EventLoop.idle()
+        _render_frame()
         r, g, b, a = _center_pixel(ew.fbo_list[-1])
         assert r == 255 and g < 200 and b == 255 and a == 255
 
@@ -139,7 +147,7 @@ def test_static_effect_redraws_initial_child_resize_and_glsl(kivy_window):
             'vec4 effect(vec4 color, sampler2D texture, vec2 tc, vec2 c) '
             '{ return vec4(0.0, 0.0, 1.0, 1.0); }'
         )
-        EventLoop.idle()
+        _render_frame()
         assert _center_pixel(ew.fbo_list[-1]) == (0, 0, 255, 255)
     finally:
         kivy_window.remove_widget(ew)
@@ -148,10 +156,18 @@ def test_static_effect_redraws_initial_child_resize_and_glsl(kivy_window):
 
 @requires_graphics
 def test_static_effect_chain_redraws_downstream_on_glsl_change(kivy_window):
-    from kivy.base import EventLoop
+    from kivy.clock import Clock
     from kivy.graphics import Color, Rectangle
+    from kivy.lang import Builder
     from kivy.uix.effectwidget import EffectBase, EffectWidget, InvertEffect
     from kivy.uix.widget import Widget
+
+    def _render_frame():
+        Clock.tick()
+        Builder.sync()
+        Clock.tick_draw()
+        Builder.sync()
+        kivy_window.dispatch('on_draw')
 
     def _center_pixel(fbo):
         w, h = int(fbo.size[0]), int(fbo.size[1])
@@ -175,7 +191,7 @@ def test_static_effect_chain_redraws_downstream_on_glsl_change(kivy_window):
     ew.add_widget(child)
     kivy_window.add_widget(ew)
     try:
-        EventLoop.idle()
+        _render_frame()
         r, g, b, a = _center_pixel(ew.fbo_list[-1])
         assert r < 200 and g == 255 and b == 255 and a == 255
 
@@ -183,7 +199,7 @@ def test_static_effect_chain_redraws_downstream_on_glsl_change(kivy_window):
             'vec4 effect(vec4 color, sampler2D texture, vec2 tc, vec2 c) '
             '{ return vec4(0.0, 1.0, 0.0, 1.0); }'
         )
-        EventLoop.idle()
+        _render_frame()
         r, g, b, a = _center_pixel(ew.fbo_list[-1])
         assert r == 255 and g < 200 and b == 255 and a == 255
     finally:
