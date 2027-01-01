@@ -3072,13 +3072,12 @@ class ScrollView(StencilView):
         if not self.parent:
             return
 
-        # if _viewport is layout and has pending operation, reschedule
-        if hasattr(self._viewport, "do_layout"):
-            if self._viewport._trigger_layout.is_triggered:
-                Clock.schedule_once(
-                    lambda *dt: self.scroll_to(widget, padding, animate)
-                )
-                return
+        # if any layout in the content is pending, reschedule
+        if self._layout_pending():
+            Clock.schedule_once(
+                lambda *dt: self.scroll_to(widget, padding, animate)
+            )
+            return
 
         if isinstance(padding, (int, float)):
             padding = (padding, padding)
@@ -3100,7 +3099,14 @@ class ScrollView(StencilView):
 
         dsx, dsy = self.convert_distance_to_scroll(dx, dy)
         sxp = min(1, max(0, self.scroll_x - dsx))
-        syp = min(1, max(0, self.scroll_y - dsy))
+        if self._viewport and self._viewport.height <= self.height:
+            # The content fits vertically, so there is nothing to scroll to.
+            # With overscroll its resting position is the top; otherwise keep
+            # the scroll_y that was set.
+            syp = (1.0 if (self.do_scroll_y and self.always_overscroll)
+                   else self.scroll_y)
+        else:
+            syp = min(1, max(0, self.scroll_y - dsy))
 
         # Stop any existing motion before starting new animation
         if self.effect_x:
@@ -3116,6 +3122,17 @@ class ScrollView(StencilView):
         else:
             self.scroll_x = sxp
             self.scroll_y = syp
+
+    def _layout_pending(self):
+        # True if a layout anywhere in the content has yet to run, so that
+        # sizes and positions may be out of date.
+        if not self._viewport:
+            return False
+        for node in self._viewport.walk(restrict=True):
+            trigger = getattr(node, "_trigger_layout", None)
+            if trigger is not None and trigger.is_triggered:
+                return True
+        return False
 
     def convert_distance_to_scroll(self, dx, dy):
         '''Convert a distance in pixels to a scroll distance, depending on the
