@@ -166,6 +166,85 @@ class ActionBarTestCase(GraphicUnitTest):
         self.assertIs(overflow.parent, view)
         self.assertEqual(overflow._dropdown.container.children, [button])
 
+    @staticmethod
+    def _count_red_pixels(btn):
+        from kivy.graphics import ClearBuffers, ClearColor, Fbo
+
+        orig_pos, orig_size = btn.pos, btn.size
+        btn.pos, btn.size = (0, 0), (200, 60)
+        try:
+            btn.texture_update()
+            Builder.sync()
+            fbo = Fbo(size=(200, 60))
+            with fbo:
+                ClearColor(0, 0, 0, 0)
+                ClearBuffers()
+            fbo.add(btn.canvas)
+            fbo.draw()
+            fbo.remove(btn.canvas)
+            px = fbo.pixels
+        finally:
+            btn.pos, btn.size = orig_pos, orig_size
+        return sum(
+            1
+            for i in range(0, len(px), 4)
+            if px[i] > 200 and px[i + 1] < 50
+            and px[i + 2] < 50 and px[i + 3] > 100
+        )
+
+    def test_disabled_icon_button_hides_text(self):
+        from kivy.uix.actionbar import ActionButton, ActionToggleButton
+
+        icon = 'atlas://data/images/defaulttheme/audio-volume-high'
+        for cls in (ActionButton, ActionToggleButton):
+            with self.subTest(cls=cls.__name__):
+                btn = cls(
+                    text='AAAA',
+                    icon=icon,
+                    disabled=True,
+                    disabled_color=(1, 0, 0, 1),
+                    background_color=(0, 0, 0, 0),
+                )
+                self.assertEqual(self._count_red_pixels(btn), 0)
+
+                btn.icon = ''
+                self.assertGreater(self._count_red_pixels(btn), 0)
+                self.assertEqual(list(btn.disabled_color), [1, 0, 0, 1])
+
+                btn.icon = icon
+                self.assertEqual(self._count_red_pixels(btn), 0)
+                self.assertEqual(list(btn.disabled_color), [1, 0, 0, 1])
+
+    def test_disabled_icon_button_overflow_toggle(self):
+        from kivy.uix.actionbar import (
+            ActionButton, ActionPrevious, ActionView,
+        )
+
+        icon = 'atlas://data/images/defaulttheme/audio-volume-high'
+        view = ActionView()
+        button = ActionButton(
+            text='AAAA',
+            icon=icon,
+            disabled=True,
+            disabled_color=(1, 0, 0, 0.8),
+            background_color=(0, 0, 0, 0),
+        )
+        view.add_widget(ActionPrevious())
+        view.add_widget(button)
+
+        view.width = 1000
+        self.assertFalse(button.inside_group)
+        self.assertEqual(self._count_red_pixels(button), 0)
+
+        view.width = 1
+        self.assertTrue(button.inside_group)
+        self.assertGreater(self._count_red_pixels(button), 0)
+
+        view.width = 1000
+        self.assertFalse(button.inside_group)
+        self.assertEqual(self._count_red_pixels(button), 0)
+        self.assertAlmostEqual(button.disabled_color[3], 0.8)
+
     def test_1_openclose(self, *args):
         # click on Group 2 to open its DropDown
         # - DropDown shows up
