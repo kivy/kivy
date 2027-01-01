@@ -279,6 +279,7 @@ from os import fspath, PathLike
 from pathlib import Path
 from kivy.config import ConfigParser
 from functools import partial
+from math import isclose
 from kivy.clock import Clock
 from kivy.weakmethod import WeakMethod
 from kivy.logger import Logger
@@ -631,9 +632,9 @@ cdef class Property:
 cdef class NumericProperty(Property):
     '''Property that represents a numeric value.
 
-    It only accepts the int or float numeric data type or a string that can be
-    converted to a number as shown below. For other numeric types use ObjectProperty
-    or use errorhandler to convert it to an int/float.
+    It accepts a plain int or float, a string that can be converted to a number,
+    or a (value, unit) pair as shown below. Convert other numeric types with
+    int() or float() before assigning them, or use ObjectProperty.
 
     It does not support numpy numbers so they must be manually converted to int/float.
     E.g. ``widget.num = np.arange(4)[0]`` will raise an exception. Numpy arrays are not
@@ -751,10 +752,12 @@ cdef class NumericProperty(Property):
             return self.parse_list(obj, x[0], x[1], ps)
         else:
             raise ValueError(
-                '%s.%s has an invalid format (got %r). Consider using ObjectProperty '
-                'or use errorhandler to convert to a number' % (
-                obj.__class__.__name__,
-                self.name, x))
+                f'{obj.__class__.__name__}.{self.name} has an invalid format '
+                f'(got value {x!r}, of type {type.__repr__(tp)}), '
+                'expected a plain int or float, a str, or a (value, unit) pair. '
+                'Convert other number types with int() or float() first, '
+                'or use ObjectProperty.'
+            )
 
     cdef float parse_str(
             self, EventDispatcher obj, value, NumericPropertyStorage ps) except *:
@@ -1073,8 +1076,9 @@ class ObservableDict(dict):
         try:
             return self._weak_return(self.__getitem__(attr))
         except KeyError:
-            return self._weak_return(
-                            super(ObservableDict, self).__getattr__(attr))
+            raise AttributeError(
+                f"{type(self).__name__!r} object has no attribute {attr!r}"
+            ) from None
 
     def __setattr__(self, attr, value):
         if attr in ('prop', 'obj'):
@@ -1247,6 +1251,39 @@ cdef class BoundedNumericProperty(Property):
             numeric value that will be accepted.
             If a `max` parameter is included, this specifies the maximum
             numeric value that will be accepted.
+
+    .. note:: **Limits and floating point**
+
+        The type of `min` and `max` decides how a value is compared:
+
+        - `int` limits are exact.
+        - `float` limits are stored in single precision (about 7 digits), so
+          a value that is past the limit by up to about 1 part in a million is
+          accepted. :attr:`bounds`, :meth:`get_min` and :meth:`get_max` can
+          return a slightly different number, e.g. 0.10000000149 for 0.1.
+        - A limit of zero is always exact.
+
+        A `float` limit can't tell apart steps that are too small. As a rule, if
+        the limit divided by the smallest step is more than about 500,000, use
+        `int` instead. A step of 0.01 is fine with `max=100.0`, but with
+        `max=10000.0` the value 10000.01 is accepted.
+
+        Repeated steps also add up rounding errors: subtracting 0.05 from 1.0
+        twenty times ends slightly below 0, so `min=0.0` raises a ValueError.
+
+        To avoid this, use `int` for both the limits and the values, and convert
+        when you need the fraction::
+
+            class Player(EventDispatcher):
+                # percent, use volume / 100 to get 0.0 - 1.0
+                volume = BoundedNumericProperty(50, min=0, max=100)
+
+        The same works for cents or milliseconds. If you need floats, limit the
+        result with an `errorhandler`::
+
+            shade = BoundedNumericProperty(
+                0.5, min=0.0, max=1.0,
+                errorhandler=lambda x: max(0.0, min(1.0, x)))
     '''
     def __cinit__(self):
         self.use_min = 0
@@ -1386,7 +1423,7 @@ cdef class BoundedNumericProperty(Property):
                     self.name, _min))
         elif ps.bnum_use_min == 2:
             _f_min = ps.bnum_f_min
-            if value < _f_min:
+            if value < _f_min and not isclose(value, _f_min, rel_tol=1e-6):
                 raise ValueError('%s.%s is below the minimum bound (%f)' % (
                     obj.__class__.__name__,
                     self.name, _f_min))
@@ -1398,7 +1435,7 @@ cdef class BoundedNumericProperty(Property):
                     self.name, _max))
         elif ps.bnum_use_max == 2:
             _f_max = ps.bnum_f_max
-            if value > _f_max:
+            if value > _f_max and not isclose(value, _f_max, rel_tol=1e-6):
                 raise ValueError('%s.%s is above the maximum bound (%f)' % (
                     obj.__class__.__name__,
                     self.name, _f_max))
@@ -1932,9 +1969,12 @@ cdef class VariableListProperty(Property):
             try:
                 original = list(x)
             except Exception as e:
-                raise ValueError('%s.%s has an invalid format (got %r)' % (
-                    obj.__class__.__name__,
-                    self.name, x)) from e
+                raise ValueError(
+                    f'{obj.__class__.__name__}.{self.name} has an invalid format '
+                    f'(got value {x!r}, of type {type.__repr__(tp)}), '
+                    'expected a plain int or float, a str, or a list or tuple '
+                    'of these. Convert other number types with int() or float() first.'
+                ) from e
 
             l = len(original)
             if l == 1:
@@ -1996,9 +2036,12 @@ cdef class VariableListProperty(Property):
                     self.name, x))
             return self.parse_list(obj, x[0], x[1], ps)
         except Exception as e:
-            raise ValueError('%s.%s has an invalid format (got %r)' % (
-                obj.__class__.__name__,
-                self.name, x)) from e
+            raise ValueError(
+                f'{obj.__class__.__name__}.{self.name} has an invalid format '
+                f'(got value {x!r}, of type {type.__repr__(tp)}), '
+                'expected a plain int or float, a str, or a (value, unit) pair. '
+                'Convert other number types with int() or float() first.'
+            ) from e
 
     cdef float parse_str(
             self, EventDispatcher obj, value, VariableListPropertyStorage ps
@@ -2327,7 +2370,7 @@ cdef class ColorProperty(Property):
     '''Property that represents a color. The assignment can take either:
 
     - a collection of 3 or 4 float values between 0-1 (kivy default)
-    - a string in the format #rrggbb or #rrggbbaa
+    - a string in the format #rgb, #rgba, #rrggbb or #rrggbbaa
     - a string representing color name (eg. 'red', 'yellow', 'green')
 
     Object :obj:`~kivy.utils.colormap` is used to retrieve color from color
@@ -2349,6 +2392,9 @@ cdef class ColorProperty(Property):
         with float values between 0-1.
         Assingning color name as value is now supported.
         Value `None` is allowed as default value for property.
+
+    .. versionchanged:: 3.0.0
+        Shorthand hex strings ``#rgb`` and ``#rgba`` are now accepted.
     '''
 
     def __init__(self, defaultvalue=0, **kw):

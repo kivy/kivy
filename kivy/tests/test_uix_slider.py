@@ -151,6 +151,28 @@ class SliderMoveTestCase(GraphicUnitTest):
         self.render(layout)
 
 
+class SliderValuePosTestCase(GraphicUnitTest):
+    framecount = 0
+
+    def test_no_length(self):
+        # the padding takes the whole length: only the minimum can be selected
+        for size in ((0, 0), (32, 32), (20, 20)):
+            for orientation in ('horizontal', 'vertical'):
+                slider = Slider(min=10, max=20, value=15, padding=16,
+                                size=size, orientation=orientation)
+                slider.value_pos = (5, 5)
+                self.assertEqual(slider.value, 10)
+
+    def test_set_value_pos(self):
+        slider = Slider(min=10, max=20, padding=16, size=(132, 32))
+        slider.value_pos = (16 + 50, 0)
+        self.assertEqual(slider.value, 15)
+        slider.orientation = 'vertical'
+        slider.size = (32, 132)
+        slider.value_pos = (0, 16 + 25)
+        self.assertEqual(slider.value, 12.5)
+
+
 if __name__ == '__main__':
     import unittest
     unittest.main()

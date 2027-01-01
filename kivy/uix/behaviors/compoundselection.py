@@ -394,12 +394,13 @@ class CompoundSelectionBehavior(object):
                     s = None
 
             if s is not None:
-                if s not in keys:  # don't keep adding while holding down
+                # keep the key's own name, which select_with_key_up removes
+                if text not in keys:  # don't keep adding while holding down
                     if time() - self._last_key_time <= self.text_entry_timeout:
                         self._word_filter += s
                     else:
                         self._word_filter = s
-                    keys.append(s)
+                    keys.append(text)
 
                 self._last_key_time = time()
                 node, idx = self.goto_node(self._word_filter, node_src,

@@ -10,6 +10,7 @@ It's only built when Skia's static libraries are found. See
 '''
 
 from kivy.lib.skia._skia import (
-    MILESTONE, SkiaMask, SkiaSurface, init_icu)
+    MILESTONE, SkiaMask, SkiaSurface, count_system_families, init_icu)
 
-__all__ = ('MILESTONE', 'SkiaMask', 'SkiaSurface', 'init_icu')
+__all__ = (
+    'MILESTONE', 'SkiaMask', 'SkiaSurface', 'count_system_families', 'init_icu')

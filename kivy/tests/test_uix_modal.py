@@ -2,6 +2,8 @@
 from kivy.tests import async_run, UnitKivyApp
 from math import isclose
 
+import pytest
+
 
 def modal_app():
     """ test app factory function. """
@@ -99,3 +101,66 @@ async def test_modal_app(kivy_app):
         pass
     assert modal._window is None
     assert not modal._is_open
+
+
+@pytest.mark.parametrize('animation', [True, False])
+@async_run(app_cls_func=modal_app)
+async def test_dismiss_before_first_frame(kivy_app, animation):
+    modal = kivy_app.root.modal
+    modal._anim_duration = 0
+    events = []
+    modal.bind(on_open=lambda *_: events.append('open'),
+               on_dismiss=lambda *_: events.append('dismiss'))
+
+    modal.open()
+    modal.dismiss(animation=animation)
+    await kivy_app.wait_clock_frames(2)
+    assert events == ['dismiss']
+    assert modal.parent is None
+
+    modal.open()
+    await kivy_app.wait_clock_frames(2)
+    assert events == ['dismiss', 'open']
+    modal.dismiss(animation=False)
+
+
+@async_run(app_cls_func=modal_app)
+async def test_veto_during_open(kivy_app):
+    modal = kivy_app.root.modal
+    modal._anim_duration = 0
+    opened = []
+    modal.bind(on_open=opened.append, on_dismiss=lambda *_: True)
+
+    modal.open()
+    modal.dismiss()
+    await kivy_app.wait_clock_frames(2)
+    assert opened == [modal]
+    assert modal.parent is not None
+    modal.dismiss(force=True, animation=False)
+
+
+@pytest.mark.parametrize('open_animation', [True, False])
+@pytest.mark.parametrize('dismiss_animation', [True, False])
+@async_run(app_cls_func=modal_app)
+async def test_dismiss_in_pre_open(kivy_app, open_animation, dismiss_animation):
+    modal = kivy_app.root.modal
+    modal._anim_duration = 0
+    opened = []
+
+    def cancel_open(*_args):
+        modal.dismiss(animation=dismiss_animation)
+
+    modal.bind(on_pre_open=cancel_open, on_open=opened.append)
+    modal.open(animation=open_animation)
+    await kivy_app.wait_clock_frames(3)
+    assert modal.parent is None
+    assert not modal._is_open
+    assert not opened
+
+    modal.unbind(on_pre_open=cancel_open)
+    modal.open(animation=open_animation)
+    await kivy_app.wait_clock_frames(3)
+    assert modal.parent is not None
+    assert opened == [modal]
+    modal.dismiss(animation=False)
+    assert modal.parent is None

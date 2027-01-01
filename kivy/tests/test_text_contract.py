@@ -860,10 +860,11 @@ class TestCorpus:
             label = make(case['text'], **options)
             assert label.size[0] > 1
             if not options['markup']:
-                # marks above or below a letter can make its line higher
+                # Marks above or below a letter can make its line higher, by
+                # 2 pixels for Thai at the smallest size.
                 height = label.get_extents('')[1]
                 assert_close([label.size[1]], [lines * height],
-                             lines * max(1, height * 0.1))
+                             lines * max(2, height * 0.1))
 
     def test_height_follows_the_font_size(
             self, request, provider, make, case):
@@ -897,13 +898,7 @@ class TestCorpus:
         assert ink_box(label) is not None
 
     @requires_graphics
-    def test_text_is_painted_the_way_it_was_measured(
-            self, request, provider, make, case):
-        if case['id'] in ('arabic', 'hebrew', 'hindi', 'thai', 'khmer',
-                          'myanmar', 'korean'):
-            known_bug(request, provider, ['sdl3'],
-                      'font_script_name and font_direction are not used to '
-                      'measure a text before the first text is painted')
+    def test_text_is_painted_the_way_it_was_measured(self, make, case):
         # No other test uses this size. Providers keep fonts open, and what
         # was painted with a font before must not matter here.
         font_size = 30 + (CORPUS['texts'].index(case) + 1) / 100
