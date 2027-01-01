@@ -331,6 +331,22 @@ def test_dictcheck(self, set_name):
     self.assertEqual(a.get(wid), {'foo': 'bar'})
 
 
+def test_dictproperty_attribute_access():
+    from kivy.properties import DictProperty
+
+    class Widget(EventDispatcher):
+        my_dict = DictProperty({'foo': 'bar'})
+
+    widget = Widget()
+    assert widget.my_dict.foo == 'bar'
+    with pytest.raises(AttributeError) as exc:
+        widget.my_dict.cheese
+    assert str(exc.value) == "'ObservableDict' object has no attribute 'cheese'"
+    assert exc.value.__suppress_context__
+    assert not hasattr(widget.my_dict, 'cheese')
+    assert getattr(widget.my_dict, 'cheese', None) is None
+
+
 @pytest.mark.parametrize('set_name', [True, False])
 def test_propertynone(self, set_name):
     from kivy.properties import NumericProperty
@@ -811,6 +827,10 @@ def test_color_property(self, set_name):
 
     color.set(wid, "#00ff00")
     self.assertEqual(color.get(wid), [0, 1, 0, 1])
+    color.set(wid, '#f00')
+    self.assertEqual(color.get(wid), [1, 0, 0, 1])
+    color.set(wid, '#f008')
+    self.assertEqual(color.get(wid), [1, 0, 0, 0x88 / 255])
 
     color.set(wid, "#7f7fff7f")
     self.assertEqual(color.get(wid)[0], 127 / 255.)
