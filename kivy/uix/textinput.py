@@ -167,7 +167,7 @@ import sys
 import math
 from os import environ
 from weakref import ref
-from itertools import chain, islice
+from itertools import islice
 
 from kivy.animation import Animation
 from kivy.base import EventLoop
@@ -526,6 +526,7 @@ class TextInput(FocusBehavior, Widget):
         self._selection_from = None
         self._selection_to = None
         self._selection_callback = None
+        self._shifted_lines = None
         self._handle_left = None
         self._handle_right = None
         self._handle_middle = None
@@ -898,6 +899,8 @@ class TextInput(FocusBehavior, Widget):
         do_undo/ctrl+z. This function is automatically called when
         `ctrl+r` keys are pressed.
         '''
+        if self.readonly:
+            return
         self._remove_ime_composition()
         try:
             x_item = self._redo.pop()
@@ -912,8 +915,7 @@ class TextInput(FocusBehavior, Widget):
                 self.cursor = _get_cusror_from_index(x_item['redo_command'])
                 self.do_backspace(from_undo=True)
             elif undo_type == 'shiftln':
-                direction, rows, cursor = x_item['redo_command'][1:]
-                self._shift_lines(direction, rows, cursor, True)
+                self._shift_lines(*x_item['redo_command'][1:], from_undo=True)
             else:
                 # delsel
                 cindex, scindex = x_item['redo_command']
@@ -936,6 +938,8 @@ class TextInput(FocusBehavior, Widget):
         call to reset_undo().
         This function is automatically called when `ctrl+z` keys are pressed.
         '''
+        if self.readonly:
+            return
         self._remove_ime_composition()
         try:
             x_item = self._undo.pop()
@@ -956,8 +960,7 @@ class TextInput(FocusBehavior, Widget):
                     self.cursor = self.get_cursor_from_index(
                         self.cursor_index() - 1)
             elif undo_type == 'shiftln':
-                direction, rows, cursor = x_item['undo_command'][1:]
-                self._shift_lines(direction, rows, cursor, True)
+                self._shift_lines(*x_item['undo_command'][1:], from_undo=True)
             else:
                 # delsel
                 substring = x_item['undo_command'][2:][0]
@@ -1116,125 +1119,114 @@ class TextInput(FocusBehavior, Widget):
             return col, row
 
     def _expand_range(self, ifrom, ito=None):
+        # Extend the range to whole lines, including the last line break
         if ito is None:
             ito = ifrom
-        rfrom = self.get_cursor_from_index(ifrom)[1]
-        rtcol, rto = self.get_cursor_from_index(ito)
-        rfrom, rto = self._expand_rows(rfrom, rto + 1 if rtcol else rto)
-
-        return (self.cursor_index((0, rfrom)),
-                self.cursor_index((0, rto)))
-
-    def _expand_rows(self, rfrom, rto=None):
-        if rto is None or rto == rfrom:
-            rto = rfrom + 1
-        lines = self._lines
-        flags = list(reversed(self._lines_flags))
-        while rfrom > 0 and not (flags[rfrom - 1] & FL_IS_NEWLINE):
-            rfrom -= 1
-        rmax = len(lines) - 1
-        while 0 < rto < rmax and not (flags[rto - 1] & FL_IS_NEWLINE):
-            rto += 1
-        return max(0, rfrom), min(rmax, rto)
+        text = self.text
+        # setting the text keeps the selection, which can reach past the end
+        ifrom, ito = min(ifrom, len(text)), min(ito, len(text))
+        start = text.rfind('\n', 0, ifrom) + 1
+        if ito > ifrom and text[ito - 1] == '\n':
+            return start, ito
+        return start, text.find('\n', ito) + 1 or len(text)
 
     def _shift_lines(
-        self, direction, rows=None, old_cursor=None, from_undo=False
+        self, direction, line_range=None, cursor_index=None, from_undo=False
     ):
+        # line_range has the numbers of the first and the last line to move.
+        # A wrapped line has several rows, but it moves as a whole.
+        # The IME keeps composing whatever happens to the text, so wait for it.
+        # Undo and redo have removed the composition already.
+        if self._ime_composition:
+            return
+
         if self._selection_callback:
             if from_undo:
                 self._selection_callback.cancel()
+                self._selection_callback = None
             else:
                 return
 
-        lines = self._lines
-        flags = list(reversed(self._lines_flags))
-        labels = self._lines_labels
-        rects = self._lines_rects
-        orig_cursor = self.cursor
-        sel = None
-        if old_cursor is not None:
-            self.cursor = old_cursor
-
-        if not rows:
-            sindex = self.selection_from
-            eindex = self.selection_to
-            if (sindex or eindex) and sindex != eindex:
-                sindex, eindex = tuple(sorted((sindex, eindex)))
-                sindex, eindex = self._expand_range(sindex, eindex)
-            else:
-                sindex, eindex = self._expand_range(self.cursor_index())
-            srow = self.get_cursor_from_index(sindex)[1]
-            erow = self.get_cursor_from_index(eindex)[1]
-            sel = sindex, eindex
-
-            if direction < 0 and srow > 0:
-                psrow, perow = self._expand_rows(srow - 1)
-                rows = ((srow, erow), (psrow, perow))
-            elif direction > 0 and erow < len(lines) - 1:
-                psrow, perow = self._expand_rows(erow)
-                rows = ((srow, erow), (psrow, perow))
-
+        text = self.text
+        if cursor_index is None:
+            cursor_index = self.cursor_index()
+        if line_range is None:
+            start, end = self.selection_from, self.selection_to
+            if start == end:
+                start = end = cursor_index
+            elif self._shifted_lines:
+                # The selection can't include a blank last line of the text,
+                # so keep moving the same lines while nothing has changed
+                shifted_range, *state = self._shifted_lines
+                if state == [start, end, text]:
+                    line_range = shifted_range
+        if line_range is None:
+            start, end = self._expand_range(*sorted((start, end)))
+            first = text.count('\n', 0, start)
+            last = first + text.count('\n', start, max(start, end - 1))
         else:
-            (srow, erow), (psrow, perow) = rows
-            if direction < 0:
-                m1srow, m1erow = psrow, perow
-                m2srow, m2erow = srow, erow
-                cdiff = psrow - perow
-                xdiff = srow - erow
-            else:
-                m1srow, m1erow = srow, erow
-                m2srow, m2erow = psrow, perow
-                cdiff = perow - psrow
-                xdiff = erow - srow
+            first, last = line_range
 
-            self._lines_flags = list(reversed(chain(
-                flags[:m1srow],
-                flags[m2srow:m2erow],
-                flags[m1srow:m1erow],
-                flags[m2erow:],
-            )))
-            self._lines[:] = (
-                lines[:m1srow]
-                + lines[m2srow:m2erow]
-                + lines[m1srow:m1erow]
-                + lines[m2erow:]
-            )
-            self._lines_labels = (
-                labels[:m1srow]
-                + labels[m2srow:m2erow]
-                + labels[m1srow:m1erow]
-                + labels[m2erow:]
-            )
-            self._lines_rects = (
-                rects[:m1srow]
-                + rects[m2srow:m2erow]
-                + rects[m1srow:m1erow]
-                + rects[m2erow:]
-            )
+        # flags mark the line break before a row
+        line_rows = [
+            row for row, flag in enumerate(self._lines_flags)
+            if row == 0 or flag & FL_IS_LINEBREAK
+        ]
+        line_rows.append(len(self._lines))
+        row_start, row_end = line_rows[first], line_rows[last + 1]
+        start = self.cursor_index((0, row_start))
+        length = sum(map(len, self._lines[row_start:row_end])) + last - first
+
+        if first + direction >= 0 and last + direction < len(line_rows) - 1:
+            if direction < 0:
+                upper, lower, lower_end = (
+                    line_rows[first - 1], row_start, row_end)
+                passed = self._lines[upper:lower]
+            else:
+                upper, lower, lower_end = (
+                    row_start, row_end, line_rows[last + 2])
+                passed = self._lines[lower:lower_end]
+
+            def swap(rows):
+                return (
+                    rows[:upper]
+                    + rows[lower:lower_end]
+                    + rows[upper:lower]
+                    + rows[lower_end:]
+                )
+
+            flags = list(self._lines_flags)
+            flags[upper], flags[lower] = flags[lower], flags[upper]
+            self._lines_flags = swap(flags)
+            self._lines_labels = swap(self._lines_labels)
+            self._lines_rects = swap(self._lines_rects)
+            self._lines[:] = swap(self._lines)
             self._trigger_update_graphics()
-            csrow = srow + cdiff
-            cerow = erow + cdiff
-            sel = (
-                self.cursor_index((0, csrow)),
-                self.cursor_index((0, cerow))
-            )
-            self.cursor = self.cursor_col, self.cursor_row + cdiff
+
+            offset = direction * (sum(map(len, passed)) + 1)
+            start += offset
+            self.cursor = self.get_cursor_from_index(cursor_index + offset)
 
             if not from_undo:
-                undo_rows = ((srow + cdiff, erow + cdiff),
-                             (psrow - xdiff, perow - xdiff))
                 self._undo.append({
-                    'undo_command': ('shiftln', direction * -1, undo_rows,
-                                     self.cursor),
-                    'redo_command': ('shiftln', direction, rows, orig_cursor),
+                    'undo_command': (
+                        'shiftln', -direction,
+                        (first + direction, last + direction),
+                        cursor_index + offset),
+                    'redo_command': (
+                        'shiftln', direction, (first, last), cursor_index),
                 })
                 self._redo = []
+            first += direction
+            last += direction
+            text = self.text
 
-        if sel:
-            def cb(dt):
-                self.select_text(*sel)
-                self._selection_callback = None
-            self._selection_callback = Clock.schedule_once(cb)
+        def select_lines(dt):
+            self.select_text(start, min(start + length + 1, len(text)))
+            self._shifted_lines = (
+                (first, last), self.selection_from, self.selection_to, text)
+            self._selection_callback = None
+        self._selection_callback = Clock.schedule_once(select_lines)
 
     @property
     def pgmove_speed(self):
@@ -1466,6 +1458,7 @@ class TextInput(FocusBehavior, Widget):
         self._selection = False
         self._selection_finished = True
         self._selection_touch = None
+        self._shifted_lines = None
         self.selection_text = u''
         self._trigger_update_graphics()
 
