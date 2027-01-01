@@ -1,3 +1,5 @@
+import pytest
+
 from kivy.tests import async_run, UnitKivyApp
 
 
@@ -112,3 +114,87 @@ def test_dropdown_opens_from_button():
     assert dropdown.attach_to is button
     Window.remove_widget(dropdown)
     Window.remove_widget(button)
+
+
+@pytest.fixture
+def dropdown_on_window():
+    from kivy.core.window import Window
+    from kivy.uix.button import Button
+    from kivy.uix.dropdown import DropDown
+
+    dropdown = DropDown(min_state_time=0)
+    dropdown.dismissed = 0
+
+    def count_dismiss(*args):
+        dropdown.dismissed += 1
+    dropdown.bind(on_dismiss=count_dismiss)
+
+    buttons = [Button(size_hint=(None, None)) for _ in range(2)]
+    for button in buttons:
+        Window.add_widget(button)
+    yield dropdown, buttons
+    Window.remove_widget(dropdown)
+    for button in buttons:
+        Window.remove_widget(button)
+
+
+def run_frames(count=3):
+    from kivy.base import EventLoop
+    for _ in range(count):
+        EventLoop.idle()
+
+
+def test_dropdown_open_twice_on_same_widget(dropdown_on_window):
+    from kivy.core.window import Window
+    dropdown, (button, _) = dropdown_on_window
+
+    dropdown.open(button)
+    dropdown.open(button)
+    run_frames()
+
+    assert dropdown.attach_to is button
+    assert dropdown.parent is Window
+    assert dropdown.dismissed == 0
+
+
+def test_dropdown_open_on_other_widget(dropdown_on_window):
+    from kivy.core.window import Window
+    dropdown, (first, second) = dropdown_on_window
+
+    dropdown.open(first)
+    dropdown.open(second)
+    run_frames()
+
+    assert dropdown.attach_to is second
+    assert dropdown.parent is Window
+    assert Window.children.count(dropdown) == 1
+    assert dropdown.dismissed == 1
+
+
+def test_dropdown_reopen_cancels_pending_dismiss(dropdown_on_window):
+    from kivy.core.window import Window
+    dropdown, (button, _) = dropdown_on_window
+
+    dropdown.open(button)
+    run_frames()
+    dropdown.dismiss()
+    dropdown.open(button)
+    run_frames()
+
+    assert dropdown.attach_to is button
+    assert dropdown.parent is Window
+    assert dropdown.dismissed == 0
+
+
+def test_dropdown_dismiss_twice_dispatches_once(dropdown_on_window):
+    dropdown, (button, _) = dropdown_on_window
+
+    dropdown.open(button)
+    run_frames()
+    dropdown.dismiss()
+    dropdown.dismiss()
+    run_frames()
+
+    assert dropdown.attach_to is None
+    assert dropdown.parent is None
+    assert dropdown.dismissed == 1
