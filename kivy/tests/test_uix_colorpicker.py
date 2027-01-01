@@ -116,8 +116,13 @@ class ColorPickerTest(GraphicUnitTest):
 
     def test_short_hex_color(self):
         color_picker = ColorPicker()
+        color_picker.hex_color = '#f80'
+        self.assertEqual(color_picker.hex_color, '#ff8800ff')
+
+    def test_malformed_hex_color(self):
+        color_picker = ColorPicker()
         with self.assertRaises(ValueError):
-            color_picker.hex_color = '#fff'
+            color_picker.hex_color = '#fffff'
         self.assertEqual(color_picker.color, [1, 1, 1, 1])
 
     def test_set_hsv_in_hsv_handler(self):
