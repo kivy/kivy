@@ -253,6 +253,52 @@ def test_numericcheck(self, set_name):
     #    pass
 
 
+@pytest.mark.parametrize(
+    'name, as_list, guidance',
+    [
+        pytest.param(
+            'NumericProperty', False,
+            'expected a plain int or float, a str, or a (value, unit) pair. '
+            'Convert other number types with int() or float() first, '
+            'or use ObjectProperty.',
+            id='numeric',
+        ),
+        pytest.param(
+            'VariableListProperty', False,
+            'expected a plain int or float, a str, or a list or tuple of these. '
+            'Convert other number types with int() or float() first.',
+            id='variable-list-value',
+        ),
+        pytest.param(
+            'VariableListProperty', True,
+            'expected a plain int or float, a str, or a (value, unit) pair. '
+            'Convert other number types with int() or float() first.',
+            id='variable-list-item',
+        ),
+    ],
+)
+def test_error_names_type_of_rejected_number(name, as_list, guidance):
+    from kivy import properties
+
+    class Number(int):
+        pass
+
+    class Event(EventDispatcher):
+        x = getattr(properties, name)()
+
+    event = Event()
+    default = event.x
+    number = Number(10)
+    with pytest.raises(ValueError) as e:
+        event.x = [number, 5] if as_list else number
+
+    assert str(e.value) == (
+        f'Event.x has an invalid format (got value 10, of type {Number!r}), '
+        f'{guidance}'
+    )
+    assert event.x == default
+
+
 @pytest.mark.parametrize('set_name', [True, False])
 def test_listcheck(self, set_name):
     from kivy.properties import ListProperty
@@ -283,6 +329,22 @@ def test_dictcheck(self, set_name):
     self.assertEqual(a.get(wid), {})
     a.set(wid, {'foo': 'bar'})
     self.assertEqual(a.get(wid), {'foo': 'bar'})
+
+
+def test_dictproperty_attribute_access():
+    from kivy.properties import DictProperty
+
+    class Widget(EventDispatcher):
+        my_dict = DictProperty({'foo': 'bar'})
+
+    widget = Widget()
+    assert widget.my_dict.foo == 'bar'
+    with pytest.raises(AttributeError) as exc:
+        widget.my_dict.cheese
+    assert str(exc.value) == "'ObservableDict' object has no attribute 'cheese'"
+    assert exc.value.__suppress_context__
+    assert not hasattr(widget.my_dict, 'cheese')
+    assert getattr(widget.my_dict, 'cheese', None) is None
 
 
 @pytest.mark.parametrize('set_name', [True, False])
@@ -456,6 +518,67 @@ def test_bounded_numeric_property(self, set_name):
     bnp.set(wid, 3.5)
     self.assertRaises(ValueError, partial(bnp.set, wid, 3.6))
     self.assertRaises(ValueError, partial(bnp.set, wid, -3))
+
+
+@pytest.mark.parametrize('set_name', [True, False])
+def test_bounded_numeric_property_float_bounds(self, set_name):
+    from kivy.properties import BoundedNumericProperty
+
+    # in single precision, 0.1 and 0.2 are rounded up, 0.7 and 0.9 down
+    bnp = BoundedNumericProperty(0.5, min=0.1, max=0.7)
+
+    if set_name:
+        bnp.set_name(wid, 'bnp')
+        bnp.link_eagerly(wid)
+    else:
+        bnp.link(wid, 'bnp')
+        bnp.link_deps(wid, 'bnp')
+
+    assert bnp.bounds == pytest.approx((0.1, 0.7))
+
+    for low, high in (0.1, 0.7), (0.2, 0.9):
+        bnp.set_min(wid, low)
+        bnp.set_max(wid, high)
+        assert bnp.get_min(wid) == pytest.approx(low)
+        assert bnp.get_max(wid) == pytest.approx(high)
+
+        # the bounds, and values that are past them by a rounding error
+        for value in low, high, low * (1 - 5e-7), high * (1 + 5e-7):
+            bnp.set(wid, value)
+            self.assertEqual(bnp.get(wid), value)
+
+        for value in low * (1 - 2e-6), high * (1 + 2e-6):
+            self.assertRaises(ValueError, partial(bnp.set, wid, value))
+
+
+@pytest.mark.parametrize('limit, value', [
+    (100., 100.01),
+    # an int limit and a limit of zero are exact
+    (5, 5.0000001), (0., 1e-12)])
+def test_bounded_numeric_property_refuses_values_past_bound(limit, value):
+    from kivy.properties import BoundedNumericProperty
+
+    class Player(EventDispatcher):
+        volume = BoundedNumericProperty(0, min=-limit, max=limit)
+
+    player = Player()
+    for number in value, -value:
+        with pytest.raises(ValueError):
+            player.volume = number
+
+
+def test_bounded_numeric_property_error_handler_returns_bound():
+    from kivy.properties import BoundedNumericProperty
+
+    class Player(EventDispatcher):
+        volume = BoundedNumericProperty(
+            0.5, min=0.1, max=0.7,
+            errorhandler=lambda x: 0.7 if x > 0.7 else 0.1)
+
+    player = Player(volume=0)
+    assert player.volume == 0.1
+    player.volume = 1
+    assert player.volume == 0.7
 
 
 @pytest.mark.parametrize('set_name', [True, False])
@@ -704,6 +827,10 @@ def test_color_property(self, set_name):
 
     color.set(wid, "#00ff00")
     self.assertEqual(color.get(wid), [0, 1, 0, 1])
+    color.set(wid, '#f00')
+    self.assertEqual(color.get(wid), [1, 0, 0, 1])
+    color.set(wid, '#f008')
+    self.assertEqual(color.get(wid), [1, 0, 0, 0x88 / 255])
 
     color.set(wid, "#7f7fff7f")
     self.assertEqual(color.get(wid)[0], 127 / 255.)

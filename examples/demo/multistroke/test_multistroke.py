@@ -1,7 +1,11 @@
+'''Tests for multistroke.py. Kivy's test suite doesn't include them; run
+them with ``pytest examples/demo/multistroke``.
+'''
 import pytest
 import unittest
-import kivy.multistroke
-from kivy.multistroke import Recognizer, MultistrokeGesture
+import multistroke
+from multistroke import Recognizer, MultistrokeGesture
+from kivy.tests.fixtures import kivy_clock  # noqa: F401
 from kivy.vector import Vector
 
 best_score = 0.0
@@ -57,7 +61,7 @@ class MultistrokeTestCase(unittest.TestCase):
             orientation_sensitive=True)
 
     @pytest.fixture(autouse=True)
-    def set_clock(self, kivy_clock):
+    def set_clock(self, kivy_clock):  # noqa: F811
         self.kivy_clock = kivy_clock
 
 # -----------------------------------------------------------------------------
@@ -293,11 +297,11 @@ class MultistrokeTestCase(unittest.TestCase):
 # misc tests
 # -----------------------------------------------------------------------------
     def test_resample(self):
-        r = kivy.multistroke.resample([Vector(0, 0), Vector(1, 1)], 11)
+        r = multistroke.resample([Vector(0, 0), Vector(1, 1)], 11)
         self.assertEqual(len(r), 11)
         self.assertEqual(round(r[9].x, 1), 0.9)
 
-        r = kivy.multistroke.resample(TGesture, 25)
+        r = multistroke.resample(TGesture, 25)
         self.assertEqual(len(r), 25)
         self.assertEqual(round(r[12].x), 81)
         self.assertEqual(r[12].y, 7)
@@ -305,7 +309,7 @@ class MultistrokeTestCase(unittest.TestCase):
         self.assertEqual(TGesture[3].y, r[24].y)
 
     def test_rotateby(self):
-        r = kivy.multistroke.rotate_by(NGesture, 24)
+        r = multistroke.rotate_by(NGesture, 24)
         self.assertEqual(round(r[2].x, 1), 158.59999999999999)
         self.assertEqual(round(r[2].y, 1), 54.899999999999999)
 

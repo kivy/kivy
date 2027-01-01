@@ -41,10 +41,17 @@ WINDOWS__LIBPNG__FOLDER="libpng-${WINDOWS__LIBPNG__VERSION}"
 curl_args=(-fL --retry 5 --retry-all-errors)
 
 # Run the SDL library's external/download.sh, retrying if a git clone fails.
+#
+# Some files in the nested submodules pass Windows' 260 character path limit
+# when Kivy is in a deep folder, so git's long paths are turned on. This way
+# reaches the submodules, and leaves the user's git config alone.
 download_externals() {
   local attempt
+  local n="${GIT_CONFIG_COUNT:-0}"
   for attempt in 1 2 3; do
-    if sh ./external/download.sh; then
+    if env "GIT_CONFIG_COUNT=$((n + 1))" \
+        "GIT_CONFIG_KEY_$n=core.longpaths" "GIT_CONFIG_VALUE_$n=true" \
+        sh ./external/download.sh; then
       return 0
     fi
     echo "Download attempt $attempt of 3 failed" >&2
@@ -64,6 +71,17 @@ for tool in cl cmake ninja curl git tar; do
     exit 1
   fi
 done
+
+# git's long paths (see download_externals) don't help the compiler: cl can't
+# open files whose path has 260 characters or more, and says only that it
+# "Cannot open source file". The whole build was tested in a folder this long.
+MAX_FOLDER_LENGTH=90
+FOLDER="$(pwd -W)"
+if [ "${#FOLDER}" -gt "$MAX_FOLDER_LENGTH" ]; then
+  echo "The path of $FOLDER is too long: ${#FOLDER} characters, and the" \
+    "compiler needs $MAX_FOLDER_LENGTH or less. Move Kivy to a shorter path." >&2
+  exit 1
+fi
 
 rm -rf kivy-dependencies
 mkdir -p kivy-dependencies/download kivy-dependencies/build kivy-dependencies/dist

@@ -28,6 +28,9 @@ MOBILE_PLATFORMS = {
     'ios-x86_64-iphonesimulator': 'iosSim-x64',
 }
 
+# The C++ sources of the extension, in kivy/lib/skia
+SOURCES = ['skia_glue.cpp', 'fontconfig_shim.cpp']
+
 # The text libraries, each before the ones it uses. They already contain
 # HarfBuzz, ICU and FreeType.
 LIBRARIES = [
@@ -142,6 +145,7 @@ def get_skia_flags(platform, skia_dir, source_dir):
             # The libraries are built with the old std::string ABI.
             ('_GLIBCXX_USE_CXX11_ABI', '0'),
         ]
+        flags['libraries'].append('dl')
         flags['extra_link_args'] = [
             '-Wl,--gc-sections',
             '-Wl,--version-script=' + join(source_dir, 'exports.map'),

@@ -1,4 +1,5 @@
 import gc
+from textwrap import dedent
 
 import pytest
 
@@ -84,6 +85,224 @@ def test_switch_to_do_scroll_before_layout(panel, empty):
 
     assert panel.current_tab is second
     assert _shown(panel) == ([] if empty else ["second"])
+
+
+@pytest.mark.parametrize("by_id", [False, True])
+def test_set_current_tab(panel, by_id):
+    """https://github.com/kivy/kivy/issues/7522"""
+    second, first = panel.tab_list
+    changes = []
+    panel.bind(current_tab=lambda _, tab: changes.append(tab))
+
+    panel.current_tab = second.proxy_ref if by_id else second
+
+    assert panel.current_tab is second
+    assert _shown(panel) == ["second"]
+    assert second.activated and not first.activated
+    assert changes == [second]
+
+
+@pytest.mark.parametrize("do_default_tab", [False, True])
+def test_set_current_tab_before_first_frame(kivy_clock, do_default_tab):
+    from kivy.uix.label import Label
+    from kivy.uix.tabbedpanel import TabbedPanel, TabbedPanelItem
+
+    panel = TabbedPanel(do_default_tab=do_default_tab)
+    for text in ("first", "second"):
+        item = TabbedPanelItem(text=text)
+        item.add_widget(Label(text=text))
+        panel.add_widget(item)
+    second = panel.tab_list[0]
+    panel.current_tab = second
+    changes = []
+    second.bind(activated=lambda _, value: changes.append(value))
+
+    kivy_clock.tick()
+
+    assert panel.current_tab is second
+    assert _shown(panel) == ["second"]
+    assert changes == []
+
+
+@pytest.mark.parametrize("do_default_tab", [False, True])
+def test_current_tab_in_kv_child_rule(kivy_clock, do_default_tab):
+    from kivy.lang import Builder
+
+    root = Builder.load_string(dedent(f"""
+        FloatLayout:
+            TabbedPanel:
+                do_default_tab: {do_default_tab}
+                current_tab: second
+                TabbedPanelItem:
+                    text: "first"
+                    Label:
+                        text: "first"
+                TabbedPanelItem:
+                    id: second
+                    text: "second"
+                    Label:
+                        text: "second"
+    """))
+    panel = root.children[0]
+
+    kivy_clock.tick()
+
+    assert panel.current_tab is root.ids.second.__self__
+    assert _shown(panel) == ["second"]
+
+
+@pytest.mark.parametrize("do_default_tab", [False, True])
+def test_current_tab_in_kv_class_rule(kivy_clock, do_default_tab):
+    from kivy.lang import Builder
+    from kivy.uix.tabbedpanel import TabbedPanel, TabbedPanelItem
+
+    class CurrentTabPanel(TabbedPanel):
+        pass
+
+    filename = "test_current_tab_in_kv_class_rule.kv"
+    Builder.load_string(dedent("""
+        <CurrentTabPanel>:
+            current_tab: second
+            TabbedPanelItem:
+                text: "first"
+                Label:
+                    text: "first"
+            TabbedPanelItem:
+                id: second
+                text: "second"
+                Label:
+                    text: "second"
+    """), filename=filename)
+    try:
+        panel = CurrentTabPanel(do_default_tab=do_default_tab,
+                                default_tab_cls=TabbedPanelItem)
+    finally:
+        Builder.unload_file(filename)
+    second = panel.ids.second.__self__
+
+    assert panel.current_tab is second
+    assert _shown(panel) == ["second"]
+
+    kivy_clock.tick()
+
+    assert panel.current_tab is second
+    assert _shown(panel) == ["second"]
+    assert [tab for tab in panel.tab_list if tab.activated] == [second]
+
+
+@pytest.mark.parametrize("target", ["one", "two"])
+@pytest.mark.parametrize("do_default_tab", [False, True])
+def test_current_tab_in_kv_with_header_content(
+        kivy_clock, do_default_tab, target):
+    from kivy.lang import Builder
+
+    root = Builder.load_string(dedent(f"""
+        #:import Label kivy.uix.label.Label
+        FloatLayout:
+            TabbedPanel:
+                do_default_tab: {do_default_tab}
+                current_tab: {target}
+                TabbedPanelHeader:
+                    id: one
+                    content: Label(text="one")
+                TabbedPanelHeader:
+                    id: two
+                    content: Label(text="two")
+    """))
+    panel = root.children[0]
+
+    kivy_clock.tick()
+
+    assert panel.current_tab is root.ids[target].__self__
+    assert _shown(panel) == [target]
+
+
+@pytest.mark.parametrize("do_default_tab", [False, True])
+def test_set_content_after_switch_to_before_first_frame(
+        kivy_clock, do_default_tab):
+    from kivy.uix.label import Label
+    from kivy.uix.tabbedpanel import TabbedPanel, TabbedPanelHeader
+
+    panel = TabbedPanel(do_default_tab=do_default_tab)
+    tab = TabbedPanelHeader()
+    panel.add_widget(tab)
+    panel.switch_to(tab)
+    tab.content = Label(text="content")
+
+    kivy_clock.tick()
+
+    assert panel.current_tab is tab
+    assert _shown(panel) == ["content"]
+
+
+def test_remove_current_tab_before_first_frame(panel, kivy_clock):
+    second, first = panel.tab_list
+    panel.current_tab = second
+    panel.remove_widget(second)
+
+    kivy_clock.tick()
+
+    assert panel.current_tab is first
+    assert _shown(panel) == ["first"]
+
+
+def test_enable_default_tab_before_first_frame(kivy_clock):
+    from kivy.uix.label import Label
+    from kivy.uix.tabbedpanel import TabbedPanel, TabbedPanelItem
+
+    panel = TabbedPanel(do_default_tab=False)
+    first = TabbedPanelItem(text="first")
+    first.add_widget(Label(text="first"))
+    panel.add_widget(first)
+    panel.default_tab = first
+    panel.do_default_tab = True
+
+    kivy_clock.tick()
+
+    assert panel.current_tab is first
+    assert first.activated
+    assert _shown(panel) == ["first"]
+
+
+def test_load_default_tab_content_on_first_frame(kivy_clock):
+    from kivy.uix.label import Label
+    from kivy.uix.tabbedpanel import TabbedPanel
+
+    panel = TabbedPanel()
+    panel.default_tab_content = Label(text="default")
+    assert _shown(panel) == []
+
+    kivy_clock.tick()
+
+    assert panel.current_tab is panel.default_tab
+    assert _shown(panel) == ["default"]
+
+
+def test_set_current_tab_to_same_tab(panel):
+    first = panel.current_tab
+    parents = []
+    first.content.bind(parent=lambda _, parent: parents.append(parent))
+
+    panel.current_tab = first.proxy_ref
+
+    assert _shown(panel) == ["first"]
+    assert parents == []
+
+
+@pytest.mark.parametrize("value", [None, "content"])
+def test_set_current_tab_to_invalid_value(panel, value):
+    from kivy.uix.tabbedpanel import TabbedPanelException
+
+    first = panel.current_tab
+    if value == "content":
+        value = panel.tab_list[0].content
+
+    with pytest.raises(TabbedPanelException, match="current_tab"):
+        panel.current_tab = value
+
+    assert panel.current_tab is first
+    assert first.activated
+    assert _shown(panel) == ["first"]
 
 
 def test_switch_to_another_tab_in_on_current_tab(panel):

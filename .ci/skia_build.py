@@ -22,7 +22,7 @@ from Cython.Build import cythonize  # noqa: E402
 from setuptools import Extension, setup  # noqa: E402
 
 from kivy.tools.packaging.skia_cfg import (  # noqa: E402
-    find_skia, get_skia_flags)
+    SOURCES, find_skia, get_skia_flags)
 
 SOURCE_DIR = 'kivy/lib/skia'
 
@@ -33,7 +33,7 @@ if skia_dir is None:
 
 extension = Extension(
     'kivy.lib.skia._skia',
-    [SOURCE_DIR + '/_skia.pyx', SOURCE_DIR + '/skia_glue.cpp'],
+    [SOURCE_DIR + '/' + name for name in ['_skia.pyx'] + SOURCES],
     **get_skia_flags(sys.platform, skia_dir, SOURCE_DIR))
 
 setup(

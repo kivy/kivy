@@ -55,7 +55,8 @@ def sync_pixel_scale(dpi=None, density=None, fontscale=None):
 cpdef float dpi2px(value, str ext) except *:
     """Converts the value according to the ext."""
     # 1in = 2.54cm = 25.4mm = 72pt = 12pc
-    if g_dpi == -1:
+    # reading a Metrics attribute can set only some of these
+    if g_dpi == -1 or g_density == -1 or g_fontscale == -1:
         dispatch_pixel_scale()
 
     # all of these must linearly scale the value (10xx = 10 * 1xx)

@@ -675,14 +675,16 @@ class UrlRequestUrllib(UrlRequestBase):
         if port is None:
             port = cls.default_port
 
+        # The fragment is only for the client: it is not part of the
+        # request target, and servers such as Apache reject it (400).
+        parse = parse._replace(fragment='')
+
         # reconstruct path to pass on the request
-        path = parse.path
+        path = parse.path or '/'
         if parse.params:
             path += ';' + parse.params
         if parse.query:
             path += '?' + parse.query
-        if parse.fragment:
-            path += '#' + parse.fragment
 
         # create connection instance
         args = {}

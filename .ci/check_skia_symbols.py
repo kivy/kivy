@@ -8,8 +8,9 @@ extensions or wheels.
 - It must not contain Chromium's ``allocator_shim``, which can replace
   ``malloc`` in the whole process. Not checked on Windows, where the extension
   has no symbol table.
-- On macOS, only Python's symbols may be left undefined. Extensions are linked
-  with ``-undefined dynamic_lookup``, which accepts any missing symbol.
+- Only Python's symbols may be left for the process to provide. The linker
+  accepts any missing symbol on Linux and macOS, and the extension then fails to
+  load. On Windows the linker already checks this.
 - On Android, it must work with memory pages of 16 KB, and it must have the small
   ICU data that ``tools/fetch_skia.sh`` adds instead of the data in Skia's
   library.
@@ -104,9 +105,15 @@ def check(path):
     if platform == 'darwin':
         missing = re.findall(
             r'external (\S+) \(dynamically looked up\)', nm('-mu', path))
-        missing = sorted({n for n in missing if not re.match('_+Py', n)})
-        if missing:
-            problems.append('has undefined symbols: {}'.format(missing))
+    elif platform in ('win32', 'ios', 'android'):
+        missing = []
+    else:
+        # The system's libraries give their symbols a version, after an @.
+        # Weak symbols (w) may stay undefined.
+        missing = re.findall(r'^ +U ([^@\s]+)$', nm('-D', path), re.M)
+    missing = sorted({n for n in missing if not re.match('_*Py', n)})
+    if missing:
+        problems.append('has undefined symbols: {}'.format(missing))
 
     return problems
 
