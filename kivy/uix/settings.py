@@ -630,9 +630,12 @@ class SettingNumeric(SettingString):
     _is_float = False
 
     def on_value(self, instance, value):
-        # we know the type just by checking if there is a '.' in the original
-        # value
-        self._is_float = '.' in str(value)
+        # int() accepts '10', but not '1.5' or '1e-05'
+        try:
+            int(str(value) or 0)
+            self._is_float = False
+        except ValueError:
+            self._is_float = True
         super().on_value(instance, value)
 
     def _show_stored_value(self, value):
