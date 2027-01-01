@@ -45,11 +45,13 @@ if self.horizontal else 'path to vertical pressed image'
 
 __all__ = ('Splitter', )
 
+from kivy.clock import Clock
 from kivy.factory import Factory
 from kivy.uix.button import Button
 from kivy.properties import (OptionProperty, NumericProperty, ObjectProperty,
                              ListProperty, BooleanProperty)
 from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.widget import Widget
 
 
 class SplitterStrip(Button):
@@ -203,6 +205,14 @@ class Splitter(BoxLayout):
     def __init__(self, **kwargs):
         self._container = None
         self._strip = None
+        self._rescaling = False
+        self._last_parent_size = None
+        self._trigger_proportion = Clock.create_trigger(
+            self._init_parent_proportion)
+        # bound first, so that handlers of the user that resize the parent
+        # are called when the new proportion is known
+        self.fbind('width', self._on_own_size, 'horizontal')
+        self.fbind('height', self._on_own_size, 'vertical')
         super(Splitter, self).__init__(**kwargs)
 
         do_size = self._do_size
@@ -227,9 +237,9 @@ class Splitter(BoxLayout):
             sup.remove_widget(instance._strip)
 
         cls = instance.strip_cls
+        if isinstance(cls, str):
+            cls = Factory.get(cls)
         if not isinstance(_strp, cls):
-            if isinstance(cls, str):
-                cls = Factory.get(cls)
             instance._strip = _strp = cls()
 
         sz_frm = instance.sizable_from[0]
@@ -296,26 +306,92 @@ class Splitter(BoxLayout):
         if self.parent is not None:
             new_parent.bind(size=self.rescale_parent_proportion)
         self._bound_parent = new_parent
-        self.rescale_parent_proportion()
+        if self._parent_proportion:
+            self.rescale_parent_proportion()
+        else:
+            self._trigger_proportion()
+
+    @property
+    def _is_vertical(self):
+        return self.sizable_from in ('top', 'bottom')
+
+    def _on_own_size(self, direction, *args):
+        if self._rescaling or self._is_vertical != (direction == 'vertical'):
+            return
+        if self._parent_proportion:
+            self._update_parent_proportion()
+        else:
+            self._trigger_proportion()
+
+    def _init_parent_proportion(self, *args):
+        # Store the first proportion, once the parent has its real size
+        if not self.parent or self._parent_proportion:
+            return
+        size_hint = self.size_hint_y if self._is_vertical else self.size_hint_x
+        if self.rescale_with_parent and size_hint is None:
+            self._set_size_within_limits(
+                self.height if self._is_vertical else self.width)
+        if not self._is_parent_laid_out():
+            return
+        parent_size = tuple(self.parent.size)
+        if parent_size == self._last_parent_size:
+            self._update_parent_proportion()
+        else:
+            # the size may still change: wait for a frame that keeps it
+            self._last_parent_size = parent_size
+            self._trigger_proportion()
+
+    def _is_parent_laid_out(self):
+        # A widget that still has the default size, such as a Screen that isn't
+        # shown yet, gives the widgets in it a size that isn't the real one.
+        widget = self.parent
+        while isinstance(widget, Widget):
+            if tuple(widget.size) == (100, 100):
+                return False
+            widget = widget.parent
+        return True
+
+    def _update_parent_proportion(self):
+        if not self.parent:
+            return
+        if self._is_vertical:
+            size, parent_size = self.height, self.parent.height
+        else:
+            size, parent_size = self.width, self.parent.width
+        if parent_size:
+            self._parent_proportion = size / parent_size
 
     def rescale_parent_proportion(self, *args):
         if not self.parent:
             return
-        if self.rescale_with_parent:
-            parent_proportion = self._parent_proportion
-            if self.sizable_from in ('top', 'bottom'):
-                new_height = parent_proportion * self.parent.height
-                self.height = max(self.min_size,
-                                 min(new_height, self.max_size))
+        if not self._parent_proportion:
+            self._trigger_proportion()
+        elif self.rescale_with_parent:
+            self._set_size_within_limits(self._parent_proportion * (
+                self.parent.height if self._is_vertical
+                else self.parent.width))
+        else:
+            self._update_parent_proportion()
+
+    def _set_size_within_limits(self, size):
+        # The limits don't change the proportion, so that the splitter gets
+        # its size back when they allow it.
+        size = max(self.min_size, min(size, self.max_size))
+        self._rescaling = True
+        try:
+            if self._is_vertical:
+                self.height = size
             else:
-                new_width = parent_proportion * self.parent.width
-                self.width = max(self.min_size, min(new_width, self.max_size))
+                self.width = size
+        finally:
+            self._rescaling = False
 
     def _do_size(self, instance, value):
-        if self.sizable_from[0] in ('l', 'r'):
-            self.width = max(self.min_size, min(self.width, self.max_size))
+        if self.rescale_with_parent and self._parent_proportion:
+            self.rescale_parent_proportion()
         else:
-            self.height = max(self.min_size, min(self.height, self.max_size))
+            self._set_size_within_limits(
+                self.height if self._is_vertical else self.width)
 
     @staticmethod
     def _is_moving(sz_frm, diff, pos, minpos, maxpos):
