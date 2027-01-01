@@ -127,10 +127,9 @@ This takes the focus from the widget the user just selected. If that widget
 moves the focus in the same way, the two can keep taking it from each other, so
 check in the callback whether the focus still has to move.
 
-.. warning::
+.. versionchanged:: 3.0.0
 
-    This code is still experimental, and its API is subject to change in a
-    future version.
+    Removed "Experimental" warning.
 '''
 
 __all__ = ('FocusBehavior', )
