@@ -2,16 +2,7 @@
 Gesture Surface
 ===============
 
-.. versionadded::
-    1.9.0
-
-.. warning::
-
-    This is experimental and subject to change as long as this warning notice
-    is present.
-
-See :file:`kivy/examples/demo/multistroke/main.py` for a complete application
-example.
+See :file:`main.py` for a complete application example.
 '''
 __all__ = ('GestureSurface', 'GestureContainer')
 
@@ -124,7 +115,7 @@ class GestureContainer(EventDispatcher):
 
     def get_vectors(self, **kwargs):
         '''Return strokes in a format that is acceptable for
-        `kivy.multistroke.Recognizer` as a gesture candidate or template. The
+        `multistroke.Recognizer` as a gesture candidate or template. The
         result is cached automatically; the cache is invalidated at the start
         and end of a stroke and if `update_bbox` is called. If you are going
         to analyze a gesture mid-stroke, you may need to set the `no_cache`
@@ -197,7 +188,7 @@ class GestureContainer(EventDispatcher):
 
 class GestureSurface(FloatLayout):
     '''Simple gesture surface to track/draw touch movements. Typically used
-    to gather user input suitable for :class:`kivy.multistroke.Recognizer`.
+    to gather user input suitable for :class:`multistroke.Recognizer`.
 
     :Properties:
         `temporal_window`
