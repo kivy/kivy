@@ -7,6 +7,8 @@ Based on SDL3 + SDL3_ttf
 
 __all__ = ('LabelSDL3', )
 
+from operator import itemgetter
+
 from kivy.core.text import LabelBase
 try:
     from kivy.core.text._text_sdl3 import (
@@ -23,6 +25,14 @@ except ImportError:
     raise
 
 
+# Every option that is set on the font when it is opened. Labels only share a
+# font if all of these are the same.
+_get_font_options = itemgetter(
+    'font_size', 'font_name_r', 'bold', 'italic', 'underline',
+    'strikethrough', 'font_hinting', 'font_kerning', 'font_direction',
+    'font_script_name')
+
+
 class LabelSDL3(LabelBase):
     _provider_name = 'sdl3'
 
@@ -31,9 +41,7 @@ class LabelSDL3(LabelBase):
         self._baseline_offset = 0
 
     def _get_font_id(self):
-        return '|'.join([str(self.options[x]) for x
-            in ('font_size', 'font_name_r', 'bold',
-                'italic', 'underline', 'strikethrough')])
+        return _get_font_options(self.options)
 
     def get_extents(self, text):
         if self.options['limit_render_to_text_bbox']:
