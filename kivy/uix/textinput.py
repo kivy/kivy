@@ -165,6 +165,7 @@ Control + r     redo
 import re
 import sys
 import math
+from functools import lru_cache
 from os import environ
 from weakref import ref
 from itertools import chain, islice
@@ -182,6 +183,7 @@ from kivy.uix.behaviors import FocusBehavior
 from kivy.core.text import Label, DEFAULT_FONT
 from kivy.graphics import Color, Rectangle, PushMatrix, PopMatrix, Callback
 from kivy.graphics.context_instructions import Transform
+from kivy.graphics.opengl import glGetIntegerv, GL_MAX_TEXTURE_SIZE
 from kivy.graphics.texture import Texture
 
 from kivy.uix.widget import Widget
@@ -256,6 +258,21 @@ if 'KIVY_DOC' not in environ:
 
     from kivy.graphics.context import get_context
     get_context().add_reload_observer(_textinput_clear_cache, True)
+
+
+@lru_cache(maxsize=None)
+def _get_max_texture_size():
+    # 0 if the graphics backend does not have a limit, like the mock one
+    return glGetIntegerv(GL_MAX_TEXTURE_SIZE)[0]
+
+
+class _LongLine(object):
+    # Takes the place of the texture of a line that is too wide for a texture
+
+    def __init__(self, text, size):
+        self.text = text
+        self.size = size
+        self.width, self.height = size
 
 
 class Selector(ButtonBehavior, Image):
@@ -2410,12 +2427,19 @@ class TextInput(FocusBehavior, Widget):
         rects,
         auto_halign_r,
     ):
+        padding_left, padding_top, padding_right, padding_bottom = self.padding
+        viewport_width = self.width - padding_left - padding_right
+
+        if isinstance(texture, _LongLine):
+            tcx, tcy = viewport_pos
+            texture, part_x = self._get_long_line_part(
+                texture, tcx, viewport_width)
+            viewport_pos = tcx - part_x, tcy
+
         size = list(texture.size)
         texcoords = texture.tex_coords[:]
 
         # compute coordinate
-        padding_left, padding_top, padding_right, padding_bottom = self.padding
-        viewport_width = self.width - padding_left - padding_right
         viewport_height = self.height - padding_top - padding_bottom
         texture_width, texture_height = size
         original_height, original_width = tch, tcw = texcoords[1:3]
@@ -2753,8 +2777,56 @@ class TextInput(FocusBehavior, Widget):
 
             # ok, we found it.
             texture = label.texture
+            max_width = _get_max_texture_size()
+            if max_width and texture.width > max_width:
+                # The text is only rendered when the texture is first drawn,
+                # so nothing was wasted on this one.
+                texture = _LongLine(label.text, texture.size)
             Cache_append('textinput.label', cid, texture)
         return texture
+
+    def _get_long_line_part(self, line, x, viewport_width):
+        # Return a texture with the part of a _LongLine that is visible when
+        # the line is scrolled by x, and the position of that part in the line.
+        max_width = _get_max_texture_size()
+        # Render more than is visible, to not do it again for each scroll_x.
+        # The part starts half a step before the first scroll_x it is used for
+        # and ends at least one step after the visible text.
+        step = max(1, min(max(viewport_width, line.height),
+                          (max_width - viewport_width) / 3))
+        index = max(0, x) // step
+        cid = (line.text, str(self._get_line_options()), index, step)
+        part = Cache_get('textinput.label', cid)
+        if part is None:
+            text = line.text
+            get_extents = self._label_cached.get_cached_extents()
+
+            def get_end(start, width):
+                # Return the end of the text after start that fits in width.
+                # Measuring from the last known position, instead of start,
+                # is a lot faster at the end of a very long line. Rounding
+                # and kerning make the result a few pixels off.
+                too_far = len(text) + 1
+                while too_far - start > 1:
+                    col = (start + too_far) // 2
+                    col_width = get_extents(text[start:col])[0]
+                    if col_width <= width:
+                        start = col
+                        width -= col_width
+                    else:
+                        too_far = col
+                return start
+
+            start = get_end(0, max(0, (index - 0.5) * step))
+            end = get_end(start, min(viewport_width + 3 * step, max_width))
+            while get_extents(text[start:end])[0] > max_width:
+                end -= 1
+            label = Label(text=text[start:end], **self._get_line_options())
+            label.refresh()
+            part_x = get_extents(text[:start])[0] if start else 0
+            part = label.texture, part_x
+            Cache_append('textinput.label', cid, part)
+        return part
 
     _tokenize_delimiters = u' .,:;!?\r\t'
 
