@@ -6,11 +6,6 @@ from kivy.tools.packaging.pyinstaller_hooks import (
 import os
 
 deps = []
-try:
-    import ffpyplayer
-    deps.extend(ffpyplayer.dep_bins)
-except ImportError:
-    pass
 print('deps are: ', deps)
 # GStreamer's official wheels (kivy[gstreamer]), for the gstplayer provider.
 gst_datas = get_gstreamer_datas()
