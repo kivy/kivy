@@ -182,6 +182,25 @@ class AsyncImageTestCase(GraphicUnitTest):
         finally:
             Loader.error_image = old_error_image
 
+    def test_cached_texture_as_error_image(self):
+        from kivy.core.image import Image as CoreImage
+        from kivy.graphics.texture import Texture
+        from kivy.loader import Loader
+
+        old_error_image = Loader.error_image
+        texture = Texture.create(size=(4, 4))
+        Cache.append('kv.texture', 'cached.png|0|0', texture)
+        try:
+            # a cached texture has no image data, as with a loaded atlas
+            error_image = CoreImage('cached.png')
+            self.assertIsNone(error_image.image)
+            Loader.error_image = error_image
+            self.assertIs(Loader.error_image.textures[0], texture)
+            self.check_error_image_after_static_loading_image()
+        finally:
+            Cache.remove('kv.texture', 'cached.png|0|0')
+            Loader.error_image = old_error_image
+
     def test_reload_asyncimage(self):
         from kivy.resources import resource_find
         from kivy.uix.image import AsyncImage

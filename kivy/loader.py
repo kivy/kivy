@@ -242,9 +242,15 @@ class LoaderBase(object):
         if isinstance(image, str):
             self._error_image = ImageLoader.load(filename=image)
         else:
-            if isinstance(image, Image) and image.image:
-                # clients need the image data, not the Image wrapping it
-                image = image.image
+            if isinstance(image, Image) and not hasattr(image, 'textures'):
+                # clients read `textures`, which an Image only has when it
+                # was made from a Texture
+                if image.image:
+                    image = image.image
+                elif image.texture is not None:
+                    image = Image(image.texture)
+                else:
+                    image = None
             self._error_image = image
 
     error_image = property(_get_error_image, _set_error_image)
@@ -464,7 +470,7 @@ class LoaderBase(object):
                 for c_key, client in self._client[:]:
                     if key != c_key:
                         continue
-                    client.image = error_image
+                    client._replace_image(error_image)
                     client.dispatch('on_texture')
                     client.dispatch('on_error', error=data.error)
                     self._client.remove((c_key, client))
@@ -480,7 +486,7 @@ class LoaderBase(object):
                 if key != c_key:
                     continue
                 # got one client to update
-                client.image = image
+                client._replace_image(image)
                 client.loaded = True
                 client.dispatch('on_texture')
                 client.dispatch('on_load')

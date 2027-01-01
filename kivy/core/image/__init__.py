@@ -1117,6 +1117,8 @@ class Image(EventDispatcher):
     data_uri_re = re.compile(r'^data:image/([^;,]*)(;[^,]*)?,(.*)$')
 
     _anim_ev = None
+    # True once a frame was shown, also after a load that failed
+    _was_shown = False
 
     def __init__(self, arg, **kwargs):
         # this event should be fired on animation of sequenced img's
@@ -1339,6 +1341,7 @@ class Image(EventDispatcher):
         if not self.image or self._iteration_done:
             return
         self._iteration_done = True
+        self._was_shown = True
         textures = self.image.textures
         self._anim_available = len(textures) > 1
         self._texture = textures[0]
@@ -1390,6 +1393,14 @@ class Image(EventDispatcher):
         return self._image
 
     def _set_image(self, image):
+        changed = image is not self._image
+        self._replace_image(image)
+        if changed and image and self._was_shown:
+            # reading the texture in a handler starts the new animation
+            self.dispatch('on_texture')
+
+    def _replace_image(self, image):
+        # Set the image without dispatching on_texture.
         if image is not self._image:
             # the animation state belongs to the image being replaced
             if self._anim_ev is not None:
@@ -1415,9 +1426,8 @@ class Image(EventDispatcher):
         value = path_to_str(value)
         if value is None or value == self._filename:
             return
-        was_shown = self._iteration_done
         self._load_filename(value)
-        if was_shown:
+        if self._was_shown:
             # reading the texture in a handler starts the new animation
             self.dispatch('on_texture')
 
@@ -1436,7 +1446,7 @@ class Image(EventDispatcher):
         image = Cache.get('kv.image', uid)
         if image:
             # we found an image, yeah ! but reset the texture now.
-            self.image = image
+            self._replace_image(image)
             self._kv_image_uid = uid
             # if image.__class__ is core image then it's a texture
             # from atlas or other sources and has no data so skip
@@ -1470,7 +1480,7 @@ class Image(EventDispatcher):
             self._texture = image
             self._size = image.size
         else:
-            self.image = image
+            self._replace_image(image)
             self._kv_image_uid = uid
             if not self._nocache:
                 Cache.append('kv.image', uid, self.image)

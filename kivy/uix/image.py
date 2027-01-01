@@ -485,7 +485,8 @@ class Image(Widget):
         # update texture from core image
         self.texture = self._coreimage.texture
         ci = self._coreimage
-        if self.anim_loop and ci._anim_index == len(ci._image.textures) - 1:
+        if (self.anim_loop and ci._image
+                and ci._anim_index == len(ci._image.textures) - 1):
             self._loops += 1
             if self.anim_loop == self._loops:
                 ci.anim_reset(False)
