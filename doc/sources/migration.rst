@@ -287,6 +287,36 @@ Use a format that Kivy can load, such as PNG, instead. The ETC1 and PVRTC
 formats in :class:`~kivy.graphics.texture.Texture` are unchanged.
 
 
+*GestureSurface and the multistroke recognizer moved to the examples*
+
+In Kivy 3.x.x, ``kivy.uix.gesturesurface`` (``GestureSurface`` and
+``GestureContainer``) and ``kivy.multistroke`` (``Recognizer`` and related
+classes) are no longer part of Kivy. They had been marked experimental since
+their introduction in 1.9.0. Both modules are now part of the multistroke demo,
+in ``examples/demo/multistroke``.
+
+To keep using them, copy ``gesturesurface.py`` and ``multistroke.py`` from the
+demo into your app and change the imports:
+
+.. code-block:: python
+
+    # Kivy 2.x.x
+    from kivy.multistroke import Recognizer
+    from kivy.uix.gesturesurface import GestureSurface
+
+    # Kivy 3.x.x, with both files copied into your app
+    from gesturesurface import GestureSurface
+    from multistroke import Recognizer
+
+The classes are also no longer registered in the
+:class:`~kivy.factory.Factory`. If you use ``GestureSurface`` in kv, import the
+module in Python before the kv is loaded, or add
+``#:import GestureSurface gesturesurface.GestureSurface`` to the kv file.
+
+Gesture databases that you saved with ``Recognizer.export_gesture`` can still
+be loaded. The :mod:`kivy.gesture` module is unchanged.
+
+
 *Widgets created with* ``focus=True`` *take the keyboard*
 
 In Kivy 2.x.x, setting `focus` to `True` had no real effect if it was done by a
@@ -1656,8 +1686,8 @@ Native libraries (Windows)
 *Kivy's Windows wheels include SDL3 and ANGLE; kivy_deps is gone*
 
 On Windows, Kivy 2.x.x installed its native libraries as separate packages:
-``kivy_deps.sdl3`` (SDL3 and its satellite libraries) and
-``kivy_deps.angle`` (ANGLE), and needed ``kivy_deps.sdl3_dev`` to build from
+``kivy_deps.sdl2`` (SDL2 and its satellite libraries), ``kivy_deps.glew`` and
+``kivy_deps.angle`` (ANGLE), and needed ``kivy_deps.sdl2_dev`` to build from
 source. Kivy 3.x.x puts them in its own wheel, as it already did on macOS
 and Linux: SDL3, SDL3_image, SDL3_mixer and SDL3_ttf in ``kivy.libs``, next
 to the ``kivy`` package, and ANGLE in ``kivy\binary_deps\angle``.
@@ -1666,8 +1696,11 @@ to the ``kivy`` package, and ANGLE in ``kivy\binary_deps\angle``.
 
 - ``pip install kivy`` on Windows installs no ``kivy_deps.*`` packages, and
   the ``angle`` selector (``kivy[angle]``) is gone.
-- If ``kivy_deps.sdl3`` or ``kivy_deps.angle`` is still installed, Kivy
-  doesn't import it, so its DLLs don't load, and logs a warning at startup.
+- Kivy no longer imports ``kivy_deps.*`` packages, so their DLLs don't load.
+  It logs a warning at startup for each one that is still installed.
+- ``kivy.deps``, the older name for these packages, is gone.
+- :func:`~kivy.tools.packaging.pyinstaller_hooks.add_dep_paths` does nothing.
+  It is only kept because PyInstaller's own hook for Kivy calls it.
 - Building Kivy from source on Windows needs ``KIVY_DEPS_ROOT``, a folder
   built by ``tools/build_windows_dependencies.sh`` (see
   :ref:`kivy-source-install-windows-deps`). Without it the build stops with
@@ -1676,11 +1709,15 @@ to the ``kivy`` package, and ANGLE in ``kivy\binary_deps\angle``.
 **Migration Impact**
 
 Remove the old packages with
-``python -m pip uninstall kivy_deps.sdl3 kivy_deps.sdl3_dev kivy_deps.angle``.
-In PyInstaller spec files, remove ``from kivy_deps import sdl3`` (and
-``angle``) and the ``*[Tree(p) for p in sdl3.dep_bins]`` entries:
-PyInstaller collects the libraries from Kivy's wheel through Kivy's hook
-(see :ref:`packaging-win`).
+``python -m pip uninstall kivy_deps.sdl2 kivy_deps.sdl2_dev kivy_deps.angle``,
+and ``kivy_deps.sdl3`` and ``kivy_deps.sdl3_dev`` if you used a development
+version of Kivy 3. In PyInstaller spec files, remove
+``from kivy_deps import sdl2`` (and ``glew``, ``angle`` or ``sdl3``) and the
+``*[Tree(p) for p in sdl2.dep_bins]`` entries: PyInstaller collects the
+libraries from Kivy's wheel through Kivy's hook (see :ref:`packaging-win`).
+
+If your app has a ``kivy_deps.*`` package of its own, import it yourself before
+importing Kivy.
 
 
 =====

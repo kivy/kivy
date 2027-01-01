@@ -70,39 +70,6 @@ cdef class _SurfaceContainer:
         c.b = <int>(color[2] * 255)
         bytes_text = <bytes>text.encode('utf-8')
 
-        hinting = container.options['font_hinting']
-        if hinting == 'normal':
-            if TTF_GetFontHinting(font) != TTF_HINTING_NORMAL:
-                TTF_SetFontHinting(font, TTF_HINTING_NORMAL)
-        elif hinting == 'light':
-            if TTF_GetFontHinting(font) != TTF_HINTING_LIGHT:
-                TTF_SetFontHinting(font, TTF_HINTING_LIGHT)
-        elif hinting == 'mono':
-            if TTF_GetFontHinting(font) != TTF_HINTING_MONO:
-                TTF_SetFontHinting(font, TTF_HINTING_MONO)
-        elif hinting is None:
-            if TTF_GetFontHinting(font) != TTF_HINTING_NONE:
-                TTF_SetFontHinting(font, TTF_HINTING_NONE)
-
-        if container.options['font_kerning']:
-            if TTF_GetFontKerning(font) == 0:
-                TTF_SetFontKerning(font, 1)
-        else:
-            if TTF_GetFontKerning(font) != 0:
-                TTF_SetFontKerning(font, 0)
-
-        direction = container.options['font_direction']
-        if direction == 'ltr':
-            TTF_SetFontDirection(font, TTF_DIRECTION_LTR)
-        elif direction == 'rtl':
-            TTF_SetFontDirection(font, TTF_DIRECTION_RTL)
-        elif direction == 'ttb':
-            TTF_SetFontDirection(font, TTF_DIRECTION_TTB)
-        elif direction == 'btt':
-            TTF_SetFontDirection(font, TTF_DIRECTION_BTT)
-
-        TTF_SetFontScript(font, TTF_StringToTag(container.options["font_script_name"]))
-
         if outline_width:
             TTF_SetFontOutline(font, outline_width)
             oc.r = <int>(outline_color[0] * 255)
@@ -218,6 +185,14 @@ cdef TTF_Font *_get_font(self) except *:
         raise ValueError('{}: for font {} at font_size {}'.format(
             s_error, fontname, self.options['font_size']))
 
+    ttfc = _TTFContainer()
+    ttfc.font = fontobject
+
+    # All settings below are part of the font id, so they are only set here,
+    # when the font is opened. Don't change them later, e.g. to render a text:
+    # the text would then be measured with other settings than it is rendered
+    # with, and other labels that use the same font would change too.
+
     # set underline and strikethrough style
     style = TTF_STYLE_NORMAL
     if self.options['underline']:
@@ -226,8 +201,32 @@ cdef TTF_Font *_get_font(self) except *:
         style = style | TTF_STYLE_STRIKETHROUGH
     TTF_SetFontStyle(fontobject, style)
 
-    sdl3_cache[fontid] = ttfc = _TTFContainer()
-    ttfc.font = fontobject
+    hinting = self.options['font_hinting']
+    if hinting == 'normal':
+        TTF_SetFontHinting(fontobject, TTF_HINTING_NORMAL)
+    elif hinting == 'light':
+        TTF_SetFontHinting(fontobject, TTF_HINTING_LIGHT)
+    elif hinting == 'mono':
+        TTF_SetFontHinting(fontobject, TTF_HINTING_MONO)
+    elif hinting is None:
+        TTF_SetFontHinting(fontobject, TTF_HINTING_NONE)
+
+    TTF_SetFontKerning(fontobject, 1 if self.options['font_kerning'] else 0)
+
+    direction = self.options['font_direction']
+    if direction == 'ltr':
+        TTF_SetFontDirection(fontobject, TTF_DIRECTION_LTR)
+    elif direction == 'rtl':
+        TTF_SetFontDirection(fontobject, TTF_DIRECTION_RTL)
+    elif direction == 'ttb':
+        TTF_SetFontDirection(fontobject, TTF_DIRECTION_TTB)
+    elif direction == 'btt':
+        TTF_SetFontDirection(fontobject, TTF_DIRECTION_BTT)
+
+    TTF_SetFontScript(
+        fontobject, TTF_StringToTag(self.options['font_script_name']))
+
+    sdl3_cache[fontid] = ttfc
     sdl3_cache_order.append(fontid)
 
     # to prevent too much file open, limit the number of opened fonts to 64

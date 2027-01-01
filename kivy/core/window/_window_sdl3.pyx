@@ -402,10 +402,12 @@ cdef class _WindowSDL3Storage:
 
         # Open all available joysticks
         cdef int joy_i
-        cdef int numjoysticks
-        SDL_GetJoysticks(&numjoysticks)
-        for joy_i in range(numjoysticks):
-            SDL_OpenJoystick(joy_i)
+        cdef int numjoysticks = 0
+        cdef SDL_JoystickID *joystick_ids = SDL_GetJoysticks(&numjoysticks)
+        if joystick_ids != NULL:
+            for joy_i in range(numjoysticks):
+                SDL_OpenJoystick(joystick_ids[joy_i])
+            SDL_free(joystick_ids)
 
         SDL_SetEventFilter(<SDL_EventFilter>_event_filter, <void *>self)
 

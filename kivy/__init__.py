@@ -35,7 +35,7 @@ from os import environ, makedirs
 from os.path import dirname, join, basename, exists, expanduser
 import pkgutil
 import re
-import importlib
+import importlib.util
 from kivy.core import get_provider_options
 from kivy.logger import Logger, LOG_LEVELS
 from kivy.utils import platform, normalize_path_id
@@ -282,51 +282,28 @@ for examples_dir in (
         break
 
 
-# kivy_deps packages Kivy 3 no longer uses, left over from Kivy 2:
-# - gstreamer, gstreamer_dev (GStreamer 1.18). Importing one would put its
-#   libraries on PATH and set GST_PLUGIN_PATH and GST_REGISTRY, which a newer
-#   GStreamer found another way (the official installer,
-#   KIVY_GSTREAMER_ROOT) also reads: its 1.18 plugins would load into it.
-# - glew, glew_dev. Kivy 3 has no glew backend.
-_OBSOLETE_DEPS = ('gstreamer', 'gstreamer_dev', 'glew', 'glew_dev',
-                  'sdl3', 'sdl3_dev', 'angle')
-
-# if there are deps, import them so they can do their magic.
-_packages = []
-_logging_msgs = []
-for _package in ('kivy.deps', 'kivy_deps'):
+# On Windows, Kivy 2 got its native libraries (SDL2, GLEW, ANGLE, GStreamer)
+# from kivy_deps packages, and imported every one it found. Kivy 3 uses none
+# of them, and must not import them: that would put their old libraries on the
+# DLL search path, and kivy_deps.gstreamer (1.18) also sets GST_PLUGIN_PATH,
+# which a newer GStreamer reads too. Only point out the ones left installed.
+def _warn_leftover_deps():
     try:
-        _deps_mod = importlib.import_module(_package)
-    except ImportError:
-        continue
-    for importer, modname, ispkg in pkgutil.iter_modules(_deps_mod.__path__):
-        if not ispkg:
-            continue
-        if modname in _OBSOLETE_DEPS:
+        spec = importlib.util.find_spec('kivy_deps')
+    except (ImportError, ValueError):
+        return
+    if spec is None or not spec.submodule_search_locations:
+        return
+    for _, name, ispkg in pkgutil.iter_modules(
+            spec.submodule_search_locations):
+        if ispkg:
             Logger.warning(
-                'deps: Not importing "{}.{}": Kivy 3 no longer uses it. '
-                'Uninstall it (see the migration guide).'.format(
-                    _package, modname))
-            continue
-        _packages.append((importer, modname, _package))
+                'deps: Not importing "kivy_deps.{}": Kivy 3 no longer uses '
+                'kivy_deps packages. Uninstall it unless your app needs it '
+                '(see the migration guide).'.format(name))
 
-for importer, modname, package in _packages:
-    try:
-        module_spec = importer.find_spec(modname)
-        mod = importlib.util.module_from_spec(module_spec)
-        module_spec.loader.exec_module(mod)
 
-        version = ''
-        if hasattr(mod, '__version__'):
-            version = ' {}'.format(mod.__version__)
-        _logging_msgs.append(
-            'deps: Successfully imported "{}.{}"{}'.
-            format(package, modname, version))
-
-    except ImportError as e:
-        Logger.warning(
-            'deps: Error importing dependency "{}.{}": {}'.
-            format(package, modname, str(e)))
+_warn_leftover_deps()
 
 # Don't go further if we generate documentation
 if any(name in sys.argv[0] for name in (
@@ -526,9 +503,6 @@ if not environ.get('KIVY_DOC_INCLUDE'):
         Config.set('graphics', 'fullscreen', 'auto')
         Config.remove_section('input')
         Config.add_section('input')
-
-for msg in _logging_msgs:
-    Logger.info(msg)
 
 if not _KIVY_RELEASE and _kivy_git_hash and _kivy_build_date:
     Logger.info('Kivy: v%s, git-%s, %s' % (

@@ -247,6 +247,9 @@ class LangTestCase(unittest.TestCase):
         class MyWidget(Widget):
             cheese = MyObject()
 
+        # the <MyWidget> rule would also apply to MyWidget in other tests
+        filename = 'test_kv_python_init.kv'
+        self.addCleanup(Builder.unload_file, filename)
         Builder.load_string(dedent('''
         <MyWidget>:
             x: 55
@@ -258,7 +261,7 @@ class LangTestCase(unittest.TestCase):
             x: 55
             Widget:
                 x: 23
-        '''))
+        '''), filename=filename)
 
         w = MyWidget(x=22, height=12, y=999)
         self.assertEqual(w.x, 22)
