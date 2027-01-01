@@ -252,3 +252,235 @@ def test_set_fbo_shader_override_using_time_schedules_update(kivy_window):
         assert ew._update_glsl_ev is not None
     finally:
         ew.effects = []
+
+
+IDENTITY_GLSL = '''
+vec4 effect(vec4 color, sampler2D texture, vec2 tc, vec2 c)
+{ return color; }
+'''
+
+TIME_GLSL = '''
+vec4 effect(vec4 color, sampler2D texture, vec2 tc, vec2 c)
+{ return color * abs(sin(time)); }
+'''
+
+
+def _screen_pixel(window, frames=3):
+    '''Run a few frames like the event loop does, drawing only when the
+    window asks for it. Returns the color shown at (50, 50) by the last frame
+    drawn, or None if no frame was drawn.
+    '''
+    from kivy.clock import Clock
+    from kivy.graphics.opengl import (
+        GL_RGBA, GL_UNSIGNED_BYTE, glReadPixels)
+    from kivy.lang import Builder
+
+    pixel = None
+    for _ in range(frames):
+        Clock.tick()
+        Builder.sync()
+        Clock.tick_draw()
+        Builder.sync()
+        if window.canvas.needs_redraw:
+            window.dispatch('on_draw')
+            pixel = tuple(
+                glReadPixels(50, 50, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE)[:3])
+    return pixel
+
+
+@pytest.fixture
+def red_effectwidget(kivy_window):
+    '''An EffectWidget in the window, with a red child that fills it.'''
+    from kivy.graphics import Color, Rectangle
+    from kivy.uix.effectwidget import EffectWidget
+    from kivy.uix.widget import Widget
+
+    child = Widget(size_hint=(None, None), size=(100, 100))
+    with child.canvas:
+        child.color = Color(1, 0, 0, 1)
+        Rectangle(size=(100, 100))
+    ew = EffectWidget(size_hint=(None, None), size=(100, 100))
+    ew.add_widget(child)
+    kivy_window.add_widget(ew)
+    yield ew
+    kivy_window.remove_widget(ew)
+    ew.effects = []
+
+
+@requires_graphics
+def test_static_effects_are_current_on_screen(kivy_window, red_effectwidget):
+    from kivy.uix.effectwidget import EffectBase, InvertEffect
+
+    ew = red_effectwidget
+    first = EffectBase(glsl=IDENTITY_GLSL)
+    ew.effects = [first, InvertEffect()]
+    assert _screen_pixel(kivy_window) == (0, 255, 255)
+
+    ew.children[0].color.rgba = (0, 1, 0, 1)
+    assert _screen_pixel(kivy_window) == (255, 0, 255)
+
+    first.glsl = IDENTITY_GLSL.replace('color;', 'vec4(0.0, 0.0, 1.0, 1.0);')
+    assert _screen_pixel(kivy_window) == (255, 255, 0)
+
+    # Nothing changed, so nothing is drawn
+    assert _screen_pixel(kivy_window) is None
+
+
+@requires_graphics
+def test_effects_keep_drawing_in_order(kivy_window, red_effectwidget):
+    from kivy.uix.effectwidget import EffectBase, InvertEffect
+
+    ew = red_effectwidget
+    ew.effects = [InvertEffect()]
+    assert _screen_pixel(kivy_window) == (0, 255, 255)
+    ew.effects = [InvertEffect(), InvertEffect()]
+    assert _screen_pixel(kivy_window) == (255, 0, 0)
+    ew.effects = []
+    assert _screen_pixel(kivy_window) == (255, 0, 0)
+    ew.effects = [EffectBase(), InvertEffect()]
+    ew.children[0].color.rgba = (0, 1, 0, 1)
+    assert _screen_pixel(kivy_window) == (255, 0, 255)
+
+
+@requires_graphics
+def test_uniform_list_assigned_again_redraws(kivy_window, red_effectwidget):
+    from kivy.uix.effectwidget import AdvancedEffectBase
+
+    tint = [1.0, 0.0, 0.0]
+    effect = AdvancedEffectBase(
+        glsl='uniform vec3 tint;' + IDENTITY_GLSL.replace(
+            'color;', 'vec4(tint, 1.0);'),
+        uniforms={'tint': tint},
+    )
+    red_effectwidget.effects = [effect]
+    assert _screen_pixel(kivy_window) == (255, 0, 0)
+
+    tint[:] = [0.0, 1.0, 0.0]
+    effect.uniforms['tint'] = tint
+    assert _screen_pixel(kivy_window) == (0, 255, 0)
+
+
+@requires_graphics
+def test_extra_texture_redraws_on_ask_update(kivy_window, red_effectwidget):
+    from kivy.graphics import BindTexture, ClearBuffers, ClearColor, Fbo
+    from kivy.uix.effectwidget import AdvancedEffectBase
+
+    mask = Fbo(size=(100, 100))
+    with mask:
+        mask_color = ClearColor(1, 0, 0, 1)
+        ClearBuffers()
+    mask.draw()
+
+    effect = AdvancedEffectBase(
+        glsl='uniform sampler2D mask;' + IDENTITY_GLSL.replace(
+            'color;', 'texture2D(mask, tc);'),
+        uniforms={'mask': 1},
+    )
+    red_effectwidget.effects = [effect]
+    with effect.fbo.before:
+        BindTexture(texture=mask.texture, index=1)
+    assert _screen_pixel(kivy_window) == (255, 0, 0)
+
+    mask_color.rgba = (0, 1, 0, 1)
+    mask.draw()
+    effect.fbo.ask_update()
+    assert _screen_pixel(kivy_window) == (0, 255, 0)
+
+
+@requires_graphics
+def test_time_found_when_shader_changes_without_glsl(kivy_window):
+    from kivy.properties import BooleanProperty
+    from kivy.uix.effectwidget import (
+        EffectBase, EffectWidget, shader_footer_effect, shader_header,
+        shader_uniforms)
+
+    class AnimatedEffect(EffectBase):
+        animated = BooleanProperty(False)
+
+        def on_animated(self, *args):
+            self.set_fbo_shader()
+
+        def set_fbo_shader(self, *args):
+            if self.fbo is not None:
+                self.fbo.set_fs(
+                    shader_header + shader_uniforms +
+                    (TIME_GLSL if self.animated else IDENTITY_GLSL) +
+                    shader_footer_effect)
+
+    effect = AnimatedEffect()
+    ew = EffectWidget(effects=[effect])
+    try:
+        assert ew._update_glsl_ev is None
+        effect.animated = True
+        assert ew._update_glsl_ev is not None
+        effect.animated = False
+        assert ew._update_glsl_ev is None
+    finally:
+        ew.effects = []
+
+
+@requires_graphics
+def test_override_setting_shader_directly_is_noticed(
+        kivy_window, red_effectwidget):
+    from kivy.uix.effectwidget import (
+        EffectBase, shader_footer_effect, shader_header, shader_uniforms)
+
+    class DirectEffect(EffectBase):
+        def set_fbo_shader(self, *args):
+            if self.fbo is not None:
+                self.fbo.shader.fs = (
+                    shader_header + shader_uniforms + self.glsl +
+                    shader_footer_effect)
+
+    ew = red_effectwidget
+    effect = DirectEffect(glsl=IDENTITY_GLSL)
+    ew.effects = [effect]
+    assert _screen_pixel(kivy_window) == (255, 0, 0)
+
+    effect.glsl = IDENTITY_GLSL.replace('color;', 'vec4(0.0, 1.0, 0.0, 1.0);')
+    assert _screen_pixel(kivy_window) == (0, 255, 0)
+    assert ew._update_glsl_ev is None
+
+    effect.glsl = TIME_GLSL
+    assert ew._update_glsl_ev is not None
+
+
+def _add_time_to_vertex_shader(shader):
+    body = shader.vs.rstrip()
+    assert body.endswith('}')
+    shader.vs = body[:-1].replace(
+        'void main', 'uniform float time;\nvoid main', 1
+    ) + 'gl_Position.x += 0.01 * sin(time);\n}\n'
+
+
+@requires_graphics
+def test_time_found_in_vertex_shader(kivy_window):
+    from kivy.uix.effectwidget import EffectBase, EffectWidget
+
+    class WobbleEffect(EffectBase):
+        def set_fbo_shader(self, *args):
+            super().set_fbo_shader(*args)
+            if self.fbo is not None and 'time' not in self.fbo.shader.vs:
+                _add_time_to_vertex_shader(self.fbo.shader)
+
+    ew = EffectWidget(effects=[WobbleEffect()])
+    try:
+        assert ew._update_glsl_ev is not None
+    finally:
+        ew.effects = []
+
+
+@requires_graphics
+def test_time_found_in_widget_canvas_shader(kivy_window):
+    from kivy.uix.effectwidget import EffectWidget
+
+    ew = EffectWidget()
+    assert ew._update_glsl_ev is None
+    _add_time_to_vertex_shader(ew.canvas.shader)
+    ew.size = (120, 80)
+    assert ew._update_glsl_ev is not None
+    try:
+        ew._update_glsl()
+        assert ew.canvas['time'] >= 0
+    finally:
+        ew._update_glsl_ev.cancel()
