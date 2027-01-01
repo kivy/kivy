@@ -483,12 +483,7 @@ class ColorPicker(RelativeLayout):
     def _set_hex(self, value):
         if not value:
             return
-        color = get_color_from_hex(value)[:4]
-        if len(color) != 4:
-            raise ValueError(
-                'ColorPicker: hex_color must have 6 or 8 digits, '
-                'got {!r}'.format(value))
-        self.set_color(color)
+        self.set_color(get_color_from_hex(value))
 
     hex_color = AliasProperty(_get_hex, _set_hex, bind=('color',), cache=True)
     '''The :attr:`hex_color` holds the currently selected color in hex.
