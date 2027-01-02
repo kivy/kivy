@@ -723,3 +723,67 @@ class WindowClearcolorTest(GraphicUnitTest):
             | gl.GL_DEPTH_BUFFER_BIT
             | gl.GL_STENCIL_BUFFER_BIT
         )
+
+
+class WindowViewportTest(GraphicUnitTest):
+
+    def setUp(self):
+        super().setUp()
+        win = self.Window
+        self._prev_size = tuple(win._size)
+        self._prev_density = win._density
+        self._prev_rotation = win.rotation
+        self._prev_softinput_mode = win.softinput_mode
+        self._prev_softinput_offset = win._softinput_offset
+        win._density = 1.0
+        win.rotation = 0
+        win.softinput_mode = ''
+        win._size = (320, 240)
+        win.update_viewport()
+
+    def tearDown(self):
+        win = self.Window
+        win._size = self._prev_size
+        win._density = self._prev_density
+        win.rotation = self._prev_rotation
+        win.softinput_mode = self._prev_softinput_mode
+        win._softinput_offset = self._prev_softinput_offset
+        win.update_viewport()
+        super().tearDown()
+
+    def test_update_viewport_skips_non_positive_size(self):
+        from kivy.graphics import opengl as gl
+
+        win = self.Window
+        prev_proj = list(win.render_context['projection_mat'].get())
+        prev_mv = list(win.render_context['modelview_mat'].get())
+        prev_frag_mv = list(win.render_context['frag_modelview_mat'].get())
+
+        for size in ((320, 0), (0, 240), (0, 0), (320, -10), (-10, 240)):
+            win._size = size
+            with mock.patch.object(gl, 'glViewport') as gl_viewport, \
+                    mock.patch.object(win, 'update_childsize') as upd_child:
+                win.update_viewport()
+            gl_viewport.assert_not_called()
+            upd_child.assert_not_called()
+            self.assertEqual(
+                list(win.render_context['projection_mat'].get()), prev_proj
+            )
+            self.assertEqual(
+                list(win.render_context['modelview_mat'].get()), prev_mv
+            )
+            self.assertEqual(
+                list(win.render_context['frag_modelview_mat'].get()),
+                prev_frag_mv,
+            )
+
+        # Restoring a positive size updates the viewport and matrices again.
+        win._size = (400, 300)
+        with mock.patch.object(gl, 'glViewport') as gl_viewport, \
+                mock.patch.object(win, 'update_childsize') as upd_child:
+            win.update_viewport()
+        gl_viewport.assert_called_once_with(0, 0, 400.0, 300.0)
+        upd_child.assert_called_once_with()
+        self.assertNotEqual(
+            list(win.render_context['projection_mat'].get()), prev_proj
+        )

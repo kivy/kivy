@@ -1910,6 +1910,8 @@ class WindowBase(EventDispatcher):
         from math import radians
 
         w, h = self.unrotated_size
+        if w <= 0 or h <= 0:
+            return
 
         smode = self.softinput_mode
         target = self._system_keyboard.target
