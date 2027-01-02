@@ -656,6 +656,74 @@ class TestCoreImageAnimReset:
         assert shown and all(texture is first for texture in shown)
         assert (img._anim_ev is not None) == (new_count > 1)
 
+    @requires_graphics
+    @pytest.mark.parametrize('start', ['cached', 'texture', 'broken'])
+    def test_filename_after_image_without_loader_dispatches_on_texture(
+        self, monkeypatch, start
+    ):
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage
+        from kivy.core.image import ImageLoader
+        from kivy.graphics.texture import Texture
+
+        new_loader = self._make_loader(5)
+        loaders = {'broken.gif': None, 'good.gif': new_loader}
+        monkeypatch.setattr(
+            ImageLoader, 'load', lambda filename, **kwargs: loaders[filename])
+        texture = Texture.create(size=(1, 1))
+        if start == 'cached':
+            Cache.append('kv.texture', 'cached.png|0|0', texture)
+            img = CoreImage('cached.png', nocache=True)
+            Cache.remove('kv.texture', 'cached.png|0|0')
+        elif start == 'texture':
+            img = CoreImage(texture, nocache=True)
+        else:
+            img = CoreImage('broken.gif', nocache=True)
+        assert img.image is None
+        assert img.texture is (None if start == 'broken' else texture)
+        shown = []
+        img.bind(on_texture=lambda *args: shown.append(img.texture))
+
+        img.filename = 'good.gif'
+
+        first = new_loader.textures[0]
+        assert shown and all(texture is first for texture in shown)
+        assert img._anim_ev is not None
+        img.anim_reset(False)
+
+    @requires_graphics
+    def test_changing_to_cached_texture_resets_animation(
+        self, make_animated_image
+    ):
+        from kivy.cache import Cache
+        from kivy.graphics.texture import Texture
+
+        img, _ = make_animated_image(4)
+        img._anim()
+        texture = Texture.create(size=(1, 1))
+        Cache.append('kv.texture', 'cached.png|0|0', texture)
+        try:
+            img.filename = 'cached.png'
+        finally:
+            Cache.remove('kv.texture', 'cached.png|0|0')
+
+        assert img.texture is texture
+        assert not img.anim_available
+        assert img.anim_index == 0
+        assert img._anim_ev is None
+
+    def test_anim_reset_of_paused_image_before_texture_is_read(self):
+        from kivy.core.image import Image as CoreImage
+
+        img = CoreImage(self._make_loader(3), anim_delay=-1)
+        shown = []
+        img.bind(on_texture=lambda *args: shown.append(img.texture))
+
+        img.anim_reset(True)
+
+        assert shown == [img.image.textures[0]]
+        assert img._anim_ev is None
+
     def test_loader_dispatches_on_texture_once_after_loaded(self):
         from kivy.loader import LoaderBase, ProxyImage
 
@@ -760,15 +828,9 @@ class TestImageWidgetAnimReset:
     @requires_graphics
     def test_anim_loop_with_cached_texture(self):
         from kivy.cache import Cache
-        from kivy.core.image import Image as CoreImage
         from kivy.graphics.texture import Texture
-        from kivy.uix.image import Image
 
-        ci = CoreImage(self._make_loader())
-        widget = Image(anim_loop=2)
-        widget._coreimage = ci
-        ci.bind(on_texture=widget._on_tex_change)
-        widget.texture = ci.texture
+        widget, ci = self._make_widget(anim_loop=2)
         texture = Texture.create(size=(1, 1))
         Cache.append('kv.texture', 'cached.png|0|0', texture)
         try:
@@ -779,6 +841,47 @@ class TestImageWidgetAnimReset:
         finally:
             Cache.remove('kv.texture', 'cached.png|0|0')
             widget.anim_reset(False)
+
+    def _make_widget(self, **kwargs):
+        from kivy.core.image import Image as CoreImage
+        from kivy.uix.image import Image
+
+        ci = CoreImage(self._make_loader())
+        widget = Image(**kwargs)
+        widget._coreimage = ci
+        ci.bind(on_texture=widget._on_tex_change)
+        widget.texture = ci.texture
+        return widget, ci
+
+    @requires_graphics
+    def test_lowering_anim_loop_below_loops_played_stops(self):
+        widget, ci = self._make_widget(anim_loop=5)
+        try:
+            for _ in range(3 * 3):
+                ci._anim()
+            assert widget._loops == 3
+
+            widget.anim_loop = 1
+
+            assert self._play(ci) == [0, 1, 2]
+        finally:
+            widget.anim_reset(False)
+
+    @requires_graphics
+    def test_clearing_source_from_texture_handler_with_anim_loop(self):
+        widget, ci = self._make_widget(anim_loop=2, source='')
+
+        def clear(*args):
+            if widget.texture is not None:
+                widget._clear_core_image()
+
+        widget.bind(texture=clear)
+        try:
+            ci._anim()
+            assert widget.texture is None
+            assert widget._coreimage is None
+        finally:
+            ci.anim_reset(False)
 
     @requires_graphics
     def test_anim_reset_without_source(self):

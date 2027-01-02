@@ -484,11 +484,12 @@ class Image(Widget):
     def _on_tex_change(self, *largs):
         # update texture from core image
         self.texture = self._coreimage.texture
+        # a texture handler may have changed or cleared the source
         ci = self._coreimage
-        if (self.anim_loop and ci._image
+        if (self.anim_loop and ci and ci._image
                 and ci._anim_index == len(ci._image.textures) - 1):
             self._loops += 1
-            if self.anim_loop == self._loops:
+            if self._loops >= self.anim_loop:
                 ci.anim_reset(False)
                 self._loops = 0
 

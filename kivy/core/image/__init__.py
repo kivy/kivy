@@ -1117,7 +1117,7 @@ class Image(EventDispatcher):
     data_uri_re = re.compile(r'^data:image/([^;,]*)(;[^,]*)?,(.*)$')
 
     _anim_ev = None
-    # True once a frame was shown, also after a load that failed
+    # True once `texture` was read, also after a load that failed
     _was_shown = False
 
     def __init__(self, arg, **kwargs):
@@ -1156,7 +1156,7 @@ class Image(EventDispatcher):
                 self.textures = []
                 self.textures.append(arg)
             self._texture = arg
-            self._size = self.texture.size
+            self._size = arg.size
         elif isinstance(arg, ImageLoaderBase):
             self.image = arg
         elif isinstance(arg, BytesIO):
@@ -1277,8 +1277,7 @@ class Image(EventDispatcher):
             self._anim_ev = None
 
         self._anim_autoplay = allow_anim
-        if (not self._iteration_done and self.anim_available
-                and allow_anim and self._anim_delay >= 0):
+        if allow_anim and not self._iteration_done and self.anim_available:
             self._img_iterate()
 
         if allow_anim and self._anim_available:
@@ -1341,7 +1340,6 @@ class Image(EventDispatcher):
         if not self.image or self._iteration_done:
             return
         self._iteration_done = True
-        self._was_shown = True
         textures = self.image.textures
         self._anim_available = len(textures) > 1
         self._texture = textures[0]
@@ -1462,9 +1460,10 @@ class Image(EventDispatcher):
             # if we already got a texture, it will be automatically reloaded.
             _texture = Cache.get('kv.texture', uid)
             if _texture:
-                self._texture = _texture
                 # drop any loader left from a previous filename
-                self._image = None
+                self._replace_image(None)
+                self._kv_image_uid = uid
+                self._texture = _texture
                 self._size = _texture.size
                 return
 
@@ -1532,6 +1531,7 @@ class Image(EventDispatcher):
     @property
     def texture(self):
         '''Texture of the image'''
+        self._was_shown = True
         if self.image and not self._iteration_done:
             self._img_iterate()
             if (self._anim_available and self._anim_autoplay
