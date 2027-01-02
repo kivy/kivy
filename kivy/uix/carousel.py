@@ -741,12 +741,9 @@ class Carousel(StencilView):
 
     def clear_widgets(self, children=None, *args, **kwargs):
         # `children` must be a list of slides or None
-        if children is None:
+        if children is None or children is self.slides:
             children = self.slides[:]
-        remove_widget = self.remove_widget
-        for widget in children:
-            remove_widget(widget)
-        super(Carousel, self).clear_widgets()
+        super(Carousel, self).clear_widgets(children)
 
 
 if __name__ == '__main__':
