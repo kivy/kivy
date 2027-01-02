@@ -201,3 +201,60 @@ def test_switching_again_before_the_transition_starts(
     original.stop()
     assert scrmgr.current_screen is expected
     assert scrmgr.children == [expected]
+
+
+def test_kv_initial_screen_fires_enter_events():
+    from kivy.clock import Clock
+    from kivy.lang import Builder
+
+    events = []
+    try:
+        root = Builder.load_string('''
+<KvTestScreen@Screen>:
+    events: []
+    on_pre_enter: self.events.append(('pre_rule', self.name))
+    on_enter: self.events.append(('enter_rule', self.name))
+
+ScreenManager:
+    KvTestScreen:
+        name: 'first'
+        on_pre_enter: self.events.append(('pre_inline', self.name))
+        on_enter: self.events.append(('enter_inline', self.name))
+    KvTestScreen:
+        name: 'second'
+''', filename='test_kv_initial_screen.kv')
+        for screen in root.screens:
+            screen.events = events
+        Clock.tick()
+        assert events == [
+            ('pre_inline', 'first'),
+            ('pre_rule', 'first'),
+            ('enter_inline', 'first'),
+            ('enter_rule', 'first'),
+        ]
+    finally:
+        Builder.unload_file('test_kv_initial_screen.kv')
+
+
+def test_switching_before_initial_enter_cancels_first_screen_enter():
+    from kivy.clock import Clock
+    from kivy.uix.screenmanager import NoTransition, Screen, ScreenManager
+
+    events = []
+    scrmgr = ScreenManager(transition=NoTransition())
+    first = Screen(name='first')
+    second = Screen(name='second')
+    first.bind(
+        on_pre_enter=lambda s: events.append(('pre', s.name)),
+        on_enter=lambda s: events.append(('enter', s.name)),
+    )
+    second.bind(
+        on_pre_enter=lambda s: events.append(('pre', s.name)),
+        on_enter=lambda s: events.append(('enter', s.name)),
+    )
+
+    scrmgr.add_widget(first)
+    scrmgr.add_widget(second)
+    scrmgr.current = 'second'
+    Clock.tick()
+    assert events == [('pre', 'second'), ('enter', 'second')]
