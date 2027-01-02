@@ -1976,14 +1976,20 @@ class ScrollView(StencilView):
     def _initialize_scroll_effects(self, touch, in_bar):
         # Initialize scroll effects for both axes if enabled.
         if self.do_scroll_x and self.effect_x and not in_bar:
-            self._update_effect_bounds()
-            self._effect_x_start_width = self.width
-            self.effect_x.start(touch.x)
+            self._start_effect_x(touch.x)
 
         if self.do_scroll_y and self.effect_y and not in_bar:
-            self._update_effect_bounds()
-            self._effect_y_start_height = self.height
-            self.effect_y.start(touch.y)
+            self._start_effect_y(touch.y)
+
+    def _start_effect_x(self, x):
+        self._update_effect_bounds()
+        self._effect_x_start_width = self.width
+        self.effect_x.start(x)
+
+    def _start_effect_y(self, y):
+        self._update_effect_bounds()
+        self._effect_y_start_height = self.height
+        self.effect_y.start(y)
 
     def _should_delegate_orthogonal(self, touch, parent_sv):
         # Check if touch movement is orthogonal to scroll direction.
@@ -2187,6 +2193,9 @@ class ScrollView(StencilView):
                 self.scroll_x = min(max(self.scroll_x + dx, 0.0), 1.0)
                 self._trigger_update_from_scroll()
         elif not_in_bar:
+            if not self.effect_x.is_manual:
+                # do_scroll_x was enabled during the touch.
+                self._start_effect_x(touch.px)
             self.effect_x.update(touch.x)
 
         touch.ud["sv.handled"]["x"] = True
@@ -2208,6 +2217,9 @@ class ScrollView(StencilView):
             self.scroll_y = min(max(self.scroll_y + dy, 0.0), 1.0)
             self._trigger_update_from_scroll()
         elif not_in_bar:
+            if not self.effect_y.is_manual:
+                # do_scroll_y was enabled during the touch.
+                self._start_effect_y(touch.py)
             self.effect_y.update(touch.y)
             self._trigger_update_from_scroll()
 
@@ -2216,10 +2228,12 @@ class ScrollView(StencilView):
         return True
 
     def _stop_scroll_effects(self, touch, not_in_bar):
-        if self.do_scroll_x and self.effect_x and not_in_bar:
+        # An effect was started if scrolling was enabled during the touch, even
+        # if it no longer is.
+        if self.effect_x and self.effect_x.is_manual and not_in_bar:
             self.effect_x.stop(touch.x)
 
-        if self.do_scroll_y and self.effect_y and not_in_bar:
+        if self.effect_y and self.effect_y.is_manual and not_in_bar:
             self.effect_y.stop(touch.y)
 
     def _finalize_scroll_for_cascade(self, touch):

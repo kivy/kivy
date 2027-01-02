@@ -394,6 +394,72 @@ class ScrollViewTestCase(GraphicUnitTest):
         assert scroll.effect_y.overscroll == 0
         self.assertAlmostEqual(scroll.scroll_y, 1.0, delta=0.01)
 
+    def touch_at(self, x, y):
+        win = EventLoop.window
+        return {"x": x / float(win.width), "y": y / float(win.height)}
+
+    def test_scroll_enabled_during_touch(self):
+        # Issue #2935: a direction that is enabled during a touch must not
+        # raise an IndexError, or jump if it was scrolled before.
+        scroll = ScrollView(always_overscroll=False)
+        scroll.add_widget(Widget(size_hint=(None, None), size=(2000, 2000)))
+        self.add_to_window(scroll)
+        EventLoop.idle()
+
+        cx, cy = scroll.center
+        for axis, x, y in (('y', 0, 1), ('x', -1, 0), ('y', 0, 1)):
+            scroll.effect_x.halt()
+            scroll.effect_y.halt()
+            scroll.do_scroll_x = axis != 'x'
+            scroll.do_scroll_y = axis != 'y'
+            scroll.scroll_x = 0
+            scroll.scroll_y = 1
+            EventLoop.idle()
+
+            # the touch starts somewhere else each time
+            cx -= 20
+            cy -= 20
+            touch = UTMotionEvent(
+                "unittest", next(touch_id), self.touch_at(cx, cy))
+            EventLoop.post_dispatch_input("begin", touch)
+            touch.move(self.touch_at(cx + x * 60, cy + y * 60))
+            EventLoop.post_dispatch_input("update", touch)
+            scroll.do_scroll_x = scroll.do_scroll_y = True
+            touch.move(self.touch_at(cx + x * 90, cy + y * 90))
+            EventLoop.post_dispatch_input("update", touch)
+
+            # the content moves by the 30 pixels since it is enabled
+            if axis == 'x':
+                moved = scroll.scroll_x * (2000 - scroll.width)
+            else:
+                moved = (1 - scroll.scroll_y) * (2000 - scroll.height)
+            self.assertAlmostEqual(moved, 30, delta=0.5)
+            EventLoop.post_dispatch_input("end", touch)
+
+    def test_scroll_disabled_during_touch(self):
+        # The effect has to return from an overscroll if its direction is
+        # disabled before the end of the touch.
+        scroll = ScrollView()
+        scroll.add_widget(Widget(size_hint_y=None, height=2000))
+        self.add_to_window(scroll)
+        EventLoop.idle()
+
+        cx, cy = scroll.center
+        touch = UTMotionEvent(
+            "unittest", next(touch_id), self.touch_at(cx, cy))
+        EventLoop.post_dispatch_input("begin", touch)
+        for step in range(1, 5):
+            touch.move(self.touch_at(cx, cy - step * 20))
+            EventLoop.post_dispatch_input("update", touch)
+        assert scroll.scroll_y > 1
+        scroll.do_scroll_y = False
+        EventLoop.post_dispatch_input("end", touch)
+
+        start = Clock.get_time()
+        while scroll.effect_y.overscroll and Clock.get_time() - start < 5:
+            EventLoop.idle()
+        self.assertAlmostEqual(scroll.scroll_y, 1.0, delta=0.01)
+
     def test_scroll_to_content_shorter_than_viewport(self):
         # Issue #8717: scroll_to must not jump short content to the bottom
         # when always_overscroll is enabled (the default).
