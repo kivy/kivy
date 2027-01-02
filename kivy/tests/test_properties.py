@@ -1902,3 +1902,37 @@ def test_object_init_error():  # the above 3 test rely on this
     with pytest.raises(TypeError) as cm:
         TestCls(name='foo')
     assert str(cm.value).startswith("object.__init__() takes")
+
+
+@pytest.mark.parametrize('value, expected', [
+    (False, False),
+    (True, True),
+    ('False', False),
+    ('false', False),
+    ('no', False),
+    ('off', False),
+    ('0', False),
+    ('', False),
+    ('True', True),
+    ('yes', True),
+    ('on', True),
+    ('1', True),
+])
+def test_configparser_property_bool(value, expected):
+    from kivy.config import ConfigParser
+    from kivy.properties import ConfigParserProperty
+
+    config = ConfigParser()
+    config.adddefaultsection('section')
+    config.set('section', 'key', value)
+
+    class Obj(EventDispatcher):
+        flag = ConfigParserProperty(
+            False, 'section', 'key', config, val_type=bool)
+
+    obj = Obj()
+    assert obj.flag is expected
+
+    obj.flag = not expected
+    config.set('section', 'key', value)
+    assert obj.flag is expected
