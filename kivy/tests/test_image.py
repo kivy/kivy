@@ -390,3 +390,501 @@ class TestSaveErrors:
             self._save(loader, stream, 64, fmt)
         # Nothing more is written after the first error.
         assert stream.writes == 1
+
+
+class TestCoreImageAnimReset:
+    """CoreImage.anim_reset and the index of the frame being shown."""
+
+    @staticmethod
+    def _make_loader(count):
+        from kivy.core.image import ImageData, ImageLoaderBase
+
+        class FakeAnimatedLoader(ImageLoaderBase):
+            def load(self, filename):
+                return [
+                    ImageData(1, 1, 'rgba', bytes([i, 0, 0, 255]))
+                    for i in range(count)
+                ]
+
+            def populate(self):
+                self._textures = [object() for _ in self._data]
+
+        return FakeAnimatedLoader('fake.gif', nocache=True)
+
+    @pytest.fixture
+    def make_animated_image(self):
+        from kivy.core.image import Image as CoreImage
+
+        images = []
+
+        def make(count=3):
+            img = CoreImage(self._make_loader(count))
+            images.append(img)
+            frames = img.image.textures
+            # Access texture once to initialize animation state (frame 0
+            # active).
+            assert img.texture is frames[0]
+            return img, frames
+
+        yield make
+        for img in images:
+            img.anim_reset(False)
+
+    def test_anim_reset_true_restarts_at_frame_zero(self, make_animated_image):
+        img, frames = make_animated_image()
+        img._anim()
+        assert img.texture is frames[1]
+
+        img.anim_reset(True)
+        img.anim_reset(False)
+
+        assert img.texture is frames[0]
+        assert img.anim_index == 0
+
+    def test_anim_reset_false_keeps_current_frame(self, make_animated_image):
+        img, frames = make_animated_image()
+        img._anim()
+        assert img.texture is frames[1]
+
+        img.anim_reset(False)
+
+        assert img.texture is frames[1]
+        assert img.anim_index == 1
+        assert img._anim_ev is None
+
+    def test_anim_reset_true_with_negative_delay_shows_frame_zero(
+        self, make_animated_image
+    ):
+        img, frames = make_animated_image()
+        img._anim()
+        assert img.texture is frames[1]
+        img.anim_delay = -1
+
+        img.anim_reset(True)
+
+        assert img.texture is frames[0]
+        assert img.anim_index == 0
+        assert img._anim_ev is None
+
+    def test_reading_texture_of_paused_image_does_not_dispatch(self):
+        from kivy.core.image import Image as CoreImage
+
+        img = CoreImage(self._make_loader(3), anim_delay=-1)
+        dispatched = []
+        img.bind(on_texture=dispatched.append)
+
+        assert img.texture is img.image.textures[0]
+
+        assert dispatched == []
+        assert img._anim_ev is None
+
+    def test_anim_index_matches_displayed_frame(self, make_animated_image):
+        img, frames = make_animated_image(4)
+        shown = []
+        img.bind(on_texture=lambda *args: shown.append(
+            (img.anim_index, frames.index(img.texture))))
+        assert img.anim_index == 0
+
+        for index in (1, 2, 3, 0, 1):
+            img._anim()
+            assert (img.anim_index, img.texture) == (index, frames[index])
+
+        assert shown == [(1, 1), (2, 2), (3, 3), (0, 0), (1, 1)]
+
+    def test_anim_reset_from_on_texture_handler(self, make_animated_image):
+        img, frames = make_animated_image(4)
+        shown = [0]
+
+        def on_texture(*args):
+            index = frames.index(img.texture)
+            shown.append(index)
+            if index == 2:
+                img.anim_reset(True)
+
+        img.bind(on_texture=on_texture)
+        for _ in range(6):
+            img._anim()
+
+        assert shown == [0, 1, 2] * 3 + [0]
+
+    @pytest.mark.parametrize('old_count', [1, 4])
+    def test_replacing_image_restarts_animation(
+        self, make_animated_image, old_count
+    ):
+        img, _ = make_animated_image(old_count)
+        if old_count > 1:
+            img._anim()
+            img._anim()
+
+        img.image = self._make_loader(5)
+        frames = img.image.textures
+
+        assert img._anim_ev is None
+        assert img.anim_index == 0
+        assert img.anim_available
+        assert img.texture is frames[0]
+        assert img._anim_ev is not None
+        for index in (1, 2, 3, 4, 0):
+            img._anim()
+            assert img.texture is frames[index]
+
+    def test_replacing_image_of_stopped_image_keeps_it_stopped(
+        self, make_animated_image
+    ):
+        img, _ = make_animated_image(4)
+        img.anim_reset(False)
+
+        img.image = self._make_loader(5)
+
+        assert img.texture is img.image.textures[0]
+        assert img._anim_ev is None
+
+    @pytest.mark.parametrize('count', [1, 4])
+    @pytest.mark.parametrize('restore_delay', [True, False])
+    def test_restoring_anim_delay_resumes_stopped_animation(
+        self, make_animated_image, count, restore_delay
+    ):
+        img, _ = make_animated_image(count)
+        img.anim_delay = -1
+        img.anim_reset(False)
+        if restore_delay:
+            img.anim_delay = .1
+
+        img.image = self._make_loader(5)
+
+        assert img.texture is img.image.textures[0]
+        assert (img._anim_ev is not None) == restore_delay
+
+    @pytest.mark.parametrize('new_count', [1, 5])
+    def test_changing_filename_dispatches_on_texture(
+        self, make_animated_image, monkeypatch, new_count
+    ):
+        from kivy.core.image import ImageLoader
+
+        img, _ = make_animated_image(4)
+        img._nocache = True
+        img._anim()
+        shown = []
+        img.bind(on_texture=lambda *args: shown.append(img.texture))
+        new_loader = self._make_loader(new_count)
+        monkeypatch.setattr(
+            ImageLoader, 'load', lambda *args, **kwargs: new_loader)
+
+        img.filename = 'other.gif'
+
+        frames = new_loader.textures
+        # Reading the texture in the handler starts an animation, which
+        # dispatches its first frame again.
+        assert shown and all(texture is frames[0] for texture in shown)
+        assert (img._anim_ev is not None) == (new_count > 1)
+        shown.clear()
+        if new_count > 1:
+            for _ in range(new_count):
+                img._anim()
+            assert shown == frames[1:] + frames[:1]
+
+    def test_loading_filename_does_not_dispatch_before_texture_is_read(
+        self, monkeypatch
+    ):
+        from kivy.core.image import Image as CoreImage
+        from kivy.core.image import ImageLoader
+
+        img = CoreImage(self._make_loader(3))
+        dispatched = []
+        img.bind(on_texture=dispatched.append)
+        monkeypatch.setattr(
+            ImageLoader, 'load',
+            lambda *args, **kwargs: self._make_loader(5))
+        img._nocache = True
+
+        img.filename = 'other.gif'
+
+        assert dispatched == []
+
+    @pytest.mark.parametrize('new_count', [1, 5])
+    def test_replacing_image_dispatches_on_texture(
+        self, make_animated_image, new_count
+    ):
+        img, _ = make_animated_image(4)
+        img._anim()
+        shown = []
+        img.bind(on_texture=lambda *args: shown.append(img.texture))
+
+        img.image = self._make_loader(new_count)
+
+        first = img.image.textures[0]
+        assert shown and all(texture is first for texture in shown)
+        assert (img._anim_ev is not None) == (new_count > 1)
+
+    def test_replacing_image_does_not_dispatch_needlessly(
+        self, make_animated_image
+    ):
+        from kivy.core.image import Image as CoreImage
+
+        dispatched = []
+        unread = CoreImage(self._make_loader(3))
+        unread.bind(on_texture=dispatched.append)
+        unread.image = self._make_loader(4)
+
+        img, _ = make_animated_image(4)
+        img.bind(on_texture=dispatched.append)
+        img.image = img.image
+        img.image = None
+
+        assert dispatched == []
+
+    @pytest.mark.parametrize('new_count', [1, 5])
+    def test_filename_after_failed_load_dispatches_on_texture(
+        self, make_animated_image, monkeypatch, new_count
+    ):
+        from kivy.core.image import ImageLoader
+
+        img, _ = make_animated_image(4)
+        img._nocache = True
+        shown = []
+        img.bind(on_texture=lambda *args: shown.append(img.texture))
+        loaders = {
+            'broken.gif': None, 'good.gif': self._make_loader(new_count)}
+        monkeypatch.setattr(
+            ImageLoader, 'load', lambda filename, **kwargs: loaders[filename])
+
+        img.filename = 'broken.gif'
+        shown.clear()
+        img.filename = 'good.gif'
+
+        first = loaders['good.gif'].textures[0]
+        assert shown and all(texture is first for texture in shown)
+        assert (img._anim_ev is not None) == (new_count > 1)
+
+    @requires_graphics
+    @pytest.mark.parametrize('start', ['cached', 'texture', 'broken'])
+    def test_filename_after_image_without_loader_dispatches_on_texture(
+        self, monkeypatch, start
+    ):
+        from kivy.cache import Cache
+        from kivy.core.image import Image as CoreImage
+        from kivy.core.image import ImageLoader
+        from kivy.graphics.texture import Texture
+
+        new_loader = self._make_loader(5)
+        loaders = {'broken.gif': None, 'good.gif': new_loader}
+        monkeypatch.setattr(
+            ImageLoader, 'load', lambda filename, **kwargs: loaders[filename])
+        texture = Texture.create(size=(1, 1))
+        if start == 'cached':
+            Cache.append('kv.texture', 'cached.png|0|0', texture)
+            img = CoreImage('cached.png', nocache=True)
+            Cache.remove('kv.texture', 'cached.png|0|0')
+        elif start == 'texture':
+            img = CoreImage(texture, nocache=True)
+        else:
+            img = CoreImage('broken.gif', nocache=True)
+        assert img.image is None
+        assert img.texture is (None if start == 'broken' else texture)
+        shown = []
+        img.bind(on_texture=lambda *args: shown.append(img.texture))
+
+        img.filename = 'good.gif'
+
+        first = new_loader.textures[0]
+        assert shown and all(texture is first for texture in shown)
+        assert img._anim_ev is not None
+        img.anim_reset(False)
+
+    @requires_graphics
+    def test_changing_to_cached_texture_resets_animation(
+        self, make_animated_image
+    ):
+        from kivy.cache import Cache
+        from kivy.graphics.texture import Texture
+
+        img, _ = make_animated_image(4)
+        img._anim()
+        texture = Texture.create(size=(1, 1))
+        Cache.append('kv.texture', 'cached.png|0|0', texture)
+        try:
+            img.filename = 'cached.png'
+        finally:
+            Cache.remove('kv.texture', 'cached.png|0|0')
+
+        assert img.texture is texture
+        assert not img.anim_available
+        assert img.anim_index == 0
+        assert img._anim_ev is None
+
+    def test_anim_reset_of_paused_image_before_texture_is_read(self):
+        from kivy.core.image import Image as CoreImage
+
+        img = CoreImage(self._make_loader(3), anim_delay=-1)
+        shown = []
+        img.bind(on_texture=lambda *args: shown.append(img.texture))
+
+        img.anim_reset(True)
+
+        assert shown == [img.image.textures[0]]
+        assert img._anim_ev is None
+
+    def test_loader_dispatches_on_texture_once_after_loaded(self):
+        from kivy.loader import LoaderBase, ProxyImage
+
+        loader = LoaderBase()
+        client = ProxyImage(self._make_loader(1))
+        client.texture
+        events = []
+        client.bind(
+            on_texture=lambda *args: events.append(
+                ('on_texture', client.loaded)),
+            on_load=lambda *args: events.append(('on_load', client.loaded)))
+        loader._client.append(('key', client))
+        loader._requests.append('key')
+        loader._q_done.append(('key', self._make_loader(1)))
+
+        loader._update()
+
+        assert events == [('on_texture', True), ('on_load', True)]
+
+    def test_anim_reset_without_image(self, make_animated_image):
+        img, _ = make_animated_image()
+        img.image = None
+
+        img.anim_reset(True)
+
+        assert img._anim_ev is None
+
+
+class TestImageWidgetAnimReset:
+
+    @staticmethod
+    def _make_loader():
+        from kivy.core.image import ImageData, ImageLoaderBase
+        from kivy.graphics.texture import Texture
+
+        class FakeAnimatedLoader(ImageLoaderBase):
+            def load(self, filename):
+                return [ImageData(1, 1, 'rgba', bytes(4)) for _ in range(3)]
+
+            def populate(self):
+                self._textures = [
+                    Texture.create(size=(1, 1)) for _ in self._data]
+
+        return FakeAnimatedLoader('fake.gif', nocache=True)
+
+    @staticmethod
+    def _play(ci):
+        # step the animation by hand until anim_loop stops it
+        shown = [ci.anim_index]
+        while ci._anim_ev is not None and len(shown) < 20:
+            ci._anim()
+            shown.append(ci.anim_index)
+        return shown
+
+    @requires_graphics
+    def test_restart_plays_all_the_loops_again(self):
+        from kivy.core.image import Image as CoreImage
+        from kivy.uix.image import Image
+
+        ci = CoreImage(self._make_loader())
+        widget = Image(anim_loop=2)
+        widget._coreimage = ci
+        ci.bind(on_texture=widget._on_tex_change)
+        widget.texture = ci.texture
+        try:
+            for _ in range(3):
+                ci._anim()
+            assert ci.anim_index == 0
+            assert widget._loops == 1
+
+            widget.anim_reset(True)
+            assert self._play(ci) == [0, 1, 2, 0, 1, 2]
+
+            widget.anim_reset(True)
+            assert self._play(ci) == [0, 1, 2, 0, 1, 2]
+        finally:
+            widget.anim_reset(False)
+
+    @requires_graphics
+    def test_new_source_plays_all_the_loops(self, monkeypatch, tmp_path):
+        from kivy.core.image import ImageLoader
+        from kivy.uix.image import Image
+
+        monkeypatch.setattr(
+            ImageLoader, 'load',
+            lambda *args, **kwargs: self._make_loader())
+        sources = [tmp_path / 'first.gif', tmp_path / 'second.gif']
+        for source in sources:
+            source.touch()
+        widget = Image(anim_loop=2, nocache=True, source=str(sources[0]))
+        try:
+            for _ in range(3):
+                widget._coreimage._anim()
+            assert widget._loops == 1
+
+            widget.source = str(sources[1])
+
+            assert self._play(widget._coreimage) == [0, 1, 2, 0, 1, 2]
+        finally:
+            widget.anim_reset(False)
+
+    @requires_graphics
+    def test_anim_loop_with_cached_texture(self):
+        from kivy.cache import Cache
+        from kivy.graphics.texture import Texture
+
+        widget, ci = self._make_widget(anim_loop=2)
+        texture = Texture.create(size=(1, 1))
+        Cache.append('kv.texture', 'cached.png|0|0', texture)
+        try:
+            # a cached texture has no image data
+            ci.filename = 'cached.png'
+            assert ci.image is None
+            assert widget.texture is texture
+        finally:
+            Cache.remove('kv.texture', 'cached.png|0|0')
+            widget.anim_reset(False)
+
+    def _make_widget(self, **kwargs):
+        from kivy.core.image import Image as CoreImage
+        from kivy.uix.image import Image
+
+        ci = CoreImage(self._make_loader())
+        widget = Image(**kwargs)
+        widget._coreimage = ci
+        ci.bind(on_texture=widget._on_tex_change)
+        widget.texture = ci.texture
+        return widget, ci
+
+    @requires_graphics
+    def test_lowering_anim_loop_below_loops_played_stops(self):
+        widget, ci = self._make_widget(anim_loop=5)
+        try:
+            for _ in range(3 * 3):
+                ci._anim()
+            assert widget._loops == 3
+
+            widget.anim_loop = 1
+
+            assert self._play(ci) == [0, 1, 2]
+        finally:
+            widget.anim_reset(False)
+
+    @requires_graphics
+    def test_clearing_source_from_texture_handler_with_anim_loop(self):
+        widget, ci = self._make_widget(anim_loop=2, source='')
+
+        def clear(*args):
+            if widget.texture is not None:
+                widget._clear_core_image()
+
+        widget.bind(texture=clear)
+        try:
+            ci._anim()
+            assert widget.texture is None
+            assert widget._coreimage is None
+        finally:
+            ci.anim_reset(False)
+
+    @requires_graphics
+    def test_anim_reset_without_source(self):
+        from kivy.uix.image import Image
+
+        Image().anim_reset(True)

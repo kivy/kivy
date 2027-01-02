@@ -1388,6 +1388,33 @@ To play the animation, request the ``pil`` provider for the image:
         source: 'anim.webp'
         image_provider: 'pil'
 
+*Restarting and pausing an animation*
+
+**Behavior Changes**
+
+- :meth:`Image.anim_reset(True) <kivy.core.image.Image.anim_reset>` now
+  restarts the animation from the first frame. In Kivy 2.x.x it continued with
+  the next frame.
+- :attr:`Image.anim_index <kivy.core.image.Image.anim_index>` is now the index
+  of the frame being shown. In Kivy 2.x.x it was the index of the next frame,
+  except in an ``on_texture`` handler.
+
+**Migration Impact**
+
+If you used ``anim_reset(False)`` and ``anim_reset(True)`` to pause and resume
+an animation, change ``anim_delay`` instead:
+
+.. code-block:: python
+
+    # Pause on the current frame
+    image.anim_delay = -1
+
+    # Resume
+    image.anim_delay = 0.25
+
+If you subtracted 1 from ``anim_index`` to get the current frame, use
+``anim_index`` as it is.
+
 ===
 SVG
 ===

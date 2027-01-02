@@ -1117,6 +1117,8 @@ class Image(EventDispatcher):
     data_uri_re = re.compile(r'^data:image/([^;,]*)(;[^,]*)?,(.*)$')
 
     _anim_ev = None
+    # True once `texture` was read, also after a load that failed
+    _was_shown = False
 
     def __init__(self, arg, **kwargs):
         # this event should be fired on animation of sequenced img's
@@ -1154,7 +1156,7 @@ class Image(EventDispatcher):
                 self.textures = []
                 self.textures.append(arg)
             self._texture = arg
-            self._size = self.texture.size
+            self._size = arg.size
         elif isinstance(arg, ImageLoaderBase):
             self.image = arg
         elif isinstance(arg, BytesIO):
@@ -1228,13 +1230,15 @@ class Image(EventDispatcher):
     def _anim(self, *largs):
         if not self._image:
             return
-        textures = self.image.textures
-        if self._anim_index >= len(textures):
-            self._anim_index = 0
-        self._texture = self.image.textures[self._anim_index]
+        self._show_frame((self._anim_index + 1) % len(self._image.textures))
+
+    def _show_frame(self, index):
+        if not self._image:
+            return
+        # Update everything before dispatching: a handler may call anim_reset.
+        self._anim_index = index
+        self._texture = self._image.textures[index]
         self.dispatch('on_texture')
-        self._anim_index += 1
-        self._anim_index %= len(self._image.textures)
 
     def anim_reset(self, allow_anim):
         '''Reset an animation if available.
@@ -1244,6 +1248,10 @@ class Image(EventDispatcher):
         .. versionchanged:: 3.0.0
             Before the first access to :attr:`texture`, starting playback
             loads the first frame and stopping prevents autoplay.
+            `anim_reset(True)` always restarts from the first frame, so
+            `anim_reset(False)` followed by `anim_reset(True)` no longer works
+            as pause and resume. To pause in place, set :attr:`anim_delay` to
+            -1, then set it back to resume.
 
         :Parameters:
             `allow_anim`: bool
@@ -1268,15 +1276,15 @@ class Image(EventDispatcher):
             self._anim_ev.cancel()
             self._anim_ev = None
 
-        if not self._iteration_done and self.anim_available:
-            self._anim_autoplay = allow_anim
-            if allow_anim and self._anim_delay >= 0:
-                self._img_iterate()
+        self._anim_autoplay = allow_anim
+        if allow_anim and not self._iteration_done and self.anim_available:
+            self._img_iterate()
 
-        if allow_anim and self._anim_available and self._anim_delay >= 0:
-            self._anim_ev = Clock.schedule_interval(self._anim,
-                                                    self.anim_delay)
-            self._anim()
+        if allow_anim and self._anim_available:
+            if self._anim_delay >= 0:
+                self._anim_ev = Clock.schedule_interval(self._anim,
+                                                        self.anim_delay)
+            self._show_frame(0)
 
     def _get_anim_delay(self):
         return self._anim_delay
@@ -1285,6 +1293,9 @@ class Image(EventDispatcher):
         if self._anim_delay == x:
             return
         self._anim_delay = x
+        if x >= 0:
+            # a non-negative delay resumes an animation that was stopped
+            self._anim_autoplay = True
         if self._anim_available:
             if self._anim_ev is not None:
                 self._anim_ev.cancel()
@@ -1380,6 +1391,22 @@ class Image(EventDispatcher):
         return self._image
 
     def _set_image(self, image):
+        changed = image is not self._image
+        self._replace_image(image)
+        if changed and image and self._was_shown:
+            # reading the texture in a handler starts the new animation
+            self.dispatch('on_texture')
+
+    def _replace_image(self, image):
+        # Set the image without dispatching on_texture.
+        if image is not self._image:
+            # the animation state belongs to the image being replaced
+            if self._anim_ev is not None:
+                self._anim_ev.cancel()
+                self._anim_ev = None
+            self._anim_index = 0
+            self._anim_available = False
+            self._iteration_done = False
         self._image = image
         self._kv_image_uid = None
         if hasattr(image, 'filename'):
@@ -1397,6 +1424,12 @@ class Image(EventDispatcher):
         value = path_to_str(value)
         if value is None or value == self._filename:
             return
+        self._load_filename(value)
+        if self._was_shown:
+            # reading the texture in a handler starts the new animation
+            self.dispatch('on_texture')
+
+    def _load_filename(self, value):
         self._filename = value
 
         # construct uid as a key for Cache
@@ -1411,7 +1444,7 @@ class Image(EventDispatcher):
         image = Cache.get('kv.image', uid)
         if image:
             # we found an image, yeah ! but reset the texture now.
-            self.image = image
+            self._replace_image(image)
             self._kv_image_uid = uid
             # if image.__class__ is core image then it's a texture
             # from atlas or other sources and has no data so skip
@@ -1419,7 +1452,7 @@ class Image(EventDispatcher):
                     not image.keep_data and self._keep_data):
                 self.remove_from_cache()
                 self._filename = ''
-                self._set_filename(value)
+                self._load_filename(value)
             else:
                 self._texture = None
             return
@@ -1427,9 +1460,10 @@ class Image(EventDispatcher):
             # if we already got a texture, it will be automatically reloaded.
             _texture = Cache.get('kv.texture', uid)
             if _texture:
-                self._texture = _texture
                 # drop any loader left from a previous filename
-                self._image = None
+                self._replace_image(None)
+                self._kv_image_uid = uid
+                self._texture = _texture
                 self._size = _texture.size
                 return
 
@@ -1445,7 +1479,7 @@ class Image(EventDispatcher):
             self._texture = image
             self._size = image.size
         else:
-            self.image = image
+            self._replace_image(image)
             self._kv_image_uid = uid
             if not self._nocache:
                 Cache.append('kv.image', uid, self.image)
@@ -1497,9 +1531,11 @@ class Image(EventDispatcher):
     @property
     def texture(self):
         '''Texture of the image'''
+        self._was_shown = True
         if self.image and not self._iteration_done:
             self._img_iterate()
-            if self._anim_available and self._anim_autoplay:
+            if (self._anim_available and self._anim_autoplay
+                    and self._anim_delay >= 0):
                 self.anim_reset(True)
         return self._texture
 

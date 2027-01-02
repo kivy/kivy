@@ -430,6 +430,7 @@ class Image(Widget):
                 return
         if self._coreimage:
             self._coreimage.unbind(on_texture=self._on_tex_change)
+        self._loops = 0
         try:
             self._coreimage = image = CoreImage(
                 source,
@@ -454,6 +455,22 @@ class Image(Widget):
         if value < 0:
             self._coreimage.anim_reset(False)
 
+    def anim_reset(self, allow_anim):
+        '''Restart or stop the animation of the image, if it has one.
+
+        .. versionadded:: 3.0.0
+
+        :Parameters:
+            `allow_anim`: bool
+                If True, restart the animation from the first frame and count
+                the loops of :attr:`anim_loop` from zero. If False, stop the
+                animation on the current frame.
+        '''
+        if allow_anim:
+            self._loops = 0
+        if self._coreimage:
+            self._coreimage.anim_reset(allow_anim)
+
     def on_texture(self, instance, value):
         self.texture_size = value.size if value else [0, 0]
 
@@ -467,10 +484,12 @@ class Image(Widget):
     def _on_tex_change(self, *largs):
         # update texture from core image
         self.texture = self._coreimage.texture
+        # a texture handler may have changed or cleared the source
         ci = self._coreimage
-        if self.anim_loop and ci._anim_index == len(ci._image.textures) - 1:
+        if (self.anim_loop and ci and ci._image
+                and ci._anim_index == len(ci._image.textures) - 1):
             self._loops += 1
-            if self.anim_loop == self._loops:
+            if self._loops >= self.anim_loop:
                 ci.anim_reset(False)
                 self._loops = 0
 
