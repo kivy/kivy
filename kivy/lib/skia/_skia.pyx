@@ -25,6 +25,7 @@ cdef extern from "skia_glue.h" nogil:
     void kivy_skia_expand(
         const kivy_skia_target* mask, const kivy_skia_target* rgba,
         uint32_t color)
+    int kivy_skia_count_system_families()
 
 
 MILESTONE = kivy_skia_milestone()
@@ -204,3 +205,13 @@ cdef class SkiaMask(_Pixels):
         with nogil:
             kivy_skia_expand(&self.target, &surface.target, argb)
         self.busy = surface.busy = False
+
+
+def count_system_families():
+    '''How many of the system's font families Skia can use. 0 on Linux if
+    fontconfig isn't installed. Fonts from files work without it.
+    '''
+    cdef int count
+    with nogil:
+        count = kivy_skia_count_system_families()
+    return count

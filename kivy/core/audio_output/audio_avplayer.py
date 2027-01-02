@@ -2,7 +2,8 @@
 AVFoundation audio provider
 ===========================
 
-Implementation of Sound using AVFoundation's AVAudioPlayer through
+Implementation of Sound using AVFoundation's AVAudioPlayer (local files)
+and AVPlayer (``http`` and ``https`` URLs) through
 `rubicon-objc <https://github.com/beeware/rubicon-objc>`_. Works on macOS
 and iOS.
 
@@ -13,6 +14,27 @@ AVAudioPlayer's ``play`` and ``pause`` block the calling thread for tens
 of milliseconds, so they run on a background queue. :attr:`state`,
 :meth:`get_pos` after :meth:`seek` or :meth:`pause`, and the events change
 at once on Kivy's thread; the player follows a moment later.
+
+Streams
+-------
+
+On macOS and iOS this provider opens ``http://`` and ``https://`` URLs,
+progressive files (such as MP3) and HLS playlists. :meth:`load` returns at
+once; :attr:`length` is 0 until the stream's duration is known, and a
+stream that can't be opened dispatches ``on_error``. A stream that drops
+while playing dispatches ``on_error`` when AVFoundation gives up on it,
+about 25 s after the sound goes silent (it keeps retrying until then);
+:meth:`play` then reconnects.
+
+Live streams have no end: :attr:`length` is 0, :meth:`seek` and
+:attr:`pitch` are ignored, :meth:`get_pos` reports the stream's own
+timeline (not 0 at the start), and :meth:`play` after :meth:`stop`
+reconnects at the live edge.
+
+On macOS, App Transport Security refuses plain ``http://`` to a named host
+(``localhost`` and IP addresses are allowed), even outside an app bundle.
+Use ``https://``, or set ``NSAllowsArbitraryLoadsForMedia`` in the app's
+``Info.plist``.
 
 .. note::
 
@@ -37,18 +59,22 @@ set.
     :meth:`~kivy.core.audio_output.Sound.pause`, ``on_eos`` and
     ``on_error``. :meth:`~kivy.core.audio_output.Sound.load` raises
     :class:`~kivy.core.audio_output.SoundLoadError` when AVAudioPlayer can't
-    open the file. Playback commands run off Kivy's thread.
+    open the file. Playback commands run off Kivy's thread. Plays
+    ``http://`` and ``https://`` streams.
 '''
 
 __all__ = ('SoundAvplayer', )
 
 import importlib.util
+import math
 import os
 import threading
+import weakref
 from functools import cache, partial
 
+from kivy.clock import Clock
 from kivy.core.audio_output import (
-    Sound, SoundLoader, SoundLoadError, _audio_category)
+    Sound, SoundLoader, SoundLoadError, _audio_category, _URL_RE)
 from kivy.logger import Logger
 from kivy.utils import platform
 
@@ -92,6 +118,19 @@ _SESSION = {
 
 _session_checked = False
 
+# Seconds between AVPlayerItem.status checks while a stream opens.
+_STATUS_INTERVAL = 0.1
+
+_ATS_BLOCKED = (
+    "plain http:// blocked by App Transport Security; use https:// or "
+    "allow it in the app's Info.plist (NSAllowsArbitraryLoadsForMedia)")
+
+
+def _get(obj, name):
+    # rubicon-objc returns some properties as bound methods.
+    value = getattr(obj, name)
+    return value() if callable(value) else value
+
 
 def _describe(error):
     if error is None:
@@ -111,13 +150,15 @@ def _describe(error):
 def _objc():
     # Importing rubicon-objc takes about 100 ms on iOS. Deferring it to the
     # first load keeps it off app startup for apps that never use avplayer.
-    from ctypes import byref
+    from ctypes import (
+        Structure, byref, c_double, c_int32, c_int64, c_uint32)
     from types import SimpleNamespace
 
     from rubicon.objc import (
         NSObject, ObjCClass, ObjCInstance, ObjCProtocol, objc_const, objc_id,
         objc_method, objc_property)
     from rubicon.objc.runtime import autoreleasepool, load_library
+    from rubicon.objc.types import ctype_for_encoding, register_encoding
 
     avfoundation = load_library('AVFoundation')
     AVAudioPlayer = ObjCClass('AVAudioPlayer')
@@ -193,10 +234,234 @@ def _objc():
                 'AudioAvplayer: Unable to set the audio session category: '
                 + _describe(error_of(error) if error.value else None))
 
+    # Streams: AVPlayer. Its calls return in well under a millisecond, so
+    # they run on Kivy's thread.
+
+    class _CMTime(Structure):
+        _fields_ = [('value', c_int64), ('timescale', c_int32),
+                    ('flags', c_uint32), ('epoch', c_int64)]
+
+    register_encoding(b'{?=qiIq}', _CMTime)
+    # register_encoding() keeps a type registered before (by the app, or by
+    # rubicon-objc for a CMTime it has already returned), and rubicon-objc
+    # only accepts arguments of the registered type. Its fields are in this
+    # order whatever they're named.
+    CMTime = ctype_for_encoding(b'{?=qiIq}')
+    flags_field = CMTime._fields_[2][0]
+    coremedia = load_library('CoreMedia')
+    coremedia.CMTimeGetSeconds.restype = c_double
+    coremedia.CMTimeGetSeconds.argtypes = [CMTime]
+    time_valid = 0x1
+    time_indefinite = 0x10
+    zero = CMTime(0, 1, time_valid, 0)
+
+    AVPlayer = ObjCClass('AVPlayer')
+    AVPlayerItem = ObjCClass('AVPlayerItem')
+    NSError = ObjCClass('NSError')
+    center = _get(ObjCClass('NSNotificationCenter'), 'defaultCenter')
+    spectral = objc_const(avfoundation, 'AVAudioTimePitchAlgorithmSpectral')
+    failed_key = objc_const(
+        avfoundation, 'AVPlayerItemFailedToPlayToEndTimeErrorKey')
+    statuses = {0: 'unknown', 1: 'ready', 2: 'failed'}
+    # NSURLErrorAppTransportSecurityRequiresSecureConnection; AVFoundation
+    # passes it on as an OSStatus.
+    ats_requires_secure_connection = -1022
+
+    def describe_stream_error(error):
+        # The description, then each underlying cause's domain and code,
+        # with its description where it says more than the generic text
+        # for that code; AVFoundation often keeps the cause there (-11800,
+        # "The operation could not be completed"). As in the AVFoundation
+        # video provider.
+        def underlying(error):
+            info = _get(error, 'userInfo')
+            cause = (info.objectForKey('NSUnderlyingError')
+                     if info is not None else None)
+            return cause if cause is not None and cause.isKindOfClass(
+                NSError) else None
+
+        if error is None:
+            return 'unknown error'
+        codes = ['%s %d' % (_get(error, 'domain'), _get(error, 'code'))]
+        details = []
+        seen = {int(_get(error, 'code'))}
+        cause = underlying(error)
+        for _ in range(4):
+            if cause is None:
+                break
+            domain, code = str(_get(cause, 'domain')), int(_get(cause, 'code'))
+            text = str(_get(cause, 'localizedDescription'))
+            cause = underlying(cause)
+            if code in seen:
+                continue
+            seen.add(code)
+            codes.append('%s %d' % (domain, code))
+            if code == ats_requires_secure_connection:
+                details.append(_ATS_BLOCKED)
+            elif text != str(_get(NSError.errorWithDomain(
+                    domain, code=code, userInfo=None),
+                    'localizedDescription')):
+                details.append(text)
+        return '%s (%s)%s' % (
+            _get(error, 'localizedDescription'), ', '.join(codes),
+            ''.join(': ' + text for text in details))
+
+    def notify(sound_ref, token, method, *args):
+        sound = sound_ref()
+        if sound is not None:
+            sound._post(getattr(sound, method), token, *args)
+
+    # The blocks hold the sound weakly: NSNotificationCenter keeps each
+    # block until its observer is removed. A block's argument arrives as a
+    # bare objc_id.
+
+    def on_end(sound_ref, token):
+        def block(note: ObjCInstance) -> None:
+            notify(sound_ref, token, '_on_stream_end')
+        return block
+
+    def on_failed(sound_ref, token):
+        def block(note: ObjCInstance) -> None:
+            try:
+                info = _get(ObjCInstance(note), 'userInfo')
+                error = describe_stream_error(
+                    info.objectForKey(failed_key) if info is not None
+                    else None)
+            except Exception:
+                Logger.exception('AudioAvplayer: unreadable stream error')
+                error = 'unknown error'
+            notify(sound_ref, token, '_on_stream_failed', error)
+        return block
+
+    def on_stalled(url):
+        def block(note: ObjCInstance) -> None:
+            Logger.debug('AudioAvplayer: stream stalled (%s)' % url)
+        return block
+
+    def on_error_log(url):
+        def block(note: ObjCInstance) -> None:
+            try:
+                item = _get(ObjCInstance(note), 'object')
+                events = _get(_get(item, 'errorLog'), 'events')
+                if events is not None and len(events):
+                    event = events[len(events) - 1]
+                    Logger.debug(
+                        'AudioAvplayer: stream error %s %s, retrying (%s)'
+                        % (_get(event, 'errorStatusCode'),
+                           _get(event, 'errorComment'), url))
+            except Exception:
+                Logger.exception('AudioAvplayer: unreadable stream error log')
+        return block
+
+    def on_seek_done(sound_ref, token, seek_id):
+        def block(finished: bool) -> None:
+            notify(sound_ref, token, '_on_stream_seek_done', seek_id)
+        return block
+
+    def remove_observers(observers):
+        for observer in observers:
+            center.removeObserver(observer)
+        del observers[:]
+
+    def release_stream(player, observers):
+        remove_observers(observers)
+        player.pause()
+        player.replaceCurrentItemWithPlayerItem(None)
+
+    observed = (
+        ('AVPlayerItemDidPlayToEndTimeNotification', on_end),
+        ('AVPlayerItemFailedToPlayToEndTimeNotification', on_failed),
+    )
+    logged = (
+        ('AVPlayerItemPlaybackStalledNotification', on_stalled),
+        ('AVPlayerItemNewErrorLogEntryNotification', on_error_log),
+    )
+
+    class Stream:
+        '''An AVPlayer for one URL. Notifications and seek completions
+        reach the sound through ``sound._post``, with the sound's load
+        generation as the first argument.'''
+
+        def __init__(self, url, sound):
+            self._url = url
+            self._nsurl = NSURL.URLWithString(url)
+            if self._nsurl is None:
+                raise SoundLoadError('Not a valid URL')
+            self._sound = weakref.ref(sound)
+            self._token = sound._generation
+            self._player = AVPlayer.alloc().init()
+            self._item = None
+            self._observers = []
+            # Also runs if the sound is dropped without unload().
+            self._release = weakref.finalize(
+                self, release_stream, self._player, self._observers)
+            self.renew()
+
+        def renew(self):
+            '''A new item for the URL; a failed item can't play again.'''
+            remove_observers(self._observers)
+            item = AVPlayerItem.playerItemWithURL(self._nsurl)
+            item.audioTimePitchAlgorithm = spectral
+            self._player.replaceCurrentItemWithPlayerItem(item)
+            self._item = item
+            for name, factory in observed:
+                self._observers.append(center.addObserverForName(
+                    objc_const(avfoundation, name), object=item, queue=None,
+                    usingBlock=factory(self._sound, self._token)))
+            for name, factory in logged:
+                self._observers.append(center.addObserverForName(
+                    objc_const(avfoundation, name), object=item, queue=None,
+                    usingBlock=factory(self._url)))
+
+        def status(self):
+            return statuses.get(int(_get(self._item, 'status')), 'unknown')
+
+        def error(self):
+            return describe_stream_error(_get(self._item, 'error'))
+
+        def is_live(self):
+            # The duration is also indefinite until the item is ready.
+            if self.status() != 'ready':
+                return False
+            duration = _get(self._item, 'duration')
+            return bool(getattr(duration, flags_field) & time_indefinite)
+
+        def duration(self):
+            seconds = coremedia.CMTimeGetSeconds(_get(self._item, 'duration'))
+            return 0. if math.isnan(seconds) else seconds
+
+        def position(self):
+            seconds = coremedia.CMTimeGetSeconds(
+                _get(self._player, 'currentTime'))
+            return 0. if math.isnan(seconds) else seconds
+
+        def play(self, rate):
+            self._player.play()
+            self._player.rate = rate
+
+        def pause(self):
+            self._player.pause()
+
+        def set_rate(self, rate):
+            self._player.rate = rate
+
+        def set_volume(self, volume):
+            self._player.volume = volume
+
+        def seek(self, position, seek_id):
+            self._player.seekToTime(
+                CMTime(round(position * 1000000), 1000000, time_valid, 0),
+                toleranceBefore=zero, toleranceAfter=zero,
+                completionHandler=on_seek_done(
+                    self._sound, self._token, seek_id))
+
+        def close(self):
+            self._release()
+
     return SimpleNamespace(
         open_player=open_player, Delegate=_AVAudioPlayerDelegate,
         enqueue=enqueue, queue=queue,
-        set_session_category=set_session_category)
+        set_session_category=set_session_category, Stream=Stream)
 
 
 def _check_session():
@@ -224,9 +489,22 @@ class SoundAvplayer(Sound):
         return ("aac", "adts", "aif", "aiff", "aifc", "caf", "mp3", "mp4",
                 "m4a", "snd", "au", "sd2", "wav", "flac")
 
+    @staticmethod
+    def schemes():
+        return ('http', 'https')
+
     def __init__(self, **kwargs):
         self._avplayer = None
         self._delegate = None
+        # A URL source: the Stream, and the Clock event checking its status
+        # while it opens.
+        self._stream = None
+        self._status_event = None
+        self._stream_failed = False
+        # Not played since it was opened, so no rewind is needed.
+        self._stream_fresh = True
+        # It reached the end while paused.
+        self._stream_ended = False
         # Guards the desired native state below, which _apply() reads on
         # the queue.
         self._lock = threading.Lock()
@@ -247,6 +525,16 @@ class SoundAvplayer(Sound):
     def load(self):
         self.unload()
         if not self.source:
+            return
+        url = _URL_RE.match(self.source)
+        if url and url.group(1).lower() in self.schemes():
+            # The URL's owner returns at once; a stream that can't be
+            # opened dispatches on_error.
+            if platform == 'ios':
+                _check_session()
+            self._stream = _objc().Stream(self.source, self)
+            self._stream.set_volume(float(self.volume))
+            self._reset_stream()
             return
         if not os.path.isfile(self.source):
             raise SoundLoadError('No such file')
@@ -277,9 +565,23 @@ class SoundAvplayer(Sound):
                 self._avplayer = None
                 self._delegate = None
             _objc().enqueue(partial(_release, player, delegate))
+        stream = self._stream
+        if stream is not None:
+            self._stream = None
+            self._seek_to = None
+            if self._status_event is not None:
+                self._status_event.cancel()
+                self._status_event = None
+            stream.close()
         super().unload()
 
     def play(self):
+        if self._stream is not None:
+            if self.state != 'stop':
+                self.stop()
+            self._start_stream()
+            super().play()
+            return
         if self._avplayer is None:
             return
         if self.state != 'stop':
@@ -288,32 +590,64 @@ class SoundAvplayer(Sound):
         super().play()
 
     def stop(self):
-        if self._avplayer is not None:
+        if self._stream is not None:
+            self._stream.pause()
+        elif self._avplayer is not None:
             self._request('stop', 0.)
         super().stop()
 
     def pause(self):
-        if self.state != 'play' or self._avplayer is None:
+        if self.state != 'play':
+            return
+        if self._stream is not None:
+            self._stream.pause()
+            super().pause()
+            return
+        if self._avplayer is None:
             return
         # The player pauses a little later; it goes back to this position.
         self._request('pause', self.get_pos())
         super().pause()
 
     def resume(self):
-        if self.state != 'pause' or self._avplayer is None:
+        if self.state != 'pause':
+            return
+        if self._stream is not None:
+            if not self._stream_ended:
+                self._stream.play(self._rate())
+            super().resume()
+            if self._stream_ended:
+                self._stream_ended = False
+                # It didn't end early: it ended before the pause.
+                self._start_mark = None
+                self._finish_stream()
+            return
+        if self._avplayer is None:
             return
         self._request('play')
         super().resume()
 
     def seek(self, position):
-        if self._avplayer is None:
-            return
         position = max(0., float(position))
-        self._request(seek=position)
+        if self._stream is not None:
+            if self._stream.is_live():
+                Logger.debug('AudioAvplayer: seek ignored on a live stream')
+                return
+            self._seek_stream(position)
+        elif self._avplayer is not None:
+            self._request(seek=position)
+        else:
+            return
         if self.state == 'play':
             self._mark_start(position)
 
     def get_pos(self):
+        if self._stream is not None:
+            if self.state == 'stop':
+                return 0
+            if self._seek_to is not None:
+                return self._seek_to
+            return self._stream.position()
         player = self._avplayer
         if player is None:
             return 0
@@ -323,15 +657,22 @@ class SoundAvplayer(Sound):
         return float(player.currentTime)
 
     def _get_length(self):
+        if self._stream is not None:
+            return self._stream.duration()
         player = self._avplayer
         if player is not None:
             return float(player.duration)
         return super()._get_length()
 
     def on_volume(self, instance, volume):
+        if self._stream is not None:
+            self._stream.set_volume(float(volume))
         self._update_settings()
 
     def on_pitch(self, instance, pitch):
+        if self._stream is not None and self.state == 'play':
+            # Setting the rate of a paused AVPlayer starts it.
+            self._stream.set_rate(self._rate())
         self._update_settings()
 
     def on_loop(self, instance, loop):
@@ -344,6 +685,9 @@ class SoundAvplayer(Sound):
             Logger.debug('AudioAvplayer: pitch %g clamped to %g'
                          % (pitch, rate))
         return float(self.volume), rate, -1 if self.loop else 0
+
+    def _rate(self):
+        return self._current_settings()[1]
 
     def _update_settings(self):
         if self._avplayer is None:
@@ -453,6 +797,102 @@ class SoundAvplayer(Sound):
             return
         self._request('stop', 0.)
         self._do_error('Unable to decode the audio: ' + error)
+
+    # Streams, on Kivy's thread
+
+    def _reset_stream(self):
+        self._stream_failed = False
+        self._stream_fresh = True
+        self._stream_ended = False
+        self._seek_to = None
+        # Load errors (refused, 404, DNS, App Transport Security) only show
+        # in the item's status, which has no notification without KVO.
+        if self._status_event is None:
+            self._status_event = Clock.schedule_interval(
+                self._check_stream_status, _STATUS_INTERVAL)
+
+    def _check_stream_status(self, dt):
+        stream = self._stream
+        status = stream.status()
+        if status == 'unknown':
+            return None
+        self._status_event = None
+        if status == 'failed':
+            self._stream_failed = True
+            stream.pause()
+            self._do_error('Unable to open the stream: ' + stream.error())
+        elif self._seek_to is not None:
+            if stream.is_live():
+                self._seek_to = None
+            else:
+                stream.seek(self._seek_to, self._seek_id)
+        return False
+
+    def _start_stream(self):
+        stream = self._stream
+        rewinding = False
+        if self._stream_failed or (
+                not self._stream_fresh and stream.is_live()):
+            # A failed item can't play again, and a live stream restarts
+            # at its live edge.
+            stream.renew()
+            self._reset_stream()
+        elif not self._stream_fresh or self._seek_to is not None:
+            rewinding = self._seek_stream(0.)
+        self._stream_fresh = False
+        self._stream_ended = False
+        if not rewinding:
+            stream.play(self._rate())
+
+    def _seek_stream(self, position):
+        # Returns True if the seek was sent to the player; its completion
+        # (_on_stream_seek_done) then starts a playing sound, so the player
+        # never plays on from the old position, or past the end, meanwhile.
+        self._seek_id += 1
+        self._seek_to = position
+        self._stream_ended = False
+        # While the stream opens, _check_stream_status() seeks once it
+        # knows whether the stream is live.
+        if self._status_event is None and not self._stream_failed:
+            self._stream.pause()
+            self._stream.seek(position, self._seek_id)
+            return True
+        return False
+
+    def _on_stream_seek_done(self, token, seek_id):
+        if token != self._generation or seek_id != self._seek_id:
+            return
+        self._seek_to = None
+        if self.state == 'play':
+            self._stream.play(self._rate())
+
+    def _on_stream_end(self, token):
+        # A pending seek decides the outcome instead.
+        if token != self._generation or self._seek_to is not None:
+            return
+        if self.state == 'pause':
+            self._stream_ended = True
+        elif self.state == 'play':
+            self._finish_stream()
+
+    def _finish_stream(self):
+        if self.loop and self._ended_early() is None:
+            if not self._seek_stream(0.):
+                self._stream.play(self._rate())
+            self._mark_start(0.)
+            return
+        self._do_eos()
+
+    def _on_stream_failed(self, token, error):
+        if token != self._generation or self._stream_failed:
+            return
+        self._stream_failed = True
+        self._stream.pause()
+        if self.state == 'stop':
+            Logger.debug('AudioAvplayer: stopped stream failed: %s (%s)'
+                         % (error, self.source))
+            return
+        self._do_error('The stream failed: ' + error)
 
 
 SoundLoader.register(SoundAvplayer)

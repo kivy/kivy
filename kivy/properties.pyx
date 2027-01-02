@@ -1076,8 +1076,9 @@ class ObservableDict(dict):
         try:
             return self._weak_return(self.__getitem__(attr))
         except KeyError:
-            return self._weak_return(
-                            super(ObservableDict, self).__getattr__(attr))
+            raise AttributeError(
+                f"{type(self).__name__!r} object has no attribute {attr!r}"
+            ) from None
 
     def __setattr__(self, attr, value):
         if attr in ('prop', 'obj'):
@@ -2369,7 +2370,7 @@ cdef class ColorProperty(Property):
     '''Property that represents a color. The assignment can take either:
 
     - a collection of 3 or 4 float values between 0-1 (kivy default)
-    - a string in the format #rrggbb or #rrggbbaa
+    - a string in the format #rgb, #rgba, #rrggbb or #rrggbbaa
     - a string representing color name (eg. 'red', 'yellow', 'green')
 
     Object :obj:`~kivy.utils.colormap` is used to retrieve color from color
@@ -2391,6 +2392,9 @@ cdef class ColorProperty(Property):
         with float values between 0-1.
         Assingning color name as value is now supported.
         Value `None` is allowed as default value for property.
+
+    .. versionchanged:: 3.0.0
+        Shorthand hex strings ``#rgb`` and ``#rgba`` are now accepted.
     '''
 
     def __init__(self, defaultvalue=0, **kw):

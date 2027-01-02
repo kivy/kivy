@@ -2,16 +2,7 @@
 Multistroke gesture recognizer
 ==============================
 
-.. versionadded::
-    1.9.0
-
-.. warning::
-
-    This is experimental and subject to change as long as this warning notice
-    is present.
-
-See :file:`kivy/examples/demo/multistroke/main.py` for a complete application
-example.
+See :file:`main.py` for a complete application example.
 
 Conceptual Overview
 -------------------
@@ -43,8 +34,7 @@ by calling :meth:`Recognizer.recognize`.
 Usage examples
 --------------
 
-See :file:`kivy/examples/demo/multistroke/main.py` for a complete application
-example.
+See :file:`main.py` for a complete application example.
 
 You can bind to events on :class:`Recognizer` to track the state of all
 calls to :meth:`Recognizer.recognize`. The callback function will receive an
@@ -52,7 +42,7 @@ instance of :class:`ProgressTracker` that can be used to analyze and control
 various aspects of the recognition process ::
 
     from kivy.vector import Vector
-    from kivy.multistroke import Recognizer
+    from multistroke import Recognizer
 
     gdb = Recognizer()
 

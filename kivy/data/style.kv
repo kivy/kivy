@@ -287,7 +287,10 @@
 
 <FileChooserListLayout>:
     on_entry_added: treeview.add_node(args[1])
-    on_entries_cleared: treeview.root.nodes = []
+    on_entries_cleared:
+        treeview.root.nodes = []
+        # an empty folder adds no entry, which would update the tree
+        treeview._trigger_layout()
     on_subentry_to_entry: not args[2].locked and treeview.add_node(args[1], args[2])
     on_remove_subentry: args[2].nodes = []
     BoxLayout:

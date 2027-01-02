@@ -1111,6 +1111,10 @@ class ScreenManager(FloatLayout):
         except ValueError:
             return
 
+    def next(self):
+        '''Return the name of the next screen from the screen list.'''
+        return self.__next__()
+
     def previous(self):
         '''Return the name of the previous screen from the screen list.
         '''
