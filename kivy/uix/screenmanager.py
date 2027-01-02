@@ -961,8 +961,12 @@ class ScreenManager(FloatLayout):
     # The transition started last. It can still be running after `transition`
     # has been replaced.
     _started_transition = None
+    _initial_enter_ev = None
 
     def _stop_transition(self):
+        if self._initial_enter_ev is not None:
+            self._initial_enter_ev.cancel()
+            self._initial_enter_ev = None
         if self._started_transition:
             self._started_transition.stop()
 
@@ -1077,8 +1081,17 @@ class ScreenManager(FloatLayout):
             self.real_add_widget(screen)
             screen.pos = self.pos
             self.do_layout()
+            # Defer initial enter events until after kv rules/handlers apply.
+            self._initial_enter_ev = Clock.schedule_once(
+                lambda dt: self._dispatch_initial_enter(screen), -1
+            )
+
+    def _dispatch_initial_enter(self, screen):
+        self._initial_enter_ev = None
+        if self.current_screen is screen and screen.manager is self:
             screen.dispatch('on_pre_enter')
-            screen.dispatch('on_enter')
+            if self.current_screen is screen and screen.manager is self:
+                screen.dispatch('on_enter')
 
     def get_screen(self, name):
         '''Return the screen widget associated with the name or raise a
