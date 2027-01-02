@@ -30,12 +30,16 @@ BoxLayout:
 
         ToggleButton:
             group: 'video'
+            allow_no_selection: False
+            toggle_on: 'press'
             text: 'Play'
             activated: myvideo.state == 'play'
             on_press: myvideo.state = 'play'
 
         ToggleButton:
             group: 'video'
+            allow_no_selection: False
+            toggle_on: 'press'
             text: 'Stop'
             activated: myvideo.state != 'play'
             on_press: myvideo.state = 'stop'

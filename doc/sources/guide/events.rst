@@ -373,7 +373,7 @@ For example, consider the following code:
             self.add_widget(Button(text='btn 2'))
 
         def btn_pressed(self, instance, pos):
-            print('pos: printed from root widget: {pos}'.format(pos=.pos))
+            print('pos: printed from root widget: {pos}'.format(pos=pos))
 
 If you run the code as is, you will notice two print statements in the console.
 One from the `on_pressed` event that is called inside the `CustomBtn` class and

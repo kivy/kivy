@@ -352,13 +352,14 @@ cdef class EventDispatcher(ObjectWithUid):
             self.bind(x=my_x_callback, width=my_width_callback)
 
             # With event
-            def my_press_callback(obj):
+            def my_press_callback(obj, touch):
                 print('event on object', obj)
             self.bind(on_press=my_press_callback)
 
         In general, property callbacks are called with 2 arguments (the
-        object and the property's new value) and event callbacks with
-        one argument (the object). The example above illustrates this.
+        object and the property's new value) and event callbacks with the
+        object and the arguments of the event, like the touch of `on_press`.
+        The example above illustrates this.
 
         The following example demonstrates various ways of using the bind
         function in a complete application::
@@ -379,21 +380,21 @@ cdef class EventDispatcher(ObjectWithUid):
                     super(DemoBox, self).__init__(**kwargs)
                     self.orientation = "vertical"
 
-                    # We start with binding to a normal event. The only argument
-                    # passed to the callback is the object which we have bound to.
+                    # We start with binding to a normal event. The callback gets the
+                    # object which we have bound to and the touch that pressed it.
                     btn = Button(text="Normal binding to event")
                     btn.bind(on_press=self.on_event)
 
                     # Next, we bind to a standard property change event. This typically
                     # passes 2 arguments: the object and the value
                     btn2 = Button(text="Normal binding to a property change")
-                    btn2.bind(state=self.on_property)
+                    btn2.bind(pressed=self.on_property)
 
                     # Here we use anonymous functions (a.k.a lambdas) to perform binding.
                     # Their advantage is that you can avoid declaring new functions i.e.
                     # they offer a concise way to "redirect" callbacks.
                     btn3 = Button(text="Using anonymous functions.")
-                    btn3.bind(on_press=lambda x: self.on_event(None))
+                    btn3.bind(on_press=lambda x, touch: self.on_event(None, touch))
 
                     # You can also declare a function that accepts a variable number of
                     # positional and keyword arguments and use introspection to determine
@@ -412,7 +413,7 @@ cdef class EventDispatcher(ObjectWithUid):
                     for but in [btn, btn2, btn3, btn4, btn5]:
                         self.add_widget(but)
 
-                def on_event(self, obj):
+                def on_event(self, obj, touch):
                     print("Typical event from", obj)
 
                 def on_property(self, obj, value):
@@ -540,7 +541,7 @@ cdef class EventDispatcher(ObjectWithUid):
                     btn.fbind('on_press', self.on_event)
 
                     btn2 = Button(text="Normal binding to a property change")
-                    btn2.fbind('state', self.on_property)
+                    btn2.fbind('pressed', self.on_property)
 
                     btn3 = Button(text="A: Using function with args.")
                     btn3.fbind('on_press', self.on_event_with_args, 'right',
@@ -561,10 +562,10 @@ cdef class EventDispatcher(ObjectWithUid):
                     for but in [btn, btn2, btn3, btn4, btn5, btn6, btn7]:
                         self.add_widget(but)
 
-                def on_event(self, obj):
+                def on_event(self, obj, touch):
                     print("Typical event from", obj)
 
-                def on_event_with_args(self, side, obj, tree=None, food=None):
+                def on_event_with_args(self, side, obj, touch, tree=None, food=None):
                     print("Event with args", obj, side, tree, food)
 
                 def on_property(self, obj, value):
@@ -575,7 +576,7 @@ cdef class EventDispatcher(ObjectWithUid):
                         "and **kwargs of", str(kwargs))
                     return True
 
-                def unbind_a(self, btn, event):
+                def unbind_a(self, btn, event, touch):
                     btn.funbind('on_press', self.on_event_with_args, 'right',
                                     tree='birch', food='apple')
 
@@ -653,7 +654,7 @@ cdef class EventDispatcher(ObjectWithUid):
             btn6 = Button(text="B: Using flexible functions with args. For hardcores.")
             uid = btn6.fbind('on_press', self.on_anything, "1", "2", monthy="python")
             if not uid:
-                raise Exception('Binding failed').
+                raise Exception('Binding failed')
             ...
             btn6.unbind_uid('on_press', uid)
 

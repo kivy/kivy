@@ -84,12 +84,15 @@ value (also a :class:`ProgressTracker` instance) ::
         [Vector(45, 8), Vector(110, 12)],
         [Vector(88, 9), Vector(85, 95)]])
 
+    def my_other_callback(pt):
+        print("Progress: %f" % pt.progress)
+
     progress.bind(on_progress=my_other_callback)
     print(progress.progress) # = 0
 
     # [ assuming a kivy.clock.Clock.tick() here ]
 
-    print(result.progress) # = 1
+    print(progress.progress) # = 1
 
 Algorithm details
 -----------------

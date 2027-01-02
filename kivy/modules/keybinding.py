@@ -34,7 +34,7 @@ able to activate and deactivate the module programmatically::
 
 To remove the Keybinding, you can do the following::
 
-    Keybinding.stop(Window, button)
+    keybinding.stop(Window, button)
 
 '''
 

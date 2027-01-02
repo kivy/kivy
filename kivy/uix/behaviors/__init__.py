@@ -32,7 +32,7 @@ properties inherited from :class:`ButtonBehavior`. For example, the *on_press*
 and *on_release* events would be fired when appropriate::
 
     class IconButton(ButtonBehavior, Image):
-        def on_press(self):
+        def on_press(self, touch):
             print("on_press")
 
 Or in kv:
@@ -51,7 +51,7 @@ offers:
             print('state changed')
 
         button = IconButton()
-        button.bind(state=state_changed)
+        button.bind(pressed=state_changed)
 
 
 .. note::

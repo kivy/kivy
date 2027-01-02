@@ -370,15 +370,15 @@ class BuilderBase(object):
         as you unload kv files. This can be achieved using pseudo file names
         e.g.::
 
-            Build.load_string("""
-                <MyRule>:
-                    Label:
-                        text="Hello"
+            Builder.load_string("""
+            <MyRule>:
+                Label:
+                    text: "Hello"
             """, filename="myrule.kv")
 
         can be unloaded via::
 
-            Build.unload_file("myrule.kv")
+            Builder.unload_file("myrule.kv")
 
         '''
 

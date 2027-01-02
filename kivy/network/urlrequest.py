@@ -39,18 +39,18 @@ Example of fetching JSON::
 
 Example of Posting data (adapted from httplib example)::
 
-    import urllib
+    from urllib.parse import urlencode
 
     def bug_posted(req, result):
         print('Our bug is posted!')
         print(result)
 
-    params = urllib.urlencode({'@number': 12524, '@type': 'issue',
+    params = urlencode({'@number': 12524, '@type': 'issue',
         '@action': 'show'})
     headers = {'Content-type': 'application/x-www-form-urlencoded',
               'Accept': 'text/plain'}
-    req = UrlRequest('bugs.python.org', on_success=bug_posted, req_body=params,
-            req_headers=headers)
+    req = UrlRequest('https://httpbin.org/post', on_success=bug_posted,
+            req_body=params, req_headers=headers)
 
 If you want a synchronous request, you can call the wait() method.
 
