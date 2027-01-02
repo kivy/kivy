@@ -1281,6 +1281,43 @@ change. A callback on a non-cached ``AliasProperty`` is now also called when
 the getter returns ``None``. If the callback should only run when the value
 changes, compare against the previous value inside the callback.
 
+============
+EffectWidget
+============
+
+*Effects are redrawn only when needed*
+
+In Kivy 2.x.x, an :class:`~kivy.uix.effectwidget.EffectWidget` redrew its
+effects every frame. In Kivy 3.x.x, this only happens if an effect's shader uses
+the ``time`` uniform. Any other effect is redrawn when its input, its shader or
+its uniforms change, so an app that isn't changing no longer keeps drawing.
+
+**Migration Impact**
+
+Most apps need no changes, including those that only use the effects provided
+with Kivy. If an effect of your own no longer updates, check for these cases:
+
+* **The effect reads a second texture.** Kivy can't tell when the content of a
+  texture changes. Ask for a redraw after each change.
+* **A list in** ``uniforms`` **is changed in place.** Assign it again.
+* **The shader is set directly.** Use ``set_fs()`` instead of ``shader.fs``.
+
+.. code-block:: python
+
+    # effect is an AdvancedEffectBase used by an EffectWidget
+
+    # A second texture, bound with BindTexture in effect.fbo
+    mask_texture.blit_buffer(data, colorfmt='rgb')
+    effect.fbo.ask_update()
+
+    # A uniform's list, changed in place
+    position[0] = touch.x
+    effect.uniforms['position'] = position
+
+    # A new fragment shader
+    effect.fbo.set_fs(fragment_shader)
+
+
 ====================
 Mouse Input Provider
 ====================
