@@ -561,12 +561,15 @@ cdef class UpdateNormalMatrix(ContextInstruction):
 
 cdef class MatrixInstruction(ContextInstruction):
     '''Base class for Matrix Instruction on the canvas.
+
+    .. versionchanged:: 3.0.0
+        The :attr:`matrix` can be passed as a keyword argument.
     '''
 
     def __init__(self, *args, **kwargs):
         ContextInstruction.__init__(self, **kwargs)
         self.stack = kwargs.get('stack', 'modelview_mat')
-        self._matrix = None
+        self.matrix = kwargs.get('matrix')
 
     cdef int apply(self) except -1:
         '''Apply the matrix of this instance to the

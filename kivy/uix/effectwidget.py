@@ -107,6 +107,11 @@ The shader code also has access to two useful uniform variables,
 and :code:`resolution` containing the shape (x pixels, y pixels) of
 the widget.
 
+An effect that uses :code:`time` is redrawn every frame. Any other effect is
+redrawn only when its input, its shader or its uniforms change. If your effect
+also reads something that Kivy can't track, such as a second texture whose
+content changes, call :code:`effect.fbo.ask_update()` after each change.
+
 For instance, the following simple string (taken from the `InvertEffect`)
 would invert the input color but set alpha to 1.0::
 
@@ -120,13 +125,16 @@ file, simply set the :attr:`EffectBase.source` property of an effect.
 
 '''
 
+import re
+import weakref
+
 from kivy.clock import Clock
 from kivy.uix.relativelayout import RelativeLayout
 from kivy.properties import (StringProperty, ObjectProperty, ListProperty,
                              NumericProperty, DictProperty)
-from kivy.graphics import (RenderContext, Fbo, Color, Rectangle,
+from kivy.graphics import (RenderContext, Canvas, Fbo, Color, Rectangle,
                            Translate, PushMatrix, PopMatrix, ClearColor,
-                           ClearBuffers)
+                           ClearBuffers, Callback)
 from kivy.event import EventDispatcher
 from kivy.base import EventLoop
 from kivy.resources import resource_find
@@ -137,6 +145,19 @@ __all__ = ('EffectWidget', 'EffectBase', 'AdvancedEffectBase',
            'ScanlinesEffect', 'PixelateEffect',
            'HorizontalBlurEffect', 'VerticalBlurEffect',
            'FXAAEffect')
+
+_TIME_UNIFORM_RE = re.compile(r'\btime\b')
+_UNIFORM_TIME_DECL_RE = re.compile(r'\buniform\s+float\s+time\s*;')
+
+
+def _uses_time(shader):
+    # True if the shader reads the time uniform. Only declaring it, as
+    # shader_uniforms does for every effect, doesn't count.
+    return any(
+        _TIME_UNIFORM_RE.search(_UNIFORM_TIME_DECL_RE.sub('', source or ''))
+        for source in (shader.vs, shader.fs)
+    )
+
 
 shader_header = '''
 #ifdef GL_ES
@@ -399,6 +420,10 @@ class EffectBase(EventDispatcher):
         fbo_shader = self.set_fbo_shader
         fbind('fbo', fbo_shader)
         fbind('glsl', fbo_shader)
+        # After set_fbo_shader, in case an override changed the shader
+        # without using set_fs
+        fbind('fbo', self._notify_shader_changed)
+        fbind('glsl', self._notify_shader_changed)
         fbind('source', self._load_from_source)
 
     def set_fbo_shader(self, *args):
@@ -407,11 +432,19 @@ class EffectBase(EventDispatcher):
 
         The full shader is made up of :code:`shader_header +
         shader_uniforms + self.glsl + shader_footer_effect`.
+
+        If you override this method or change the shader at any other time,
+        use :code:`self.fbo.set_fs()`. The effect may not be redrawn if you
+        set :code:`self.fbo.shader.fs` directly.
         '''
         if self.fbo is None:
             return
         self.fbo.set_fs(shader_header + shader_uniforms + self.glsl +
                         shader_footer_effect)
+
+    def _notify_shader_changed(self, *args):
+        if self.fbo is not None:
+            self.fbo.notify_shader_changed()
 
     def _load_from_source(self, *args):
         '''(internal) Loads the glsl string from a source file.'''
@@ -461,6 +494,9 @@ class AdvancedEffectBase(EffectBase):
             return
         for key, value in self.uniforms.items():
             self.fbo[key] = value
+        # A list that was changed in place and assigned again compares equal
+        # to the stored value, so the fbo doesn't notice the change itself.
+        self.fbo.ask_update()
 
     def set_fbo_shader(self, *args):
         super(AdvancedEffectBase, self).set_fbo_shader(*args)
@@ -594,6 +630,16 @@ class EffectFbo(Fbo):
         kwargs.setdefault("with_stencilbuffer", True)
         super(EffectFbo, self).__init__(*args, **kwargs)
         self.texture_rectangle = None
+        # Called after each shader change, set by the EffectWidget
+        self._shader_changed = None
+
+    def notify_shader_changed(self):
+        '''(internal) Asks for a redraw with the new shader, and tells the
+        :class:`EffectWidget` about it.
+        '''
+        self.ask_update()
+        if self._shader_changed is not None:
+            self._shader_changed()
 
     def set_fs(self, value):
         '''Attempt to set the fragment shader to the given value.
@@ -606,6 +652,7 @@ class EffectFbo(Fbo):
         if not shader.success:
             shader.fs = old_value
             raise Exception('Setting new shader failed.')
+        self.notify_shader_changed()
 
 
 class EffectWidget(RelativeLayout):
@@ -662,6 +709,9 @@ class EffectWidget(RelativeLayout):
 
         with self.canvas:
             self.fbo = Fbo(size=self.size)
+            # Holds the effect fbos. It must stay after self.fbo, which they
+            # read, and before the Rectangle from style.kv, which shows them.
+            self._effects_canvas = Canvas()
 
         with self.fbo.before:
             PushMatrix()
@@ -672,10 +722,14 @@ class EffectWidget(RelativeLayout):
             self.fbo_rectangle = Rectangle(size=self.size)
         with self.fbo.after:
             PopMatrix()
+            self_ref = weakref.ref(self)
+            Callback(lambda instr: (
+                self_ref() and self_ref()._ask_update_fbos()
+            ))
 
         super(EffectWidget, self).__init__(**kwargs)
 
-        Clock.schedule_interval(self._update_glsl, 0)
+        self._update_glsl_ev = None
 
         fbind = self.fbind
         fbo_setup = self.refresh_fbo_setup
@@ -688,6 +742,21 @@ class EffectWidget(RelativeLayout):
 
     def _refresh_background_color(self, *args):
         self._background_color.rgba = self.background_color
+
+    def _ask_update_fbos(self, start_index=0):
+        for fbo in self.fbo_list[start_index:]:
+            fbo.ask_update()
+
+    def _update_glsl_schedule(self, *largs):
+        needs_time = _uses_time(self.canvas.shader) or any(
+            _uses_time(fbo.shader) for fbo in self.fbo_list)
+        if needs_time and self._update_glsl_ev is None:
+            self._update_glsl_ev = Clock.schedule_interval(
+                self._update_glsl, 0
+            )
+        elif not needs_time and self._update_glsl_ev is not None:
+            self._update_glsl_ev.cancel()
+            self._update_glsl_ev = None
 
     def _update_glsl(self, *largs):
         '''(internal) Passes new time and resolution uniform
@@ -707,8 +776,10 @@ class EffectWidget(RelativeLayout):
         consistent.
         '''
         # Add/remove fbos until there is one per effect
+        self_ref = weakref.ref(self)
         while len(self.fbo_list) < len(self.effects):
-            with self.canvas:
+            idx = len(self.fbo_list)
+            with self._effects_canvas:
                 new_fbo = EffectFbo(size=self.size)
             with new_fbo:
                 ClearColor(0, 0, 0, 0)
@@ -717,10 +788,17 @@ class EffectWidget(RelativeLayout):
                 new_fbo.texture_rectangle = Rectangle(size=self.size)
 
                 new_fbo.texture_rectangle.size = self.size
+            with new_fbo.after:
+                Callback(lambda instr, next_idx=idx + 1: (
+                    self_ref() and self_ref()._ask_update_fbos(next_idx)
+                ))
+            new_fbo._shader_changed = lambda: (
+                self_ref() and self_ref()._update_glsl_schedule()
+            )
             self.fbo_list.append(new_fbo)
         while len(self.fbo_list) > len(self.effects):
             old_fbo = self.fbo_list.pop()
-            self.canvas.remove(old_fbo)
+            self._effects_canvas.remove(old_fbo)
 
         # Remove fbos from unused effects
         for effect in self._bound_effects:
@@ -731,12 +809,16 @@ class EffectWidget(RelativeLayout):
         # Do resizing etc.
         self.fbo.size = self.size
         self.fbo_rectangle.size = self.size
+        resolution = [float(size) for size in self.size]
+        self.canvas['resolution'] = resolution
         for i in range(len(self.fbo_list)):
             self.fbo_list[i].size = self.size
             self.fbo_list[i].texture_rectangle.size = self.size
+            self.fbo_list[i]['resolution'] = resolution
 
         # If there are no effects, just draw our main fbo
         if len(self.fbo_list) == 0:
+            self._update_glsl_schedule()
             self.texture = self.fbo.texture
             return
 
@@ -748,12 +830,14 @@ class EffectWidget(RelativeLayout):
         for effect, fbo in zip(self.effects, self.fbo_list):
             effect.fbo = fbo
 
+        self._update_glsl_schedule()
+
         self.fbo_list[0].texture_rectangle.texture = self.fbo.texture
         self.texture = self.fbo_list[-1].texture
 
+        self.fbo.draw()
         for fbo in self.fbo_list:
             fbo.draw()
-        self.fbo.draw()
 
     def add_widget(self, *args, **kwargs):
         # Add the widget to our Fbo instead of the normal canvas

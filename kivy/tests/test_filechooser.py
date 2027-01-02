@@ -15,6 +15,33 @@ class FileChooserTestCase(GraphicUnitTest):
         wid = FileChooserListView(path=expanduser('~'))
         r(wid, 2)
 
+    def check_empty_folder(self, cls, container):
+        # An empty folder that is the root has no ../ entry either, so there is
+        # nothing to add after the entries were cleared.
+        path = mkdtemp()
+        self.addCleanup(rmtree, path)
+        mkdir(join(path, 'empty'))
+        open(join(path, 'a.txt'), 'w').close()
+        wid = cls(path=path)
+        self.render(wid)
+        self.advance_frames(5)
+        container = wid.layout.ids[container]
+        self.assertEqual(len(container.children), 3)
+
+        wid.rootpath = wid.path = join(path, 'empty')
+        self.advance_frames(5)
+        self.assertEqual(wid.files, [])
+        self.assertEqual(
+            [e.name for e in container.children if hasattr(e, 'name')], [])
+
+    def test_listview_empty_folder(self):
+        from kivy.uix.filechooser import FileChooserListView
+        self.check_empty_folder(FileChooserListView, 'treeview')
+
+    def test_iconview_empty_folder(self):
+        from kivy.uix.filechooser import FileChooserIconView
+        self.check_empty_folder(FileChooserIconView, 'stacklayout')
+
 
 class FileChooserListViewHighlightTestCase(GraphicUnitTest):
     framecount = 0

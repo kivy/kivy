@@ -10,7 +10,8 @@ os.environ['KIVY_NO_ARGS'] = '1'
 
 from kivy.tools.packaging.factory import FactoryBuild
 from kivy.tools.packaging.cython_cfg import get_cython_versions, get_cython_msg
-from kivy.tools.packaging.skia_cfg import find_skia, get_skia_flags
+from kivy.tools.packaging.skia_cfg import (
+    SOURCES as SKIA_SOURCES, find_skia, get_skia_flags)
 import kivy
 from setuptools.command.build_ext import build_ext
 from setuptools import Distribution, Extension, find_packages, setup
@@ -1776,7 +1777,9 @@ if c_options['use_thorvg']:
 # Skia wrapper (kivy.lib.skia._skia). The version is pinned in
 # tools/fetch_skia.sh. Like ThorVG, it's only built when the libraries are
 # found, unless use_skia is set.
-skia_dir = find_skia(platform, KIVY_DEPS_ROOT)
+skia_dir = find_skia(
+    # Android's libraries are in the dist folder here. See plat_options.
+    platform, os.getcwd() if platform == 'android' else KIVY_DEPS_ROOT)
 if c_options['use_skia'] is None:
     c_options['use_skia'] = skia_dir is not None
     if skia_dir:
@@ -1794,7 +1797,8 @@ if c_options['use_skia']:
     sources['lib/skia/_skia.pyx'] = merge(
         base_flags,
         get_skia_flags(platform, skia_dir, expand(src_path, 'lib', 'skia')),
-        {'depends': ['lib/skia/skia_glue.cpp', 'lib/skia/skia_glue.h']})
+        {'depends': ['lib/skia/' + name for name in SKIA_SOURCES + [
+            'skia_glue.h', 'fontconfig_shim.h']]})
 
 # -----------------------------------------------------------------------------
 # extension modules
