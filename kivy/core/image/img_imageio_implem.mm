@@ -82,3 +82,9 @@ void KivyImageIOProvider::load_supported_source_extensions()
         }
     }
 }
+
+bool kivy_imageio_is_gif(CGImageSourceRef source)
+{
+    CFStringRef type = CGImageSourceGetType(source);
+    return type != NULL && CFEqual(type, CFSTR("com.compuserve.gif"));
+}
