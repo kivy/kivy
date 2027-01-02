@@ -406,7 +406,11 @@ class VKeyboard(Scatter):
             self.active_keys_layer = Canvas()
 
     def on_disabled(self, instance, value):
-        self.refresh_keys()
+        if (
+            self.layout in self.available_layouts
+            and 'U_HINT' in self.layout_geometry
+        ):
+            self.refresh_keys()
 
     def _update_layout_mode(self, *l):
         # update mode according to capslock and shift key
@@ -667,7 +671,7 @@ class VKeyboard(Scatter):
         # XXX reloading the texture each time
 
         # first draw keys without the font
-        key_normal = resource_find(self.key_background_disabled_normal
+        key_normal = resource_find(self.key_disabled_background_normal
                                    if self.disabled else
                                    self.key_background_normal)
         texture = Image(key_normal, mipmap=True).texture
