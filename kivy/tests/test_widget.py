@@ -2,6 +2,8 @@ import unittest
 from tempfile import mkdtemp
 from shutil import rmtree
 
+from kivy.tests.common import GraphicUnitTest
+
 
 class WidgetTestCase(unittest.TestCase):
 
@@ -179,3 +181,64 @@ class WidgetTestCase(unittest.TestCase):
         w.disabled = False
         w.disabled = True
         self.assertEqual(w.disabled, True)
+
+
+class WidgetExportTestCase(GraphicUnitTest):
+    framecount = 0
+
+    def check_canvas_restored(self, parent, **kwargs):
+        # https://github.com/kivy/kivy/issues/7454
+        from kivy.graphics import Color, Rectangle
+        from kivy.uix.widget import Widget
+
+        widget = Widget()
+        parent.add_widget(widget, **kwargs)
+        self.render(parent)
+        self.advance_frames(2)
+        with widget.canvas:
+            color = Color(1, 0, 0)
+            Rectangle(pos=widget.pos, size=widget.size)
+        group = widget.canvas.parent_group
+        children = group.children[:]
+
+        pixels = widget.export_as_image().texture.pixels
+        self.assertEqual(pixels[:4], b'\xff\x00\x00\xff')
+        self.assertIs(widget.canvas.parent_group, group)
+        self.assertEqual(group.children, children)
+
+        # A change of the widget is drawn.
+        self.advance_frames(2)
+        self.assertFalse(self.Window.canvas.needs_redraw)
+        color.rgb = 0, 1, 0
+        self.assertTrue(self.Window.canvas.needs_redraw)
+
+        parent.remove_widget(widget)
+        self.assertNotIn(widget.canvas, group.children)
+        self.assertIsNone(widget.canvas.parent_group)
+
+    def test_export(self):
+        from kivy.uix.boxlayout import BoxLayout
+        from kivy.uix.widget import Widget
+
+        parent = BoxLayout()
+        parent.add_widget(Widget())
+        parent.add_widget(Widget())
+        self.check_canvas_restored(parent, index=1)
+
+    def test_export_in_canvas_before(self):
+        from kivy.uix.floatlayout import FloatLayout
+        self.check_canvas_restored(FloatLayout(), canvas='before')
+
+    def test_export_in_scrollview(self):
+        from kivy.uix.scrollview import ScrollView
+        self.check_canvas_restored(ScrollView())
+
+    def test_export_in_effectwidget(self):
+        from kivy.uix.effectwidget import EffectWidget
+        self.check_canvas_restored(EffectWidget())
+
+    def test_export_without_parent(self):
+        from kivy.uix.widget import Widget
+        widget = Widget()
+        widget.export_as_image()
+        self.assertIsNone(widget.canvas.parent_group)
