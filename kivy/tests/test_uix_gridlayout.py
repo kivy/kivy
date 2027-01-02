@@ -53,6 +53,37 @@ class UixGridLayoutTest(GraphicUnitTest):
         self.render(gl)
 
 
+@pytest.mark.parametrize("fixed, minimum, size", [
+    ('cols', 'cols_minimum', 'minimum_width'),
+    ('rows', 'rows_minimum', 'minimum_height'),
+])
+def test_changing_minimum_updates_layout(kivy_clock, fixed, minimum, size):
+    from kivy.uix.gridlayout import GridLayout
+    gl = GridLayout(**{fixed: 2})
+    gl.add_widget(GridLayout())
+    kivy_clock.tick()
+    setattr(gl, minimum, {0: 200})
+    kivy_clock.tick()
+    assert getattr(gl, size) == 200
+    getattr(gl, minimum)[1] = 50
+    kivy_clock.tick()
+    assert getattr(gl, size) == 250
+
+
+@pytest.mark.parametrize("fixed, minimum, force", [
+    ('rows', 'cols_minimum', 'col_force_default'),
+    ('cols', 'rows_minimum', 'row_force_default'),
+])
+def test_force_default_with_minimum_of_missing_line(fixed, minimum, force):
+    # one child makes one line, the second one has a minimum already
+    from kivy.uix.gridlayout import GridLayout
+    gl = GridLayout(**{fixed: 1, minimum: {0: 50, 1: 60}, force: True})
+    child = GridLayout()
+    gl.add_widget(child)
+    gl.do_layout()
+    assert (child.width if fixed == 'rows' else child.height) == 50
+
+
 @pytest.mark.parametrize(
     "n_cols, n_rows, orientation, expectation", [
         (2, 3, 'lr-tb', [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2), (1, 2)]),
