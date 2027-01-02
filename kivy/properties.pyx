@@ -2174,6 +2174,10 @@ cdef class ConfigParserProperty(Property):
                 raised.
 
     .. versionadded:: 1.9.0
+
+    .. versionchanged:: 3.0.0
+        With `val_type=bool`, the value is saved in the ConfigParser as `0` or
+        `1`, instead of `False` or `True`.
     '''
 
     def __cinit__(self):
@@ -2225,12 +2229,14 @@ cdef class ConfigParserProperty(Property):
             self.config = ConfigParser.get_configparser(self.config_name)
         if self.config is not None:
             self.config.adddefaultsection(self.section)
-            self.config.setdefault(self.section, self.key, self.defaultvalue)
+            self.config.setdefault(self.section, self.key,
+                                   self._to_config(self.defaultvalue))
 
             ps = self.get_property_storage(obj)
             ps.value = self._parse_str(self.config.get(self.section, self.key))
             # in case the value changed, save it
-            self.config.set(self.section, self.key, ps.value)
+            self.config.set(self.section, self.key,
+                            self._to_config(ps.value))
             self.last_value = self.config.get(self.section, self.key)
             self.config.add_callback(self._edit_setting, self.section, self.key)
             self.config.write()
@@ -2279,6 +2285,14 @@ cdef class ConfigParserProperty(Property):
                     name, self.name))
         return val
 
+    cdef inline object _to_config(self, object value):
+        ''' Returns the value to save in the ConfigParser. With a `val_type` of
+        `bool`, booleans are saved as 0 or 1, like in the kivy config.
+        '''
+        if self.val_type is bool and isinstance(value, bool):
+            return int(value)
+        return value
+
     cpdef set(self, EventDispatcher obj, value):
         # Takes the a python object of the type used by this property
         # (see :attr:`val_type`), and saves it as a string in the config parser
@@ -2298,7 +2312,8 @@ cdef class ConfigParserProperty(Property):
                 # invalid value might have been different, so we have to
                 # change to the resolved value.
                 if self.config:
-                    self.config.set(self.section, self.key, value)
+                    self.config.set(self.section, self.key,
+                                    self._to_config(value))
                     self.config.write()
                 self._dispatch(obj, ps)
                 return True
@@ -2321,7 +2336,7 @@ cdef class ConfigParserProperty(Property):
 
         ps.value = value
         if self.config is not None:
-            self.config.set(self.section, self.key, value)
+            self.config.set(self.section, self.key, self._to_config(value))
             self.config.write()
         self._dispatch(obj, ps)
         return True
@@ -2357,7 +2372,8 @@ cdef class ConfigParserProperty(Property):
         self.config = config
         if self.config is not None:
             self.config.adddefaultsection(self.section)
-            self.config.setdefault(self.section, self.key, ps.value)
+            self.config.setdefault(self.section, self.key,
+                                   self._to_config(ps.value))
             self.config.write()
             self.config.add_callback(self._edit_setting, self.section,
                                      self.key)

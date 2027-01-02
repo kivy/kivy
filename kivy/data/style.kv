@@ -832,8 +832,8 @@
     Switch:
         text: 'Boolean'
         pos: root.pos
-        activated: bool(root.values.index(root.value)) if root.value in root.values else False
-        on_activated: root.value = root.values[int(args[1])]
+        activated: root._is_activated(root.value, root.values)
+        on_activated: root._set_activated(args[1])
 
 <SettingString>:
     Label:

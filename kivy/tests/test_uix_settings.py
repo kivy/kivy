@@ -244,6 +244,71 @@ def test_setting_boolean_with_property(verify, activated, stored):
     assert config.get("section", "key") == stored
 
 
+def _create_boolean(config, **options):
+    """Return the settings and the switch of a new panel."""
+    from kivy.uix.switch import Switch
+
+    settings = Settings()
+    changes = []
+    settings.bind(
+        on_config_change=lambda settings, config, *args: changes.append(args))
+    panel = settings.create_json_panel(
+        "Demo", config, data=json.dumps([{
+            "type": "bool", "title": "Title",
+            "section": "section", "key": "key", **options,
+        }]))
+    switch = next(
+        w for w in panel.walk(restrict=True) if isinstance(w, Switch))
+    return settings, switch, changes
+
+
+@pytest.mark.parametrize("stored, values, activated", [
+    ("True", ["0", "1"], True),
+    ("False", ["0", "1"], False),
+    ("1", ["False", "True"], True),
+    ("0", ["False", "True"], False),
+    ("1", ["no", "yes"], True),
+    ("True", ["1", "0"], False),
+    ("False", ["1", "0"], True),
+    # no value has the same meaning
+    ("1", ["0", "auto"], False),
+    ("other", ["0", "1"], False),
+])
+def test_setting_boolean_shows_same_meaning(stored, values, activated):
+    config = ConfigParser()
+    config.setdefaults("section", {"key": stored})
+
+    settings, switch, changes = _create_boolean(config, values=values)
+
+    assert switch.activated is activated
+    # the config is only changed by the user
+    assert config.get("section", "key") == stored
+    assert changes == []
+
+    switch.activated = not activated
+
+    assert config.get("section", "key") == values[not activated]
+    assert changes == [("section", "key", values[not activated])]
+
+
+@pytest.mark.parametrize("values", [["0", "1"], ["False", "True"]])
+def test_setting_boolean_with_bool_property(values):
+    config = ConfigParser()
+    config.setdefaults("section", {"key": ""})
+    bound = _bind_property(config, val_type=bool)
+    assert bound.prop is False
+    settings, switch, changes = _create_boolean(config, values=values)
+
+    switch.activated = True
+
+    assert bound.prop is True
+    assert switch.activated is True
+    assert config.get("section", "key") == "1"
+    assert changes == [("section", "key", values[1])]
+    # a new panel shows the same state
+    assert _create_boolean(config, values=values)[1].activated is True
+
+
 def test_setting_options_keeps_an_option(open_setting_popup):
     """The property stores 'True', which is not one of the options."""
     setting, config, buttons = open_setting_popup(

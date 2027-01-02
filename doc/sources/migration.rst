@@ -2426,3 +2426,24 @@ bind ``on_error``.
 Apps that play audio streams on Android add Media3 to the build, as for video:
 see :ref:`packaging_android_audio`. Code that waited for ``load()`` to report
 a bad URL should bind ``on_error``.
+
+====================
+ConfigParserProperty
+====================
+
+*Booleans are Saved as* ``0`` *or* ``1``
+
+In Kivy 3.x.x, a :class:`~kivy.properties.ConfigParserProperty` with
+``val_type=bool`` saves its value as ``0`` or ``1``, instead of ``False`` or
+``True``. The Kivy config and
+:class:`~kivy.uix.settings.SettingBoolean` already use these values.
+
+**Migration Impact**
+
+Files with ``True`` are still read as before, and the value is replaced when
+the property is first used. You only need to change code that reads the text of
+the value itself, e.g. ``config.get('section', 'key') == 'True'``. Use
+``config.getboolean('section', 'key')`` instead, which accepts both.
+
+If a text or options setting in a settings panel uses the same key, it now shows
+``0`` or ``1``. Use a ``bool`` setting for it instead.
