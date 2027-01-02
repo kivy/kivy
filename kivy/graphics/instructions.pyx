@@ -133,6 +133,16 @@ cdef class Instruction(ObjectWithUid):
         return False
 
     @property
+    def parent_group(self):
+        '''The :class:`InstructionGroup` the instruction was added to, for
+        example a :class:`Canvas` or an :class:`~kivy.graphics.fbo.Fbo`, or
+        None.
+
+        .. versionadded:: 3.0.0
+        '''
+        return self.parent
+
+    @property
     def proxy_ref(self):
         '''Return a proxy reference to the Instruction i.e. without creating a
         reference of the widget. See `weakref.proxy

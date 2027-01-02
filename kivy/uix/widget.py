@@ -876,10 +876,12 @@ class Widget(WidgetBase):
         from kivy.core.image import Image
         scale = kwargs.get('scale', 1)
 
-        if self.parent is not None:
-            canvas_parent_index = self.parent.canvas.indexof(self.canvas)
-            if canvas_parent_index > -1:
-                self.parent.canvas.remove(self.canvas)
+        # This isn't always the canvas of the parent, for example the child of
+        # a ScrollView is drawn in another one.
+        canvas_parent = self.canvas.parent_group
+        if canvas_parent is not None:
+            canvas_parent_index = canvas_parent.indexof(self.canvas)
+            canvas_parent.remove(self.canvas)
 
         fbo = Fbo(size=(self.width * scale, self.height * scale),
                   with_stencilbuffer=True)
@@ -896,8 +898,8 @@ class Widget(WidgetBase):
         img = Image(fbo.texture)
         fbo.remove(self.canvas)
 
-        if self.parent is not None and canvas_parent_index > -1:
-            self.parent.canvas.insert(canvas_parent_index, self.canvas)
+        if canvas_parent is not None:
+            canvas_parent.insert(canvas_parent_index, self.canvas)
 
         return img
 
